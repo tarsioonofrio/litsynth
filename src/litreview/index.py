@@ -43,3 +43,15 @@ def search_chunks(con, cid: int, query: str, k: int = 5) -> list[dict]:
     M = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
     top = np.argsort(-(M @ q))[:k]
     return [{"page": rows[i]["page"], "text": rows[i]["text"]} for i in top]
+
+
+def search_all(con, query: str, k: int = 10) -> list[dict]:
+    """Busca por cosseno em todos os trechos indexados (todos os artigos)."""
+    rows = con.execute("SELECT c.candidate_id, c.page, c.text, c.embedding, k.title, k.doi, k.arxiv_id, k.year "
+                       "FROM chunks c JOIN candidates k ON k.id=c.candidate_id").fetchall()
+    if not rows:
+        return []
+    q = np.array(embed([query])[0], dtype=np.float32)
+    q /= np.linalg.norm(q) + 1e-9
+    M = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
+    return [dict(rows[i]) | {"embedding": None} for i in np.argsort(-(M @ q))[:k]]

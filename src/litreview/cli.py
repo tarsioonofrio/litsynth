@@ -25,6 +25,9 @@ def main() -> None:
     f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
     f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
     f.add_argument("--status", default="include,maybe")
+    rn = sub.add_parser("run", help="executa o pipeline aprovado (retomável)")
+    rn.add_argument("--only", help="etapas separadas por vírgula")
+    rn.add_argument("--force", action="store_true")
     sub.add_parser("index", help="indexa os PDFs baixados (embeddings)")
     sub.add_parser("extract", help="extrai os campos do plano com citação literal verificada")
     sub.add_parser("review", help="Reviewer confere as evidências extraídas")
@@ -66,6 +69,9 @@ def main() -> None:
         print(f"  candidatos: {n('select count(*) from candidates')}")
         print(f"  pdfs ok: {ok}")
         print(f"  evidências: {n('select count(*) from evidence')}")
+    elif a.cmd == "run":
+        from .orchestrator import run
+        run(root, cfg, a.only.split(",") if a.only else None, a.force)
     elif a.cmd in ("plan", "approve", "screen"):
         from .agents import advisor
         con = connect(root / "litreview.db")
