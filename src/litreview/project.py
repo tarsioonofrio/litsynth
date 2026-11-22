@@ -1,0 +1,72 @@
+"""Um projeto é uma pasta com litreview.toml. `litreview init` cria a estrutura."""
+import os
+import shutil
+import tomllib
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from .db import connect
+
+CONFIG = """# litreview — configuração do projeto
+name = "{name}"
+
+[models]            # todos open-weight, via endpoint OpenAI-compatível
+base_url = "http://localhost:11435/v1"
+advisor = "qwen3.8-27b"
+candidate = "qwen3.8-27b"
+reviewer = "gemma4-26b-a4b"
+synth = "openscholar-8b"
+vision = ""          # modelo com visão para o agente de navegador
+
+[embedding]
+base_url = "http://localhost:11435/v1"
+model = "bge-m3"
+reranker = "OpenScholar_Reranker"
+
+[browser]
+cdp_url = "http://localhost:9222"
+max_steps = 10
+min_interval_s = 3.0
+"""
+
+PLAN = "# Plano de pesquisa\n\n(O Advisor preenche e você aprova antes de qualquer busca.)\n"
+
+
+def find_root(start: Path | None = None) -> Path | None:
+    p = (start or Path.cwd()).resolve()
+    for d in [p, *p.parents]:
+        if (d / "litreview.toml").exists():
+            return d
+    return None
+
+
+def init(path: Path, name: str | None = None) -> Path:
+    path = path.resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    cfg = path / "litreview.toml"
+    if cfg.exists():
+        raise FileExistsError(f"{cfg} já existe")
+    cfg.write_text(CONFIG.format(name=name or path.name))
+    for d in ("pdfs", "inbox", "cache", "outputs"):
+        (path / d).mkdir(exist_ok=True)
+    env = path / ".env"
+    if not env.exists():
+        env.write_text("ELSEVIER_API_KEY=\nUNPAYWALL_EMAIL=\n")
+        env.chmod(0o600)
+    (path / "plan.md").write_text(PLAN)
+    (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\n")
+    connect(path / "litreview.db").close()
+    return path
+
+
+def load(root: Path) -> dict:
+    load_dotenv(root / ".env")
+    cfg = tomllib.loads((root / "litreview.toml").read_text())
+    m, e = cfg["models"], cfg["embedding"]
+    os.environ.setdefault("LLM_BASE_URL", m["base_url"])
+    os.environ.setdefault("EMBED_BASE_URL", e["base_url"])
+    os.environ.setdefault("EMBED_MODEL", e["model"])
+    os.environ.setdefault("VISION_MODEL", m.get("vision", ""))
+    os.environ.setdefault("CHROME_CDP_URL", cfg["browser"]["cdp_url"])
+    return cfg
