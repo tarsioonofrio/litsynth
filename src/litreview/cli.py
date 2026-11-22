@@ -27,6 +27,7 @@ def main() -> None:
     b.add_argument("--port", type=int, default=9222)
     b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
     b.add_argument("--url", default="about:blank")
+    b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/litreview/chrome-profile)")
     a = ap.parse_args()
 
     if a.cmd == "init":
@@ -50,18 +51,13 @@ def main() -> None:
         print(f"  pdfs ok: {ok}")
         print(f"  evidências: {n('select count(*) from evidence')}")
     elif a.cmd == "browser":
-        import shutil
-
         from .tools.chrome import start
-        proc = start(a.port, proxy=a.proxy, start_url=a.url)
+        proc = start(a.port, Path(a.profile) if a.profile else None, proxy=a.proxy, start_url=a.url)
         print(f"Chromium (pid {proc.pid}) com CDP em http://localhost:{a.port}. Ctrl+C para encerrar.")
         try:
             proc.wait()
         except KeyboardInterrupt:
             proc.terminate()
-        finally:
-            if getattr(proc, "_lr_ext", None):
-                shutil.rmtree(proc._lr_ext, ignore_errors=True)
     elif a.cmd == "fetch":
         from .tools.fetch import fetch
         from .tools.fetch.browser import BrowserAgent

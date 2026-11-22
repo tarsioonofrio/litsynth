@@ -36,10 +36,16 @@ Scopus (descoberta primária; cache por hash, ≤2 req/s, backoff em 429), OpenA
 
 ## PDFs
 1. **arXiv:** HTTP direto (`tools/fetch/arxiv.py`, ≥3 s entre requisições).
-2. **Todo o resto (IEEE, ACM, demais editoras):** agente de visão sobre o Chrome já aberto e autenticado (CDP, `tools/fetch/browser.py`).
-   Loop screenshot → modelo com visão → ação JSON (goto/click/scroll/type/done/fail), máx. 10 passos, ≥3 s entre passos.
-   Quando a página vira um PDF, os bytes são baixados com os cookies da sessão (`context.request`), evitando o visualizador do Chrome.
-   Login institucional (CAFe/MFA) é sempre manual; o agente nunca insere credenciais e devolve `pending` se encontrar login/captcha.
+2. **Editoras (IEEE, ACM, ...), no Chromium dedicado com CDP e proxy institucional:**
+   1. *Caminho direto, sem LLM:* o DOI é resolvido em Python, a página abre numa aba e um `fetch()` dentro da aba
+      (mesmo proxy e cookies) segue links/iframes de PDF até 3 saltos. Testado: IEEE e ACM, ~20-35 s por PDF.
+   2. *Fallback com agente* (`browser-use` + LLM local): só se o caminho direto falhar; o agente navega e informa URLs de
+      PDF, e o código baixa e valida. (No teste, o agente sozinho salvou o HTML do visualizador em vez do PDF.)
+   O login institucional manual (CAFe/MFA) só é necessário se o proxy não bastar; no ACM bastou o proxy.
+   **Proxy:** `tools/proxy.py` é um encaminhador local que injeta a autenticação (sem extensão no navegador: o Cloudflare
+   do ACM bloqueava com "incompatible browser extension"); `challenges.cloudflare.com` sai direto (`--proxy-bypass-list`).
+   Atenção: um perfil do Chromium que já rodou com extensão de proxy guarda essa configuração e ignora `--proxy-server`
+   (sintoma: `ERR_INVALID_AUTH_CREDENTIALS`); use um perfil novo.
 3. **Validação** (`validate.py`) depois de cada download: assinatura `%PDF`, tamanho, abre no pymupdf, texto extraível. PDF inválido não entra no índice.
 4. Falhas → `pending.txt`; o usuário solta o PDF em `inbox/`.
 
