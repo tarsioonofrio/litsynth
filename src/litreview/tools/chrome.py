@@ -23,8 +23,8 @@ def _ext(proxy: str, user: str, password: str) -> Path:
         "permissions": ["proxy", "webRequest", "webRequestAuthProvider"],
         "host_permissions": ["<all_urls>"], "background": {"service_worker": "background.js"}}))
     js = ("chrome.proxy.settings.set({value:{mode:'pac_script',pacScript:{data:%s}},scope:'regular'});"
-          "chrome.webRequest.onAuthRequired.addListener(()=>({authCredentials:{username:%s,password:%s}}),"
-          "{urls:['<all_urls>']},['blocking']);") % (
+          "chrome.webRequest.onAuthRequired.addListener((d,cb)=>{if(d.isProxy){cb({authCredentials:{username:%s,password:%s}});}"
+          "else{cb({});}},{urls:['<all_urls>']},['asyncBlocking']);") % (
         json.dumps(PAC % proxy), json.dumps(user), json.dumps(password))
     (d / "background.js").write_text(js)
     return d
