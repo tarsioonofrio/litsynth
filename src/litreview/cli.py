@@ -22,7 +22,12 @@ def main() -> None:
     i.add_argument("--name")
     sub.add_parser("status", help="resumo do projeto")
     f = sub.add_parser("fetch", help="baixa o PDF de um DOI/arXiv/URL")
-    f.add_argument("ref", help="DOI, arXiv ID ou URL")
+    f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
+    f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
+    f.add_argument("--status", default="include,maybe")
+    sub.add_parser("index", help="indexa os PDFs baixados (embeddings)")
+    sub.add_parser("extract", help="extrai os campos do plano com citação literal verificada")
+    sub.add_parser("review", help="Reviewer confere as evidências extraídas")
     pl = sub.add_parser("plan", help="Advisor: pergunta -> plano estruturado (aguarda aprovação)")
     pl.add_argument("question")
     pl.add_argument("--notes", default="")
@@ -104,7 +109,51 @@ def main() -> None:
     elif a.cmd == "fetch":
         from .tools.fetch import fetch
         from .tools.fetch.browser import BrowserAgent
-        ref = {"arxiv_id": a.ref} if a.ref.replace(".", "").replace("v", "").isdigit() else (
-            {"doi": a.ref} if a.ref.startswith("10.") else {"url": a.ref})
         b = cfg["browser"]
-        print(fetch(ref, root / "pdfs", BrowserAgent(b["max_steps"], b["min_interval_s"])))
+        agent = BrowserAgent(b["max_steps"], b["min_interval_s"])
+        if not a.all:
+            if not a.ref:
+                sys.exit("litreview: informe DOI/arXiv/URL ou use --all")
+            ref = {"arxiv_id": a.ref} if a.ref.replace(".", "").replace("v", "").isdigit() else (
+                {"doi": a.ref} if a.ref.startswith("10.") else {"url": a.ref})
+            print(fetch(ref, root / "pdfs", agent))
+            return
+        con = connect(root / "litreview.db")
+        sts = a.status.split(",")
+        rows = con.execute(f"SELECT c.id,c.doi,c.arxiv_id,c.title FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
+                           f"WHERE c.status IN ({','.join('?'*len(sts))}) AND (p.status IS NULL OR p.status!='ok') ORDER BY c.id", sts).fetchall()
+        pend = root / "pending.txt"
+        for r in rows:
+            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"]}, root / "pdfs", agent) if (r["arxiv_id"] or r["doi"]) else \
+                {"status": "pending", "source": "none", "error": "sem DOI/arXiv"}
+            con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
+                        (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
+            con.commit()
+            print(f"#{r['id']} {res['status']:8} {res.get('source','')}  {r['title'][:60]}")
+            if res["status"] != "ok":
+                with pend.open("a") as f:
+                    f.write(f"{r['id']}\t{r['doi'] or r['arxiv_id'] or ''}\t{r['title']}\t{res.get('error','')}\n")
+    elif a.cmd in ("index", "extract", "review"):
+        from .agents import advisor
+        con = connect(root / "litreview.db")
+        cur = advisor.latest(con)
+        os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
+        os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+
+        def log(model, prompt, resp, secs, _s=a.cmd):
+            con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES(?,?,?,?,?,?)",
+                        (_s, "llm", model, prompt, resp, secs))
+            con.commit()
+        if a.cmd == "index":
+            from .index import index_candidate
+            for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
+                print(r["candidate_id"], index_candidate(con, r["candidate_id"], r["path"]), "trechos")
+        elif a.cmd == "extract":
+            from .agents.extract import extract_candidate
+            if not cur:
+                sys.exit("litreview: sem plano aprovado.")
+            for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
+                print(r["candidate_id"], extract_candidate(con, r["candidate_id"], r["path"], cur[1], log))
+        else:
+            from .agents.review import review_evidence
+            print(review_evidence(con, cur[1].question if cur else "", log))

@@ -844,6 +844,8 @@ source = { editable = "." }
 dependencies = [
     { name = "browser-use" },
     { name = "httpx" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "playwright" },
     { name = "pydantic" },
     { name = "pymupdf" },
@@ -855,6 +857,7 @@ dependencies = [
 requires-dist = [
     { name = "browser-use", specifier = "==1.0.8" },
     { name = "httpx" },
+    { name = "numpy" },
     { name = "playwright" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pymupdf" },
