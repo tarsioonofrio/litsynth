@@ -28,7 +28,7 @@ def fetch_arxiv(arxiv_id: str, out_dir: Path) -> dict:
     path = out_dir / f"arxiv_{arxiv_id.replace('/', '_')}.pdf"
     try:
         r = httpx.get(f"https://arxiv.org/pdf/{arxiv_id}", follow_redirects=True, timeout=120,
-                      headers={"User-Agent": "litreview/0.1"})
+                      headers={"User-Agent": "lit-review/0.1"})
         r.raise_for_status()
         path.write_bytes(r.content)
     except httpx.HTTPError as e:

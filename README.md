@@ -21,16 +21,16 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 ## Uso
 
 ```bash
-uv tool install ~/repos/lit-review        # instala o comando `litreview`
+uv tool install ~/repos/lit-review        # instala o comando `lit-review`
 mkdir meu-topico && cd meu-topico
-litreview init                            # litreview.toml, .env, plan.md, litreview.db, pdfs/ inbox/ cache/ outputs/
-litreview plan "sua pergunta de pesquisa" # Advisor -> plano estruturado (plan.md)
-litreview approve                         # você aprova o plano
-litreview run                             # search -> screen -> fetch -> index -> extract -> review -> synthesize (retomável)
+lit-review init                            # lit-review.toml, .env, plan.md, lit-review.db, pdfs/ inbox/ cache/ outputs/
+lit-review plan "sua pergunta de pesquisa" # Advisor -> plano estruturado (plan.md)
+lit-review approve                         # você aprova o plano
+lit-review run                             # search -> screen -> fetch -> index -> extract -> review -> synthesize (retomável)
 ```
 
 Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `status`. Navegador para IEEE/ACM: `litreview browser start --proxy host:porta`
+`extract`, `review`, `status`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
 (credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
 
 ## Estado (2026-11-22)

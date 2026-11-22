@@ -1,4 +1,4 @@
-"""Um projeto é uma pasta com litreview.toml. `litreview init` cria a estrutura."""
+"""Um projeto é uma pasta com lit-review.toml. `lit-review init` cria a estrutura."""
 import os
 import shutil
 import tomllib
@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 from .db import connect
 
-CONFIG = """# litreview — configuração do projeto
+CONFIG = """# lit-review — configuração do projeto
 name = "{name}"
 
 [models]            # todos open-weight, via endpoint OpenAI-compatível
@@ -25,6 +25,9 @@ base_url = "http://localhost:11435/v1"
 model = "bge-m3"
 reranker = "OpenScholar_Reranker"
 
+[env]
+files = []        # outros .env a carregar sem copiar segredos, ex.: ["~/phd/research/.env"]
+
 [network]
 proxy = ""        # ex.: "proxy.exemplo.edu:3128" (Scopus e navegador; credenciais em PROXY_USER/PROXY_PASS no .env)
 
@@ -40,7 +43,7 @@ PLAN = "# Plano de pesquisa\n\n(O Advisor preenche e você aprova antes de qualq
 def find_root(start: Path | None = None) -> Path | None:
     p = (start or Path.cwd()).resolve()
     for d in [p, *p.parents]:
-        if (d / "litreview.toml").exists():
+        if (d / "lit-review.toml").exists():
             return d
     return None
 
@@ -48,7 +51,7 @@ def find_root(start: Path | None = None) -> Path | None:
 def init(path: Path, name: str | None = None) -> Path:
     path = path.resolve()
     path.mkdir(parents=True, exist_ok=True)
-    cfg = path / "litreview.toml"
+    cfg = path / "lit-review.toml"
     if cfg.exists():
         raise FileExistsError(f"{cfg} já existe")
     cfg.write_text(CONFIG.format(name=name or path.name))
@@ -60,13 +63,18 @@ def init(path: Path, name: str | None = None) -> Path:
         env.chmod(0o600)
     (path / "plan.md").write_text(PLAN)
     (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\n")
-    connect(path / "litreview.db").close()
+    connect(path / "lit-review.db").close()
     return path
 
 
 def load(root: Path) -> dict:
     load_dotenv(root / ".env")
-    cfg = tomllib.loads((root / "litreview.toml").read_text())
+    cfg = tomllib.loads((root / "lit-review.toml").read_text())
+    for f in cfg.get("env", {}).get("files", []):
+        load_dotenv(Path(f).expanduser())  # não sobrescreve o que o projeto já definiu
+    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS")):  # nomes do projeto antigo
+        if not os.environ.get(new) and os.environ.get(old):
+            os.environ[new] = os.environ[old]
     m, e = cfg["models"], cfg["embedding"]
     os.environ.setdefault("LLM_BASE_URL", m["base_url"])
     os.environ.setdefault("EMBED_BASE_URL", e["base_url"])

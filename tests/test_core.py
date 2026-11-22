@@ -1,11 +1,11 @@
 import sqlite3
 
-from litreview.agents.extract import quote_in_pdf
-from litreview.agents.review import Verdict
-from litreview.db import connect
-from litreview.llm import _skeleton
-from litreview.tools.search.common import add_candidates, norm_doi
-from litreview.tools.fetch.validate import validate_pdf
+from lit_review.agents.extract import quote_in_pdf
+from lit_review.agents.review import Verdict
+from lit_review.db import connect
+from lit_review.llm import _skeleton
+from lit_review.tools.search.common import add_candidates, norm_doi
+from lit_review.tools.fetch.validate import validate_pdf
 
 
 def test_quote_accepts_hyphenation_and_rejects_fabrication():

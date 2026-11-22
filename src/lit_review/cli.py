@@ -10,12 +10,12 @@ from .db import connect
 def _root() -> Path:
     r = project.find_root()
     if not r:
-        sys.exit("litreview: nenhum projeto aqui (rode `litreview init`).")
+        sys.exit("lit-review: nenhum projeto aqui (rode `lit-review init`).")
     return r
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="litreview", description="Pesquisa de estado da arte com modelos locais")
+    ap = argparse.ArgumentParser(prog="lit-review", description="Pesquisa de estado da arte com modelos locais")
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init", help="inicia um projeto na pasta atual (ou em PATH)")
     i.add_argument("path", nargs="?", default=".")
@@ -46,21 +46,21 @@ def main() -> None:
     b.add_argument("--port", type=int, default=9222)
     b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
     b.add_argument("--url", default="about:blank")
-    b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/litreview/chrome-profile)")
+    b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/lit-review/chrome-profile)")
     a = ap.parse_args()
 
     if a.cmd == "init":
         try:
             p = project.init(Path(a.path), a.name)
         except FileExistsError as e:
-            sys.exit(f"litreview: {e}")
-        print(f"Projeto criado em {p}\n  litreview.toml  .env  plan.md  litreview.db  pdfs/ inbox/ cache/ outputs/")
+            sys.exit(f"lit-review: {e}")
+        print(f"Projeto criado em {p}\n  lit-review.toml  .env  plan.md  lit-review.db  pdfs/ inbox/ cache/ outputs/")
         return
 
     root = _root()
     cfg = project.load(root)
     if a.cmd == "status":
-        con = connect(root / "litreview.db")
+        con = connect(root / "lit-review.db")
         def n(q: str) -> int:
             return con.execute(q).fetchone()[0]
 
@@ -74,7 +74,7 @@ def main() -> None:
         run(root, cfg, a.only.split(",") if a.only else None, a.force)
     elif a.cmd in ("plan", "approve", "screen"):
         from .agents import advisor
-        con = connect(root / "litreview.db")
+        con = connect(root / "lit-review.db")
 
         def log(model, prompt, resp, secs, _stage=a.cmd):
             con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES(?,?,?,?,?,?)",
@@ -86,11 +86,11 @@ def main() -> None:
             task = advisor.make_plan(con, a.question, a.notes, log)
             (root / "plan.md").write_text(advisor.render_plan(task))
             print(advisor.render_plan(task))
-            print("\nRevise plan.md; para aprovar: litreview approve")
+            print("\nRevise plan.md; para aprovar: lit-review approve")
         elif a.cmd == "approve":
             cur = advisor.latest(con)
             if not cur:
-                sys.exit("litreview: nenhum plano (rode `litreview plan`).")
+                sys.exit("lit-review: nenhum plano (rode `lit-review plan`).")
             con.execute("UPDATE tasks SET approved=1 WHERE id=?", (cur[0],))
             con.commit()
             print(f"Plano #{cur[0]} aprovado.")
@@ -98,11 +98,11 @@ def main() -> None:
             from .agents.screen import screen_candidates
             cur = advisor.latest(con)
             if not cur or not cur[2]:
-                sys.exit("litreview: aprove um plano antes (litreview approve).")
+                sys.exit("lit-review: aprove um plano antes (lit-review approve).")
             print(screen_candidates(con, cur[1], a.limit, log))
     elif a.cmd == "search":
         from .tools.search import run_search
-        con = connect(root / "litreview.db")
+        con = connect(root / "lit-review.db")
         print(run_search(con, root / "cache", a.source, a.query, a.max))
     elif a.cmd == "browser":
         from .tools.chrome import start
@@ -119,12 +119,12 @@ def main() -> None:
         agent = BrowserAgent(b["max_steps"], b["min_interval_s"])
         if not a.all:
             if not a.ref:
-                sys.exit("litreview: informe DOI/arXiv/URL ou use --all")
+                sys.exit("lit-review: informe DOI/arXiv/URL ou use --all")
             ref = {"arxiv_id": a.ref} if a.ref.replace(".", "").replace("v", "").isdigit() else (
                 {"doi": a.ref} if a.ref.startswith("10.") else {"url": a.ref})
             print(fetch(ref, root / "pdfs", agent))
             return
-        con = connect(root / "litreview.db")
+        con = connect(root / "lit-review.db")
         sts = a.status.split(",")
         rows = con.execute(f"SELECT c.id,c.doi,c.arxiv_id,c.title FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
                            f"WHERE c.status IN ({','.join('?'*len(sts))}) AND (p.status IS NULL OR p.status!='ok') ORDER BY c.id", sts).fetchall()
@@ -141,7 +141,7 @@ def main() -> None:
                     f.write(f"{r['id']}\t{r['doi'] or r['arxiv_id'] or ''}\t{r['title']}\t{res.get('error','')}\n")
     elif a.cmd in ("index", "extract", "review"):
         from .agents import advisor
-        con = connect(root / "litreview.db")
+        con = connect(root / "lit-review.db")
         cur = advisor.latest(con)
         os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
         os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
@@ -157,7 +157,7 @@ def main() -> None:
         elif a.cmd == "extract":
             from .agents.extract import extract_candidate
             if not cur:
-                sys.exit("litreview: sem plano aprovado.")
+                sys.exit("lit-review: sem plano aprovado.")
             for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
                 print(r["candidate_id"], extract_candidate(con, r["candidate_id"], r["path"], cur[1], log))
         else:

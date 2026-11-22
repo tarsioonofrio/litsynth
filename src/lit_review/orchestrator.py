@@ -19,10 +19,10 @@ def _mark(con, stage: str, v: str = "1") -> None:
 
 
 def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = False, say=print) -> None:
-    con = connect(root / "litreview.db")
+    con = connect(root / "lit-review.db")
     cur = advisor.latest(con)
     if not cur or not cur[2]:
-        raise SystemExit("litreview: aprove um plano antes (litreview plan / approve).")
+        raise SystemExit("lit-review: aprove um plano antes (lit-review plan / approve).")
     _, task, _ = cur
     os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
     os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
@@ -81,7 +81,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
         elif st == "synthesize":
             pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
             if pending or not _done(con, "review"):
-                raise SystemExit("litreview: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
+                raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
             from .agents.synth import synthesize
             res = synthesize(con, task.question, model=os.environ.get("SYNTH_MODEL_OVERRIDE") or cfg["models"].get("synth"))
             out = root / "outputs" / "synthesis.md"
@@ -89,5 +89,5 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                            f"_modelo: {res.get('model')}; citações inválidas: {res.get('invalid_citations')}_\n")
             say(f"  salvo em {out} (ok={res['ok']}, inválidas={res.get('invalid_citations')})")
             if not res["ok"]:
-                raise SystemExit("litreview: síntese com citações inválidas ou ausentes; ver outputs/synthesis.md")
+                raise SystemExit("lit-review: síntese com citações inválidas ou ausentes; ver outputs/synthesis.md")
         _mark(con, st)

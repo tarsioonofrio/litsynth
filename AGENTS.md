@@ -1,4 +1,4 @@
-# litreview — regras
+# lit-review — regras
 
 - Respostas finais em português; busca de literatura principalmente em inglês.
 - Nunca inventar título, autor, DOI, arXiv ID, venue, URL, métrica, página ou citação.

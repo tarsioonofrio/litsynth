@@ -18,7 +18,7 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
     exe = next((p for c in ("chromium", "chromium-browser", "google-chrome-stable") if (p := shutil.which(c))), None)
     if not exe:
         raise RuntimeError("Chromium/Chrome não encontrado")
-    profile = profile or Path.home() / ".local/share/litreview/chrome-profile"
+    profile = profile or Path.home() / ".local/share/lit-review/chrome-profile"
     profile.mkdir(parents=True, exist_ok=True)
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
             "--no-first-run", "--no-default-browser-check"]
