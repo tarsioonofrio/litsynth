@@ -3,7 +3,7 @@ name = "litreview"
 version = "0.1.0"
 description = "Pesquisa de estado da arte com modelos open-weight locais: Advisor → Candidate → Reviewer"
 requires-python = ">=3.11"
-dependencies = ["httpx", "pydantic>=2", "pymupdf", "sqlite-vec", "python-dotenv", "playwright"]
+dependencies = ["httpx", "pydantic>=2", "pymupdf", "sqlite-vec", "python-dotenv", "playwright", "browser-use==1.0.8"]
 
 [project.scripts]
 litreview = "litreview.cli:main"

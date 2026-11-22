@@ -1,4 +1,4 @@
-# litreview
+# lit-review
 
 Pesquisa de estado da arte com modelos open-weight locais.
 O usuário conversa só com o **Advisor**; um orquestrador em Python executa o **Candidate**

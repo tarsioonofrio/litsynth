@@ -17,7 +17,8 @@ advisor = "qwen3.8-27b"
 candidate = "qwen3.8-27b"
 reviewer = "gemma4-26b-a4b"
 synth = "openscholar-8b"
-vision = ""          # modelo com visão para o agente de navegador
+browser = "qwen3.8-27b"   # modelo que conduz o agente de navegador (browser-use)
+browser_vision = false   # true só se o modelo aceitar imagens
 
 [embedding]
 base_url = "http://localhost:11435/v1"
@@ -67,6 +68,7 @@ def load(root: Path) -> dict:
     os.environ.setdefault("LLM_BASE_URL", m["base_url"])
     os.environ.setdefault("EMBED_BASE_URL", e["base_url"])
     os.environ.setdefault("EMBED_MODEL", e["model"])
-    os.environ.setdefault("VISION_MODEL", m.get("vision", ""))
+    os.environ.setdefault("BROWSER_MODEL", m.get("browser", m["candidate"]))
+    os.environ.setdefault("BROWSER_VISION", "1" if m.get("browser_vision") else "0")
     os.environ.setdefault("CHROME_CDP_URL", cfg["browser"]["cdp_url"])
     return cfg
