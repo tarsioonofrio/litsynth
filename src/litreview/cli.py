@@ -22,6 +22,11 @@ def main() -> None:
     sub.add_parser("status", help="resumo do projeto")
     f = sub.add_parser("fetch", help="baixa o PDF de um DOI/arXiv/URL")
     f.add_argument("ref", help="DOI, arXiv ID ou URL")
+    b = sub.add_parser("browser", help="Chromium dedicado com CDP (login institucional é manual)")
+    b.add_argument("action", choices=["start"])
+    b.add_argument("--port", type=int, default=9222)
+    b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
+    b.add_argument("--url", default="about:blank")
     a = ap.parse_args()
 
     if a.cmd == "init":
@@ -44,6 +49,19 @@ def main() -> None:
         print(f"  candidatos: {n('select count(*) from candidates')}")
         print(f"  pdfs ok: {ok}")
         print(f"  evidências: {n('select count(*) from evidence')}")
+    elif a.cmd == "browser":
+        import shutil
+
+        from .tools.chrome import start
+        proc = start(a.port, proxy=a.proxy, start_url=a.url)
+        print(f"Chromium (pid {proc.pid}) com CDP em http://localhost:{a.port}. Ctrl+C para encerrar.")
+        try:
+            proc.wait()
+        except KeyboardInterrupt:
+            proc.terminate()
+        finally:
+            if getattr(proc, "_lr_ext", None):
+                shutil.rmtree(proc._lr_ext, ignore_errors=True)
     elif a.cmd == "fetch":
         from .tools.fetch import fetch
         from .tools.fetch.browser import BrowserAgent
