@@ -36,3 +36,39 @@ def test_validate_rejects_html(tmp_path):
     f.write_text("<!doctype html>" + "x" * 40000)
     ok, msg = validate_pdf(f)
     assert not ok and "%PDF" in msg
+
+
+def test_bibkey_variants():
+    from lit_review.export import bibkey
+    assert bibkey({"authors": "Raehyeong Kim; X Y", "year": 2025, "id": 1}) == "kim2025_1"
+    assert bibkey({"authors": "Marchisio A.", "year": 2023, "id": 2}) == "marchisio2023_2"
+    assert bibkey({"authors": "Silva, João; B", "year": None, "id": 3}) == "silvand_3"
+    assert bibkey({"authors": "", "year": 2020, "id": 4}) == "anon2020_4"
+
+
+def test_inbox_matches_by_name_and_rejects_unknown(tmp_path):
+    from lit_review.inbox import match_candidate
+    con = connect(tmp_path / "t.db")
+    add_candidates(con, [{"title": "A very specific title about softmax", "doi": "10.1/abc", "year": 2023, "source": "x"}])
+    f = tmp_path / "10.1_abc.pdf"
+    f.write_bytes(b"x")
+    assert match_candidate(con, f) == (1, "nome=doi")
+    g = tmp_path / "1.pdf"
+    g.write_bytes(b"x")
+    assert match_candidate(con, g) == (1, "nome=id")
+    h = tmp_path / "qualquer.pdf"
+    h.write_bytes(b"x")
+    assert match_candidate(con, h)[0] is None
+
+
+def test_export_creates_files(tmp_path):
+    from lit_review.export import export
+    con = connect(tmp_path / "t.db")
+    add_candidates(con, [{"title": "Paper One about softmax", "doi": "10.1/one", "year": 2022, "authors": "Ana Souza", "venue": "IEEE Transactions on X", "source": "x"}])
+    con.execute("UPDATE candidates SET status='include'")
+    con.execute("INSERT INTO evidence(candidate_id,field,value,quote,page,verified,reviewed) VALUES(1,'precisão','INT8','uses INT8 softmax',3,1,1)")
+    con.commit()
+    names = {p.name for p in export(con, tmp_path)}
+    assert names == {"candidates.csv", "evidence.csv", "search_log.csv", "references.bib", "report.md"}
+    assert "@article{souza2022_1" in (tmp_path / "outputs" / "references.bib").read_text()
+    assert "INT8" in (tmp_path / "outputs" / "report.md").read_text()

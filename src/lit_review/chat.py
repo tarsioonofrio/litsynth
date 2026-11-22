@@ -168,6 +168,19 @@ def _status(c: Chat, args: list[str]) -> None:
     print(status_text(c.con, c.cfg, c.root))
 
 
+@command("inbox", "importa PDFs soltos em inbox/ (baixados à mão)")
+def _inbox(c: Chat, args: list[str]) -> None:
+    from .inbox import import_inbox
+    print(import_inbox(c.con, c.root))
+
+
+@command("export", "gera CSVs, references.bib e report.md em outputs/")
+def _export(c: Chat, args: list[str]) -> None:
+    from .export import export
+    for p in export(c.con, c.root):
+        print(" ", p)
+
+
 @command("clear", "apaga o histórico da conversa (mantém o plano)")
 def _clear(c: Chat, args: list[str]) -> None:
     if _confirm("Apagar o histórico da conversa?"):

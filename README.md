@@ -31,8 +31,21 @@ lit-review run                             # search -> screen -> fetch -> index 
 ```
 
 Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `status`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
+`extract`, `review`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
 (credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
+
+## PDFs, banco e resultados
+- **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `lit-review inbox`
+  (ou `/inbox` no chat; a etapa `fetch` também importa): o artigo é identificado pelo nome (`<id>.pdf`, DOI com `_`), por DOI/arXiv/título
+  no texto da 1ª página; PDFs inválidos ou não identificados ficam na inbox.
+- **Como os modelos leem:** `pymupdf` extrai o texto por página -> trechos de 1200 caracteres -> embeddings bge-m3 em `chunks` (SQLite).
+  O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF e confere a
+  citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
+- **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, todas as chamadas LLM em `runs`, conversa, planos),
+  `plan.md`, `outputs/synthesis.md`, `cache/` (respostas brutas das fontes). `lit-review export` (ou `/export`) gera em `outputs/`:
+  `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
+  `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
+  `cache/` e `*.db`: faça backup à parte ou ajuste-o se quiser versionar.
 
 ## Chat com o Advisor
 `lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que

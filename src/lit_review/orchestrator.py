@@ -55,8 +55,10 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
             from .agents.screen import screen_candidates
             say(f"  {screen_candidates(con, task, log=log)}")
         elif st == "fetch":
+            from .inbox import import_inbox
             from .tools.fetch import fetch
             from .tools.fetch.browser import BrowserAgent
+            say(f"  inbox: {import_inbox(con, root, say)}")
             agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"])
             for r in con.execute("SELECT c.id,c.doi,c.arxiv_id,c.title FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
                                  "WHERE c.status IN ('include','maybe') AND (p.status IS NULL OR p.status!='ok')").fetchall():

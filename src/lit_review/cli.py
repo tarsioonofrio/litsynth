@@ -25,6 +25,8 @@ def main() -> None:
     f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
     f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
     f.add_argument("--status", default="include,maybe")
+    sub.add_parser("inbox", help="importa PDFs soltos em inbox/ (identifica o artigo pelo conteúdo)")
+    sub.add_parser("export", help="gera outputs/: candidates.csv, evidence.csv, search_log.csv, references.bib, report.md")
     ch = sub.add_parser("chat", help="conversa com o Advisor para montar o plano; aprova e roda")
     ch.add_argument("message", nargs="?", help="primeira mensagem (opcional)")
     rn = sub.add_parser("run", help="executa o pipeline aprovado (retomável)")
@@ -63,6 +65,13 @@ def main() -> None:
     cfg = project.load(root)
     if a.cmd == "status":
         print(project.status_text(connect(root / "lit-review.db"), cfg, root))
+    elif a.cmd == "inbox":
+        from .inbox import import_inbox
+        print(import_inbox(connect(root / "lit-review.db"), root))
+    elif a.cmd == "export":
+        from .export import export
+        for p in export(connect(root / "lit-review.db"), root):
+            print(p)
     elif a.cmd == "chat":
         from .chat import repl
         repl(root, cfg, a.message)
