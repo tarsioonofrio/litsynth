@@ -11,6 +11,22 @@
 
 Etapas são agrupadas por modelo para minimizar trocas no broker.
 
+## Política open-weight
+Todos os modelos usados têm pesos publicados e rodam localmente. Nenhum serviço hosted de modelo, embedding ou reranking.
+
+| Função | Modelo | Licença dos pesos |
+|---|---|---|
+| Advisor / Candidate | Qwen3.8-27B | verificar no model card |
+| Reviewer | Gemma 4 26B-A4B | termos do Gemma (pesos abertos, não OSI) |
+| Síntese | OpenScholar-8B (base Llama 3.1) | licença Llama 3.1 (pesos abertos, não OSI) |
+| Embeddings | BGE-M3 (padrão); alternativa Qwen3-Embedding-0.6B | MIT / Apache-2.0 (confirmar no card) |
+| Reranker | OpenScholar_Reranker (0,6B); alternativa bge-reranker-v2-m3 | verificar |
+| Fallback visual | a definir | — |
+
+Embeddings na CPU ou em servidor pequeno (≤1 GB de VRAM), para não disputar a GPU com o 27B.
+O nome do modelo de embedding fica registrado na tabela `meta`; trocar de modelo exige reindexar.
+Não há benchmark próprio ainda: comparar BGE-M3 e Qwen3-Embedding num conjunto de perguntas do tópico antes de fixar.
+
 ## Orquestrador
 Máquina de estados lendo a etapa atual do SQLite (retomável). Gate: `synthesize` só roda com
 `review.status = pass`; reprovação devolve a lista de defeitos ao Candidate, máx. N rodadas.
@@ -26,4 +42,5 @@ Scopus (descoberta primária; cache por hash, ≤2 req/s, backoff em 429), OpenA
 
 ## Pendências
 - Confirmar modelo com visão servido pelo broker.
+- Escolher o modelo de embedding com um teste de recuperação (recall@k) sobre os seeds.
 - Testar taxa de sucesso (script vs. agente) em ~10 papers IEEE/ACM.

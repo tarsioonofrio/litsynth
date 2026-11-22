@@ -10,6 +10,7 @@ Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, O
 → review (gate) → synthesize (OpenScholar-8B + reranker) → resumo do Advisor.
 
 ## Princípios
+- Somente modelos open-weight (LLMs, embeddings, reranker), todos locais.
 - Sem LangGraph/CrewAI: laço próprio, etapas `estado -> estado`, tudo registrado em `runs`.
 - Modelos via endpoint OpenAI-compatível (`LLM_BASE_URL`).
 - Cada valor extraído precisa de citação literal encontrada no texto do PDF; senão, `null`.
