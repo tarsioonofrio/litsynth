@@ -35,12 +35,18 @@ Máquina de estados lendo a etapa atual do SQLite (retomável). Gate: `synthesiz
 Scopus (descoberta primária; cache por hash, ≤2 req/s, backoff em 429), OpenAlex, arXiv, Semantic Scholar.
 
 ## PDFs
-1. Abertos: arXiv/Unpaywall/OpenAlex.
-2. IEEE/ACM: Playwright via CDP no Chrome já autenticado (módulo determinístico por editora).
-3. Fallback: agente de visão atrás de `BrowserAgent.fetch(url)`.
-4. Falhas → `pending.txt`; usuário coloca o PDF em `inbox/`.
+1. **arXiv:** HTTP direto (`tools/fetch/arxiv.py`, ≥3 s entre requisições).
+2. **Todo o resto (IEEE, ACM, demais editoras):** agente de visão sobre o Chrome já aberto e autenticado (CDP, `tools/fetch/browser.py`).
+   Loop screenshot → modelo com visão → ação JSON (goto/click/scroll/type/done/fail), máx. 10 passos, ≥3 s entre passos.
+   Quando a página vira um PDF, os bytes são baixados com os cookies da sessão (`context.request`), evitando o visualizador do Chrome.
+   Login institucional (CAFe/MFA) é sempre manual; o agente nunca insere credenciais e devolve `pending` se encontrar login/captcha.
+3. **Validação** (`validate.py`) depois de cada download: assinatura `%PDF`, tamanho, abre no pymupdf, texto extraível. PDF inválido não entra no índice.
+4. Falhas → `pending.txt`; o usuário solta o PDF em `inbox/`.
+
+Os scripts determinísticos de CDP do repo antigo ficam só como referência; não serão portados.
 
 ## Pendências
 - Confirmar modelo com visão servido pelo broker.
 - Escolher o modelo de embedding com um teste de recuperação (recall@k) sobre os seeds.
-- Testar taxa de sucesso (script vs. agente) em ~10 papers IEEE/ACM.
+- Medir taxa de sucesso e tempo do agente de visão em ~10 papers IEEE/ACM; sem baseline determinístico, definir o que é aceitável (ex.: ≥70% sem intervenção).
+- Confirmar o modelo com visão no broker e se o formato `image_url` é aceito.
