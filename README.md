@@ -17,3 +17,24 @@ Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, O
 - Download autenticado só com acesso institucional do usuário, em ritmo humano.
 
 Ver `AGENTS.md` e `docs/DESIGN.md`.
+
+## Uso
+
+```bash
+uv tool install ~/repos/lit-review        # instala o comando `litreview`
+mkdir meu-topico && cd meu-topico
+litreview init                            # litreview.toml, .env, plan.md, litreview.db, pdfs/ inbox/ cache/ outputs/
+litreview plan "sua pergunta de pesquisa" # Advisor -> plano estruturado (plan.md)
+litreview approve                         # você aprova o plano
+litreview run                             # search -> screen -> fetch -> index -> extract -> review -> synthesize (retomável)
+```
+
+Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
+`extract`, `review`, `status`. Navegador para IEEE/ACM: `litreview browser start --proxy host:porta`
+(credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
+
+## Estado (2026-11-22)
+Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 artigos: plano, OpenAlex/arXiv,
+triagem, download (arXiv + IEEE via navegador), índice, extração com citação literal verificada, revisão e síntese citada.
+**Não testado:** Scopus (falta chave no `.env`), OpenScholar-8B e reranker (não servidos no broker; a síntese usa o modelo
+configurado em `models.synth`), lote grande de downloads, ACM no fluxo completo.
