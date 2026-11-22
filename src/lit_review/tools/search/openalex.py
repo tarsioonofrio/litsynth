@@ -14,7 +14,7 @@ def _abstract(inv: dict | None) -> str:
 
 def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7) -> tuple[list[dict], dict]:
     params = {"search": query, "per-page": min(max_results, 200), "sort": "relevance_score:desc"}
-    mail = os.environ.get("UNPAYWALL_EMAIL")  # opcional: "polite pool" da OpenAlex, só se o usuário configurar
+    mail = os.environ.get("OPENALEX_EMAIL")  # opcional ("polite pool"); variável própria: não reutiliza e-mails de outros serviços
     if mail:
         params["mailto"] = mail
     hit = cache_get(cache_dir, "openalex", params, ttl_days)

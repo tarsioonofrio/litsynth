@@ -25,6 +25,8 @@ def main() -> None:
     f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
     f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
     f.add_argument("--status", default="include,maybe")
+    ch = sub.add_parser("chat", help="conversa com o Advisor para montar o plano; aprova e roda")
+    ch.add_argument("message", nargs="?", help="primeira mensagem (opcional)")
     rn = sub.add_parser("run", help="executa o pipeline aprovado (retomável)")
     rn.add_argument("--only", help="etapas separadas por vírgula")
     rn.add_argument("--force", action="store_true")
@@ -60,15 +62,10 @@ def main() -> None:
     root = _root()
     cfg = project.load(root)
     if a.cmd == "status":
-        con = connect(root / "lit-review.db")
-        def n(q: str) -> int:
-            return con.execute(q).fetchone()[0]
-
-        ok = n("select count(*) from pdfs where status='ok'")
-        print(f"{cfg['name']} ({root})")
-        print(f"  candidatos: {n('select count(*) from candidates')}")
-        print(f"  pdfs ok: {ok}")
-        print(f"  evidências: {n('select count(*) from evidence')}")
+        print(project.status_text(connect(root / "lit-review.db"), cfg, root))
+    elif a.cmd == "chat":
+        from .chat import repl
+        repl(root, cfg, a.message)
     elif a.cmd == "run":
         from .orchestrator import run
         run(root, cfg, a.only.split(",") if a.only else None, a.force)

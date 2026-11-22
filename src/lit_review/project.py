@@ -72,7 +72,7 @@ def load(root: Path) -> dict:
     cfg = tomllib.loads((root / "lit-review.toml").read_text())
     for f in cfg.get("env", {}).get("files", []):
         load_dotenv(Path(f).expanduser())  # não sobrescreve o que o projeto já definiu
-    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS")):  # nomes do projeto antigo
+    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS")):  # nomes do projeto antigo
         if not os.environ.get(new) and os.environ.get(old):
             os.environ[new] = os.environ[old]
     m, e = cfg["models"], cfg["embedding"]
@@ -85,3 +85,22 @@ def load(root: Path) -> dict:
         os.environ.setdefault("PROXY_HOST", cfg["network"]["proxy"])
     os.environ.setdefault("CHROME_CDP_URL", cfg["browser"]["cdp_url"])
     return cfg
+
+
+def status_text(con, cfg: dict, root: Path) -> str:
+    def n(q: str) -> int:
+        return con.execute(q).fetchone()[0]
+
+    by = {r[0]: r[1] for r in con.execute("SELECT status, count(*) FROM candidates GROUP BY status")}
+    plan = con.execute("SELECT id, approved FROM tasks ORDER BY id DESC LIMIT 1").fetchone()
+    done = [r[0].split(":")[1] for r in con.execute("SELECT key FROM meta WHERE key LIKE 'done:%' AND value='1'")]
+    plan_txt = "nenhum" if not plan else (f"#{plan[0]} aprovado" if plan[1] else f"#{plan[0]} rascunho (não aprovado)")
+    pdfs = n("SELECT count(*) FROM pdfs WHERE status='ok'")
+    return "\n".join([
+        f"{cfg['name']} ({root})",
+        f"  plano: {plan_txt}",
+        f"  etapas concluídas: {', '.join(done) or 'nenhuma'}",
+        f"  candidatos: {n('SELECT count(*) FROM candidates')} {by or ''}",
+        f"  pdfs ok: {pdfs}",
+        f"  evidências: {n('SELECT count(*) FROM evidence')} (verificadas: {n('SELECT count(*) FROM evidence WHERE verified=1')})",
+    ])

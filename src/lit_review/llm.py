@@ -19,6 +19,50 @@ def chat(model: str, messages: list[dict], **kw) -> str:
     return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
 
 
+def chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
+    """Resposta em streaming (SSE); remove blocos <think> do que é exibido e retornado."""
+    base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
+    out: list[str] = []
+    buf, in_think = "", False
+
+    def emit(t: str) -> None:
+        if t:
+            out.append(t)
+            if on_token:
+                on_token(t)
+
+    with httpx.stream("POST", f"{base}/chat/completions", timeout=900,
+                      json={"model": model, "messages": messages, "stream": True, **kw}) as r:
+        r.raise_for_status()
+        for line in r.iter_lines():
+            if not line.startswith("data:") or line.strip() == "data: [DONE]":
+                continue
+            try:
+                piece = json.loads(line[5:])["choices"][0]["delta"].get("content") or ""
+            except (json.JSONDecodeError, KeyError, IndexError):
+                continue
+            buf += piece
+            while True:
+                if in_think:
+                    i = buf.find("</think>")
+                    if i == -1:
+                        buf = buf[-8:]
+                        break
+                    buf, in_think = buf[i + 8:], False
+                else:
+                    i = buf.find("<think>")
+                    if i == -1:
+                        safe = buf[:-7] if len(buf) > 7 else ""
+                        emit(safe)
+                        buf = buf[len(safe):]
+                        break
+                    emit(buf[:i])
+                    buf, in_think = buf[i + 7:], True
+    if not in_think:
+        emit(buf)
+    return "".join(out).strip()
+
+
 def _extract_json(txt: str) -> str:
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", txt, re.S) or re.search(r"(\{.*\})", txt, re.S)
     return m.group(1) if m else txt

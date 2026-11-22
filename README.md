@@ -24,7 +24,8 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 uv tool install ~/repos/lit-review        # instala o comando `lit-review`
 mkdir meu-topico && cd meu-topico
 lit-review init                            # lit-review.toml, .env, plan.md, lit-review.db, pdfs/ inbox/ cache/ outputs/
-lit-review plan "sua pergunta de pesquisa" # Advisor -> plano estruturado (plan.md)
+lit-review chat                           # conversa com o Advisor, estrutura o plano, aprova e roda (recomendado)
+lit-review plan "sua pergunta de pesquisa" # alternativa não interativa: Advisor -> plano estruturado (plan.md)
 lit-review approve                         # você aprova o plano
 lit-review run                             # search -> screen -> fetch -> index -> extract -> review -> synthesize (retomável)
 ```
@@ -33,8 +34,18 @@ Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|
 `extract`, `review`, `status`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
 (credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
 
+## Chat com o Advisor
+`lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que
+pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
+`/run [etapas] [--force] [-y]` (pede confirmação), `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
+`COMMANDS` em `src/lit_review/chat.py` com o decorador `@command`.
+
+## Credenciais
+Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `lit-review.toml` (carregados sem copiar
+segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional).
+
 ## Estado (2026-11-22)
 Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 artigos: plano, OpenAlex/arXiv,
 triagem, download (arXiv + IEEE via navegador), índice, extração com citação literal verificada, revisão e síntese citada.
-**Não testado:** Scopus (falta chave no `.env`), OpenScholar-8B e reranker (não servidos no broker; a síntese usa o modelo
+Scopus testado (25 resultados via proxy, cache). **Não testado:** OpenScholar-8B e reranker (não servidos no broker; a síntese usa o modelo
 configurado em `models.synth`), lote grande de downloads, ACM no fluxo completo.

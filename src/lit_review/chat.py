@@ -1,0 +1,221 @@
+"""`lit-review chat`: conversa com o Advisor para estruturar o plano; aprova e dispara o pipeline.
+
+Comandos (registro COMMANDS; acrescente novos com @command). Texto livre vai para o Advisor.
+"""
+import os
+import shlex
+import sys
+from pathlib import Path
+
+from .agents import advisor
+from .db import connect
+from .llm import chat_model, chat_stream
+from .orchestrator import ORDER, run as run_pipeline
+from .project import status_text
+from .task import Task
+
+HISTORY_IN_CONTEXT = 30
+
+ADVISOR_CHAT = """Você é o Advisor do lit-review: um assistente de pesquisa de doutorado (arquitetura de computadores e aceleradores de IA)
+que ajuda o usuário a estruturar uma revisão de literatura rigorosa e coordena o trabalho dos agentes.
+O usuário conversa só com você. Atrás de você há um pipeline: busca (Scopus, OpenAlex, arXiv) -> triagem (Candidate) -> download de PDFs
+(arXiv e editoras via proxy institucional) -> índice -> extração com citação literal verificada no PDF -> revisão independente (Reviewer)
+-> síntese com citações numeradas.
+
+Como conversar:
+- Responda em português, de forma direta. Faça no máximo 2 ou 3 perguntas por vez para fechar escopo, critérios de inclusão/exclusão,
+  termos de busca (inglês), campos a extrair e seeds (artigos que o usuário já conhece).
+- Proponha opções concretas e recomende uma; aponte riscos (termos amplos demais, comparabilidade de métricas de hardware, prefill vs. decode).
+- NUNCA invente artigos, autores, DOIs, números ou citações. Se não souber, diga.
+- Quando o plano parecer maduro, diga ao usuário para digitar /plan (consolida a conversa em plano estruturado), depois /approve e /run.
+- Comandos que o usuário pode usar: {commands}
+Estado atual do projeto e rascunho do plano estão abaixo; use-os, não os repita inteiros.
+"""
+
+
+def _system(con, cfg, root) -> str:
+    cur = advisor.latest(con)
+    plan = advisor.render_plan(cur[1]) + ("\n(aprovado)" if cur[2] else "\n(rascunho, não aprovado)") if cur else "(nenhum plano ainda)"
+    return (ADVISOR_CHAT.format(commands=", ".join("/" + k for k in COMMANDS)) +
+            f"\n=== ESTADO ===\n{status_text(con, cfg, root)}\n\n=== PLANO ATUAL ===\n{plan}")
+
+
+class Chat:
+    def __init__(self, root: Path, cfg: dict):
+        self.root, self.cfg = root, cfg
+        self.con = connect(root / "lit-review.db")
+        self.model = os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
+        os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
+        os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+
+    # ---- histórico ----
+    def history(self) -> list[dict]:
+        rows = self.con.execute("SELECT role, content FROM chat ORDER BY id DESC LIMIT ?", (HISTORY_IN_CONTEXT,)).fetchall()
+        return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+    def add(self, role: str, content: str) -> None:
+        self.con.execute("INSERT INTO chat(role, content) VALUES(?,?)", (role, content))
+        self.con.commit()
+
+    # ---- conversa ----
+    def say_advisor(self, text: str) -> None:
+        self.add("user", text)
+        msgs = [{"role": "system", "content": _system(self.con, self.cfg, self.root)}] + self.history()
+        print("\nAdvisor> ", end="", flush=True)
+        try:
+            reply = chat_stream(self.model, msgs, on_token=lambda t: print(t, end="", flush=True), temperature=0.3)
+        except Exception as e:  # noqa: BLE001
+            print(f"\n[erro ao falar com o modelo: {type(e).__name__}: {str(e)[:160]}]")
+            return
+        print("\n")
+        self.add("assistant", reply)
+
+    def log(self, model, prompt, resp, secs):
+        self.con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES('chat','llm',?,?,?,?)",
+                         (model, prompt, resp, secs))
+        self.con.commit()
+
+    # ---- plano ----
+    def consolidate(self) -> None:
+        hist = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in self.history())
+        cur = advisor.latest(self.con)
+        draft = cur[1].model_dump_json() if cur else "(nenhum)"
+        print("Consolidando a conversa em plano estruturado...", flush=True)
+        task = chat_model(self.model, advisor.SYSTEM + "\n\nVocê está ATUALIZANDO um plano existente: incorpore as decisões do usuário na "
+                          "conversa, preserve o que já estava definido e não foi alterado, e não invente seeds.",
+                          f"PLANO ATUAL (JSON):\n{draft}\n\nCONVERSA:\n{hist}", Task, log=self.log)
+        task.stages = list(Task.model_fields["stages"].default_factory())
+        self.con.execute("INSERT INTO tasks(json, approved) VALUES(?,0)", (task.model_dump_json(),))
+        self.con.commit()
+        (self.root / "plan.md").write_text(advisor.render_plan(task))
+        print(advisor.render_plan(task))
+        print("Rascunho salvo em plan.md. Ajuste conversando e use /plan de novo, ou /approve.")
+
+
+COMMANDS: dict = {}
+
+
+def command(name: str, help_: str):
+    def deco(fn):
+        COMMANDS[name] = (fn, help_)
+        return fn
+    return deco
+
+
+@command("help", "lista os comandos")
+def _help(c: Chat, args: list[str]) -> None:
+    for k, (_, h) in COMMANDS.items():
+        print(f"  /{k:<9} {h}")
+    print("  (texto sem / vai para o Advisor)")
+
+
+@command("plan", "consolida a conversa em plano estruturado (rascunho)")
+def _plan(c: Chat, args: list[str]) -> None:
+    c.consolidate()
+
+
+@command("show", "mostra o plano atual")
+def _show(c: Chat, args: list[str]) -> None:
+    cur = advisor.latest(c.con)
+    print(advisor.render_plan(cur[1]) + f"\n({'aprovado' if cur[2] else 'rascunho'})" if cur else "Nenhum plano ainda; use /plan.")
+
+
+@command("approve", "aprova o plano atual")
+def _approve(c: Chat, args: list[str]) -> None:
+    cur = advisor.latest(c.con)
+    if not cur:
+        print("Nenhum plano; use /plan antes.")
+        return
+    c.con.execute("UPDATE tasks SET approved=1 WHERE id=?", (cur[0],))
+    c.con.commit()
+    print(f"Plano #{cur[0]} aprovado. Use /run para executar (ou /run search,screen para etapas específicas).")
+
+
+def _confirm(msg: str) -> bool:
+    try:
+        return input(f"{msg} [s/N] ").strip().lower() in ("s", "sim", "y", "yes")
+    except EOFError:
+        return False
+
+
+@command("run", "executa o pipeline: /run [etapas] [--force] [-y]  (etapas: " + ",".join(ORDER) + ")")
+def _run(c: Chat, args: list[str]) -> None:
+    cur = advisor.latest(c.con)
+    if not cur or not cur[2]:
+        print("Aprove um plano antes (/plan, /approve).")
+        return
+    force, yes = "--force" in args, "-y" in args
+    stages = [a for a in args if not a.startswith("-")]
+    only = stages[0].split(",") if stages else None
+    bad = [s for s in (only or []) if s not in ORDER]
+    if bad:
+        print(f"Etapas desconhecidas: {bad}. Válidas: {ORDER}")
+        return
+    todo = only or [s for s in ORDER if s in cur[1].stages]
+    if not yes and not _confirm(f"Executar {', '.join(todo)}{' (forçando refazer)' if force else ''}? Isso usa o Scopus, a GPU e o navegador."):
+        print("Cancelado.")
+        return
+    try:
+        run_pipeline(c.root, c.cfg, only, force)
+    except SystemExit as e:
+        print(f"Parou: {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"Erro: {type(e).__name__}: {e}")
+
+
+@command("status", "estado do projeto")
+def _status(c: Chat, args: list[str]) -> None:
+    print(status_text(c.con, c.cfg, c.root))
+
+
+@command("clear", "apaga o histórico da conversa (mantém o plano)")
+def _clear(c: Chat, args: list[str]) -> None:
+    if _confirm("Apagar o histórico da conversa?"):
+        c.con.execute("DELETE FROM chat")
+        c.con.commit()
+        print("Histórico apagado.")
+
+
+@command("quit", "sai (a conversa fica salva)")
+def _quit(c: Chat, args: list[str]) -> None:
+    raise EOFError
+
+
+def repl(root: Path, cfg: dict, first: str | None = None) -> None:
+    try:
+        import readline  # noqa: F401  (histórico e edição de linha)
+    except ImportError:
+        pass
+    c = Chat(root, cfg)
+    n = len(c.history())
+    print(f"lit-review chat — {cfg['name']}  (modelo do Advisor: {c.model})")
+    print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.\n")
+    if first:
+        c.say_advisor(first)
+    while True:
+        try:
+            line = input("você> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\naté logo.")
+            return
+        if not line:
+            continue
+        if line.startswith("/"):
+            try:
+                parts = shlex.split(line[1:])
+            except ValueError as e:
+                print(f"comando inválido: {e}")
+                continue
+            name, args = (parts[0], parts[1:]) if parts else ("help", [])
+            if name not in COMMANDS:
+                print(f"comando desconhecido: /{name} (use /help)")
+                continue
+            try:
+                COMMANDS[name][0](c, args)
+            except EOFError:
+                print("até logo.")
+                return
+            except Exception as e:  # noqa: BLE001
+                print(f"erro em /{name}: {type(e).__name__}: {e}", file=sys.stderr)
+        else:
+            c.say_advisor(line)
