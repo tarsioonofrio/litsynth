@@ -25,6 +25,9 @@ base_url = "http://localhost:11435/v1"
 model = "bge-m3"
 reranker = "OpenScholar_Reranker"
 
+[network]
+proxy = ""        # ex.: "proxy.exemplo.edu:3128" (Scopus e navegador; credenciais em PROXY_USER/PROXY_PASS no .env)
+
 [browser]
 cdp_url = "http://localhost:9222"
 max_steps = 10
@@ -53,7 +56,7 @@ def init(path: Path, name: str | None = None) -> Path:
         (path / d).mkdir(exist_ok=True)
     env = path / ".env"
     if not env.exists():
-        env.write_text("ELSEVIER_API_KEY=\nUNPAYWALL_EMAIL=\n")
+        env.write_text("ELSEVIER_API_KEY=\nUNPAYWALL_EMAIL=\nPROXY_USER=\nPROXY_PASS=\n")
         env.chmod(0o600)
     (path / "plan.md").write_text(PLAN)
     (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\n")
@@ -70,5 +73,7 @@ def load(root: Path) -> dict:
     os.environ.setdefault("EMBED_MODEL", e["model"])
     os.environ.setdefault("BROWSER_MODEL", m.get("browser", m["candidate"]))
     os.environ.setdefault("BROWSER_VISION", "1" if m.get("browser_vision") else "0")
+    if cfg.get("network", {}).get("proxy"):
+        os.environ.setdefault("PROXY_HOST", cfg["network"]["proxy"])
     os.environ.setdefault("CHROME_CDP_URL", cfg["browser"]["cdp_url"])
     return cfg

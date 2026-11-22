@@ -1,0 +1,31 @@
+import re
+import xml.etree.ElementTree as ET
+
+import httpx
+
+from .common import cache_get, cache_put, throttle
+
+NS = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def search(query: str, cache_dir, max_results: int = 100, ttl_days: float = 7) -> tuple[list[dict], dict]:
+    params = {"search_query": f"all:{query}", "max_results": max_results, "sortBy": "relevance"}
+    hit = cache_get(cache_dir, "arxiv", params, ttl_days)
+    path = ""
+    if hit is None:
+        throttle("arxiv", 3.0)
+        r = httpx.get("https://export.arxiv.org/api/query", params=params, timeout=60,
+                      headers={"User-Agent": "lit-review/0.1"})
+        r.raise_for_status()
+        hit = {"xml": r.text}
+        path = cache_put(cache_dir, "arxiv", params, hit)
+    out = []
+    for e in ET.fromstring(hit["xml"]).findall("a:entry", NS):
+        idu = e.findtext("a:id", "", NS)
+        m = re.search(r"abs/(.+?)(v\d+)?$", idu)
+        out.append({"title": " ".join((e.findtext("a:title", "", NS)).split()),
+                    "abstract": " ".join((e.findtext("a:summary", "", NS)).split()),
+                    "year": int((e.findtext("a:published", "0000", NS))[:4]) or None,
+                    "authors": "; ".join(a.findtext("a:name", "", NS) for a in e.findall("a:author", NS)[:12]),
+                    "arxiv_id": m.group(1) if m else None, "venue": "arXiv", "source": "arxiv"})
+    return out, {"n": len(out), "cache_path": path, "params": params}

@@ -22,6 +22,10 @@ def main() -> None:
     sub.add_parser("status", help="resumo do projeto")
     f = sub.add_parser("fetch", help="baixa o PDF de um DOI/arXiv/URL")
     f.add_argument("ref", help="DOI, arXiv ID ou URL")
+    q = sub.add_parser("search", help="busca numa fonte e registra candidatos")
+    q.add_argument("source", choices=["scopus", "openalex", "arxiv"])
+    q.add_argument("query")
+    q.add_argument("--max", type=int, default=50)
     b = sub.add_parser("browser", help="Chromium dedicado com CDP (login institucional é manual)")
     b.add_argument("action", choices=["start"])
     b.add_argument("--port", type=int, default=9222)
@@ -50,6 +54,10 @@ def main() -> None:
         print(f"  candidatos: {n('select count(*) from candidates')}")
         print(f"  pdfs ok: {ok}")
         print(f"  evidências: {n('select count(*) from evidence')}")
+    elif a.cmd == "search":
+        from .tools.search import run_search
+        con = connect(root / "litreview.db")
+        print(run_search(con, root / "cache", a.source, a.query, a.max))
     elif a.cmd == "browser":
         from .tools.chrome import start
         proc = start(a.port, Path(a.profile) if a.profile else None, proxy=a.proxy, start_url=a.url)

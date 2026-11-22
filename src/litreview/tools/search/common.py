@@ -1,0 +1,82 @@
+"""Utilidades comuns: cache em disco por hash, limitador de taxa, normalização e deduplicação."""
+import hashlib
+import json
+import re
+import sqlite3
+import time
+import unicodedata
+from pathlib import Path
+
+_last: dict[str, float] = {}
+
+
+def throttle(key: str, min_interval: float) -> None:
+    wait = min_interval - (time.time() - _last.get(key, 0.0))
+    if wait > 0:
+        time.sleep(wait)
+    _last[key] = time.time()
+
+
+def cache_get(cache_dir: Path, source: str, params: dict, ttl_days: float) -> dict | None:
+    f = cache_dir / source / (hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:24] + ".json")
+    if f.exists() and time.time() - f.stat().st_mtime < ttl_days * 86400:
+        try:
+            return json.loads(f.read_text())
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+def cache_put(cache_dir: Path, source: str, params: dict, payload: dict) -> str:
+    d = cache_dir / source
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / (hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:24] + ".json")
+    f.write_text(json.dumps(payload))
+    return str(f)
+
+
+def norm_title(t: str) -> str:
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def norm_doi(d: str | None) -> str | None:
+    if not d:
+        return None
+    d = d.lower().strip()
+    d = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", d)
+    return d or None
+
+
+def add_candidates(con: sqlite3.Connection, items: list[dict]) -> tuple[int, int]:
+    """Insere deduplicando por DOI, arXiv ID, EID e título normalizado. Retorna (novos, duplicados)."""
+    new = dup = 0
+    for it in items:
+        doi, aid, eid = norm_doi(it.get("doi")), it.get("arxiv_id"), it.get("eid")
+        nt = norm_title(it.get("title", ""))
+        if not nt:
+            continue
+        row = None
+        for col, val in (("doi", doi), ("arxiv_id", aid), ("eid", eid)):
+            if val and not row:
+                row = con.execute(f"SELECT id FROM candidates WHERE {col}=?", (val,)).fetchone()
+        if not row:
+            for r in con.execute("SELECT id, title FROM candidates WHERE year IS ? OR year IS NULL", (it.get("year"),)):
+                if norm_title(r["title"]) == nt:
+                    row = r
+                    break
+        if row:
+            dup += 1
+            # completa campos vazios do registro existente (ex.: DOI vindo de outra fonte)
+            for col, val in (("doi", doi), ("arxiv_id", aid), ("eid", eid), ("abstract", it.get("abstract"))):
+                if val:
+                    con.execute(f"UPDATE candidates SET {col}=? WHERE id=? AND ({col} IS NULL OR {col}='')",
+                                (val, row["id"]))
+            continue
+        con.execute("INSERT INTO candidates(doi,arxiv_id,eid,title,authors,year,venue,abstract,source)"
+                    " VALUES(?,?,?,?,?,?,?,?,?)",
+                    (doi, aid, eid, it["title"], it.get("authors", ""), it.get("year"), it.get("venue", ""),
+                     it.get("abstract", ""), it.get("source", "")))
+        new += 1
+    con.commit()
+    return new, dup
