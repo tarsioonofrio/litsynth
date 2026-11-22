@@ -31,7 +31,7 @@ lit-review run                             # search -> screen -> fetch -> index 
 ```
 
 Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
+`extract`, `review`, `verify`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
 (credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
 
 ## PDFs, banco e resultados
@@ -46,6 +46,16 @@ Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|
   `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
   `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
   `cache/` e `*.db`: faça backup à parte ou ajuste-o se quiser versionar.
+
+## Verificação das referências
+A etapa `verify` (`lit-review verify`, `/verify`; roda antes da síntese no `run`) consulta cada artigo include/maybe no **Scopus**
+(por DOI ou título) e no **Semantic Scholar** (DOI, arXiv ID ou título) e compara título (similaridade ≥ 0,88), ano (±1, por causa de
+preprint x publicação) e DOI. Status: `verified` (achado em ≥1 fonte com título e ano coerentes), `mismatch` (achado, mas diverge) ou
+`unverified` (não achado). Erros de rede/limite (p.ex. 429 do Semantic Scholar sem chave) ficam registrados como erro e não contam como
+verificação; configure `SEMANTIC_SCHOLAR_API_KEY` para evitar o limite. Só completa DOI/venue/ano vazios quando o título confere
+quase exatamente; nunca sobrescreve. O resultado vai para a tabela `refcheck`, `outputs/refcheck.csv`, a coluna `ref_status` de
+`candidates.csv`, o campo `note` do `references.bib` e a seção "Verificação das referências" do `report.md` (com contagem de citações
+de cada base). Isso confere que a referência existe e os metadados batem; não confere se o conteúdo do artigo sustenta a afirmação.
 
 ## Chat com o Advisor
 `lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que

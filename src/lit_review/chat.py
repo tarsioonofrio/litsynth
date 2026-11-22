@@ -174,6 +174,12 @@ def _inbox(c: Chat, args: list[str]) -> None:
     print(import_inbox(c.con, c.root))
 
 
+@command("verify", "verifica as referências no Scopus e no Semantic Scholar")
+def _verify(c: Chat, args: list[str]) -> None:
+    from .verify import verify_candidates
+    print(verify_candidates(c.con, c.root / "cache"))
+
+
 @command("export", "gera CSVs, references.bib e report.md em outputs/")
 def _export(c: Chat, args: list[str]) -> None:
     from .export import export

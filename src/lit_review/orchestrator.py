@@ -5,7 +5,7 @@ from pathlib import Path
 from .agents import advisor
 from .db import connect
 
-ORDER = ["search", "screen", "fetch", "index", "extract", "review", "synthesize"]
+ORDER = ["search", "screen", "fetch", "index", "extract", "review", "verify", "synthesize"]
 
 
 def _done(con, stage: str) -> bool:
@@ -80,6 +80,9 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
         elif st == "review":
             from .agents.review import review_evidence
             say(f"  {review_evidence(con, task.question, log)}")
+        elif st == "verify":
+            from .verify import verify_candidates
+            say(f"  {verify_candidates(con, root / 'cache', say=say)}")
         elif st == "synthesize":
             pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
             if pending or not _done(con, "review"):

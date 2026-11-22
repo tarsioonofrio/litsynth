@@ -48,6 +48,17 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, p
             out.append({"title": e.get("dc:title", ""), "doi": e.get("prism:doi"), "eid": e.get("eid"),
                         "year": int(e["prism:coverDate"][:4]) if e.get("prism:coverDate") else None,
                         "venue": e.get("prism:publicationName", ""), "authors": e.get("dc:creator", ""),
-                        "abstract": "", "source": "scopus"})
+                        "abstract": "", "source": "scopus", "cited_by": e.get("citedby-count")})
         start += len(entries)
     return out, {"n": len(out), "total": total, "cache_hits": hits, "cache_path": cache_path}
+
+
+def lookup(c, cache_dir) -> dict:
+    """Verifica um candidato no Scopus por DOI (ou título exato); devolve o primeiro registro."""
+    q = f'DOI("{c["doi"]}")' if c["doi"] else 'TITLE("' + (c["title"] or "").replace('"', " ")[:200] + '")'
+    items, _ = search(q, cache_dir, max_results=3, page=3)
+    if not items:
+        return {"found": False}
+    i = items[0]
+    return {"found": True, "title": i["title"], "year": i["year"], "venue": i["venue"], "doi": i.get("doi"),
+            "citations": int(i["cited_by"]) if str(i.get("cited_by") or "").isdigit() else None, "authors": i["authors"]}

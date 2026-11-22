@@ -26,6 +26,8 @@ def main() -> None:
     f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
     f.add_argument("--status", default="include,maybe")
     sub.add_parser("inbox", help="importa PDFs soltos em inbox/ (identifica o artigo pelo conteúdo)")
+    vf = sub.add_parser("verify", help="verifica as referências no Scopus e no Semantic Scholar")
+    vf.add_argument("--status", default="include,maybe", help="status dos candidatos a verificar")
     sub.add_parser("export", help="gera outputs/: candidates.csv, evidence.csv, search_log.csv, references.bib, report.md")
     ch = sub.add_parser("chat", help="conversa com o Advisor para montar o plano; aprova e roda")
     ch.add_argument("message", nargs="?", help="primeira mensagem (opcional)")
@@ -68,6 +70,9 @@ def main() -> None:
     elif a.cmd == "inbox":
         from .inbox import import_inbox
         print(import_inbox(connect(root / "lit-review.db"), root))
+    elif a.cmd == "verify":
+        from .verify import verify_candidates
+        print(verify_candidates(connect(root / "lit-review.db"), root / "cache", tuple(a.status.split(","))))
     elif a.cmd == "export":
         from .export import export
         for p in export(connect(root / "lit-review.db"), root):

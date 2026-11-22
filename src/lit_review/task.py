@@ -18,5 +18,5 @@ class Task(BaseModel):
     seeds: list[str] = Field(default_factory=list)
     extract_fields: list[str] = Field(default_factory=list)
     stages: list[str] = Field(
-        default_factory=lambda: ["search", "screen", "fetch", "index", "extract", "review", "synthesize"]
+        default_factory=lambda: ["search", "screen", "fetch", "index", "extract", "review", "verify", "synthesize"]
     )

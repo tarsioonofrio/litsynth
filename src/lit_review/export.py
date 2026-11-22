@@ -5,6 +5,7 @@ import unicodedata
 from pathlib import Path
 
 from .agents import advisor
+from .verify import status_map
 
 
 def _ascii(s: str) -> str:
@@ -22,11 +23,12 @@ def bibkey(c) -> str:
     return re.sub(r"[^a-z0-9]", "", _ascii(sur).lower()) + str(c["year"] or "nd") + f"_{c['id']}"
 
 
-def _bib(c) -> str:
+def _bib(c, ref_status: str = "") -> str:
     venue = c["venue"] or ""
     kind = "misc" if venue.lower() == "arxiv" else ("article" if re.search(r"journal|transactions|letters|electronics|access|magazine", venue, re.I) else "inproceedings")
     f = {"title": "{" + (c["title"] or "") + "}", "author": " and ".join(a.strip() for a in (c["authors"] or "").split(";") if a.strip()),
-         "year": str(c["year"] or ""), "doi": c["doi"] or "", "eprint": c["arxiv_id"] or ""}
+         "year": str(c["year"] or ""), "doi": c["doi"] or "", "eprint": c["arxiv_id"] or "",
+         "note": f"referência {ref_status} (Scopus/Semantic Scholar)" if ref_status else ""}
     if kind == "article":
         f["journal"] = venue
     elif kind == "inproceedings":
@@ -49,10 +51,16 @@ def export(con, root: Path) -> list[Path]:
     out = root / "outputs"
     out.mkdir(exist_ok=True)
     made: list[Path] = []
+    refst = status_map(con)
     cands = con.execute("SELECT c.*, p.status AS pdf_status, p.path AS pdf_path, p.source AS pdf_source FROM candidates c "
                         "LEFT JOIN pdfs p ON p.candidate_id=c.id ORDER BY c.id").fetchall()
-    _write_csv(out / "candidates.csv", cands, ["id", "status", "reason", "doi", "arxiv_id", "eid", "title", "authors", "year", "venue",
-                                               "source", "pdf_status", "pdf_source", "pdf_path"])
+    rows = [dict(c) | {"ref_status": refst.get(c["id"], "não verificada")} for c in cands]
+    _write_csv(out / "candidates.csv", rows, ["id", "status", "ref_status", "reason", "doi", "arxiv_id", "eid", "title", "authors", "year", "venue",
+                                              "source", "pdf_status", "pdf_source", "pdf_path"])
+    rc = con.execute("SELECT r.*, c.title FROM refcheck r JOIN candidates c ON c.id=r.candidate_id ORDER BY r.candidate_id, r.source").fetchall()
+    _write_csv(out / "refcheck.csv", rc, ["candidate_id", "title", "source", "found", "title_match", "year_ok", "doi_ok", "title_found",
+                                          "year_found", "venue_found", "doi_found", "citations", "note"])
+    made.append(out / "refcheck.csv")
     made.append(out / "candidates.csv")
     ev = con.execute("SELECT e.id, e.candidate_id, c.title, c.doi, e.field, e.value, e.quote, e.page, e.verified, e.reviewed, e.note "
                      "FROM evidence e JOIN candidates c ON c.id=e.candidate_id ORDER BY e.candidate_id, e.id").fetchall()
@@ -62,7 +70,7 @@ def export(con, root: Path) -> list[Path]:
     _write_csv(out / "search_log.csv", sl, ["id", "ts", "source", "query", "params", "n_results", "cache_path"])
     made.append(out / "search_log.csv")
     inc = [c for c in cands if c["status"] in ("include", "maybe")]
-    (out / "references.bib").write_text("\n".join(_bib(c) for c in inc))
+    (out / "references.bib").write_text("\n".join(_bib(c, refst.get(c["id"], "")) for c in inc))
     made.append(out / "references.bib")
 
     cur = advisor.latest(con)
@@ -77,6 +85,15 @@ def export(con, root: Path) -> list[Path]:
     syn = root / "outputs" / "synthesis.md"
     if syn.exists():
         L += ["## Síntese", syn.read_text().replace("# Síntese", "", 1).strip(), ""]
+    if rc:
+        L += ["## Verificação das referências", "| Artigo | Fonte | Achado | Título | Ano | DOI | Citações | Observação |", "|---|---|---|---|---|---|---|---|"]
+        for r in rc:
+            L.append(f"| [{bibkey(next(c for c in cands if c['id'] == r['candidate_id']))}] | {r['source']} | "
+                     f"{'sim' if r['found'] else ('erro' if r['found'] is None else 'não')} | "
+                     f"{'' if r['title_match'] is None else r['title_match']} | {'' if r['year_ok'] is None else ('ok' if r['year_ok'] else 'diverge')} | "
+                     f"{'' if r['doi_ok'] is None else ('ok' if r['doi_ok'] else 'diverge')} | {r['citations'] if r['citations'] is not None else ''} | "
+                     f"{(r['note'] or '').replace('|', '/')[:120]} |")
+        L.append("")
     L += ["## Evidências por artigo",
           "_Valores só aparecem se a citação existe literalmente no PDF e o Reviewer confirmou. Itens descartados ficam no final de cada artigo._", ""]
     by: dict[int, list] = {}
@@ -85,7 +102,7 @@ def export(con, root: Path) -> list[Path]:
     for c in cands:
         if c["id"] not in by:
             continue
-        L += [f"### [{bibkey(c)}] {c['title']} ({c['year']})", f"{c['venue']} — {('doi:' + c['doi']) if c['doi'] else ('arXiv:' + str(c['arxiv_id']))}", "",
+        L += [f"### [{bibkey(c)}] {c['title']} ({c['year']}) — referência: {refst.get(c['id'], 'não verificada')}", f"{c['venue']} — {('doi:' + c['doi']) if c['doi'] else ('arXiv:' + str(c['arxiv_id']))}", "",
               "| Campo | Valor | Citação literal | Pág. |", "|---|---|---|---|"]
         for e in by[c["id"]]:
             if e["verified"] and e["reviewed"]:
