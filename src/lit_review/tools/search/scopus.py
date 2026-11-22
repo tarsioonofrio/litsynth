@@ -4,7 +4,7 @@ import urllib.parse
 
 import httpx
 
-from .common import cache_get, cache_put, throttle
+from .common import cache_get, cache_put, http, throttle
 
 URL = "https://api.elsevier.com/content/search/scopus"
 
@@ -30,7 +30,7 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, p
             throttle("scopus", 0.5)  # ≤ 2 req/s
             for attempt in range(4):
                 with httpx.Client(proxy=_proxy(), timeout=60) as c:
-                    r = c.get(URL, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
+                    r = http("scopus", "GET", URL, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
                 if r.status_code != 429:
                     break
                 throttle("scopus-backoff", 2.0 ** (attempt + 1))

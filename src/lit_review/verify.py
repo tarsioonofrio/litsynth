@@ -7,6 +7,7 @@ Só completa campos vazios (DOI/venue/ano) quando o título confere fortemente; 
 import os
 from difflib import SequenceMatcher
 
+from . import obs
 from .tools.search import scopus, semanticscholar
 from .tools.search.common import norm_doi, norm_title
 
@@ -67,6 +68,7 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
                         con.execute(f"UPDATE candidates SET {col}=? WHERE id=? AND ({col} IS NULL OR {col}='')", (val, c["id"]))
         con.commit()
         st = overall(rows) if rows else "unverified"
+        obs.event("verify", candidate_id=c["id"], status=st, rows=rows)
         counts[st] += 1
         say(f"  #{c['id']} {st:10} {c['title'][:60]}")
     return counts

@@ -7,6 +7,7 @@ import shlex
 import sys
 from pathlib import Path
 
+from . import obs
 from .agents import advisor
 from .db import connect
 from .llm import chat_model, chat_stream
@@ -65,7 +66,8 @@ class Chat:
         try:
             reply = chat_stream(self.model, msgs, on_token=lambda t: print(t, end="", flush=True), temperature=0.3)
         except Exception as e:  # noqa: BLE001
-            print(f"\n[erro ao falar com o modelo: {type(e).__name__}: {str(e)[:160]}]")
+            obs.error("chat.advisor", e, model=self.model)
+            print(f"\n[erro ao falar com o modelo: {type(e).__name__}: {str(e)[:160]}; diagnóstico: /doctor ou /debug]")
             return
         print("\n")
         self.add("assistant", reply)
@@ -160,7 +162,8 @@ def _run(c: Chat, args: list[str]) -> None:
     except SystemExit as e:
         print(f"Parou: {e}")
     except Exception as e:  # noqa: BLE001
-        print(f"Erro: {type(e).__name__}: {e}")
+        from . import debugbundle
+        print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
 @command("status", "estado do projeto")
@@ -185,6 +188,18 @@ def _export(c: Chat, args: list[str]) -> None:
     from .export import export
     for p in export(c.con, c.root):
         print(" ", p)
+
+
+@command("doctor", "diagnostica ambiente, modelos, embeddings, Chrome e proxy")
+def _doctor(c: Chat, args: list[str]) -> None:
+    from . import doctor
+    print(doctor.render(doctor.run(c.root, c.cfg, "--deep" in args)))
+
+
+@command("debug", "gera o pacote de diagnóstico (sem segredos) e mostra o caminho")
+def _debug(c: Chat, args: list[str]) -> None:
+    from . import debugbundle
+    print(debugbundle.build(c.root, c.cfg))
 
 
 @command("clear", "apaga o histórico da conversa (mantém o plano)")
@@ -235,6 +250,7 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
                 print("até logo.")
                 return
             except Exception as e:  # noqa: BLE001
-                print(f"erro em /{name}: {type(e).__name__}: {e}", file=sys.stderr)
+                obs.error(f"chat./{name}", e, args=args)
+                print(f"erro em /{name}: {type(e).__name__}: {e}  (pacote de diagnóstico: /debug)", file=sys.stderr)
         else:
             c.say_advisor(line)

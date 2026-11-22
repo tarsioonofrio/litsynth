@@ -4,7 +4,9 @@ import shutil
 import tomllib
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
+
+from . import obs
 
 from .db import connect
 
@@ -69,9 +71,11 @@ def init(path: Path, name: str | None = None) -> Path:
 
 def load(root: Path) -> dict:
     load_dotenv(root / ".env")
+    obs.register_secrets({k: v for k, v in dotenv_values(root / ".env").items() if v})
     cfg = tomllib.loads((root / "lit-review.toml").read_text())
     for f in cfg.get("env", {}).get("files", []):
         load_dotenv(Path(f).expanduser())  # não sobrescreve o que o projeto já definiu
+        obs.register_secrets({k: v for k, v in dotenv_values(Path(f).expanduser()).items() if v})  # mascara em logs, qualquer nome
     for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS")):  # nomes do projeto antigo
         if not os.environ.get(new) and os.environ.get(old):
             os.environ[new] = os.environ[old]

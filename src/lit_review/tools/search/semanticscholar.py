@@ -4,7 +4,7 @@ import urllib.parse
 
 import httpx
 
-from .common import cache_get, cache_put, throttle
+from .common import cache_get, cache_put, http, throttle
 
 BASE = "https://api.semanticscholar.org/graph/v1"
 FIELDS = "title,year,venue,authors,externalIds,citationCount"
@@ -18,7 +18,7 @@ def _get(path: str, params: dict, cache_dir, ttl_days: float = 30) -> dict | Non
     headers = {"x-api-key": os.environ["SEMANTIC_SCHOLAR_API_KEY"]} if os.environ.get("SEMANTIC_SCHOLAR_API_KEY") else {}
     for attempt in range(5):
         throttle("s2", 1.1)
-        r = httpx.get(BASE + path, params=params, headers=headers, timeout=60)
+        r = http("semanticscholar", "GET", BASE + path, params=params, headers=headers, timeout=60)
         if r.status_code == 429:  # sem chave o limite é compartilhado e baixo
             throttle("s2-backoff", 3.0 * (attempt + 1))
             continue

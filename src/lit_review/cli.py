@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import project
+from . import obs, project
 from .db import connect
 
 
@@ -15,8 +15,44 @@ def _root() -> Path:
 
 
 def main() -> None:
+    """Executa o comando; qualquer falha inesperada gera um pacote de diagnóstico autossuficiente (redigido de segredos)."""
+    obs.init(project.find_root(), " ".join(sys.argv[1:]), verbose=any(a in ("-v", "--verbose") for a in sys.argv[1:3]))
+    t0 = __import__("time").time()
+    obs.event("command_start", argv=sys.argv[1:], cwd=os.getcwd())
+    try:
+        _main()
+        obs.event("command_done", secs=round(__import__("time").time() - t0, 1), ok=True)
+    except (SystemExit, KeyboardInterrupt, EOFError) as e:
+        obs.event("command_done", secs=round(__import__("time").time() - t0, 1), ok=False, exit=repr(getattr(e, "code", type(e).__name__)))
+        raise
+    except BaseException as e:  # noqa: BLE001
+        obs.error("cli", e)
+        root = project.find_root()
+        cfg = None
+        try:
+            cfg = project.load(root) if root else None
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from . import debugbundle
+            path = debugbundle.build(root, cfg, exc=e)
+            print(f"lit-review: erro inesperado: {type(e).__name__}: {str(e)[:300]}\n"
+                  f"Pacote de diagnóstico (autossuficiente, sem segredos): {path}", file=sys.stderr)
+        except Exception as e2:  # noqa: BLE001
+            print(f"lit-review: erro inesperado: {type(e).__name__}: {e} (e o pacote de diagnóstico falhou: {e2})", file=sys.stderr)
+        sys.exit(1)
+
+
+def _main() -> None:
     ap = argparse.ArgumentParser(prog="lit-review", description="Pesquisa de estado da arte com modelos locais")
+    ap.add_argument("-v", "--verbose", action="store_true", help="imprime os eventos de diagnóstico no stderr")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor", help="diagnostica ambiente, banco, modelos, embeddings, Chrome e proxy").add_argument(
+        "--deep", action="store_true", help="inclui consultas reais ao Scopus e Semantic Scholar (gasta 1 requisição de cada)")
+    db_ = sub.add_parser("debug", help="gera um pacote de diagnóstico autossuficiente (sem segredos) para corrigir problemas")
+    db_.add_argument("--out", help="arquivo de saída (padrão: debug/bundle-<data>.md)")
+    db_.add_argument("--events", type=int, default=150)
+    db_.add_argument("--deep", action="store_true")
     i = sub.add_parser("init", help="inicia um projeto na pasta atual (ou em PATH)")
     i.add_argument("path", nargs="?", default=".")
     i.add_argument("--name")
@@ -61,6 +97,18 @@ def main() -> None:
         except FileExistsError as e:
             sys.exit(f"lit-review: {e}")
         print(f"Projeto criado em {p}\n  lit-review.toml  .env  plan.md  lit-review.db  pdfs/ inbox/ cache/ outputs/")
+        return
+
+    if a.cmd in ("doctor", "debug"):
+        root = project.find_root()
+        cfg = project.load(root) if root else None
+        if a.cmd == "doctor":
+            from . import doctor
+            res = doctor.run(root, cfg, a.deep)
+            print(doctor.render(res))
+            sys.exit(1 if any(r["status"] == "fail" for r in res) else 0)
+        from . import debugbundle
+        print(debugbundle.build(root, cfg, n_events=a.events, out_path=Path(a.out) if a.out else None, deep=a.deep))
         return
 
     root = _root()

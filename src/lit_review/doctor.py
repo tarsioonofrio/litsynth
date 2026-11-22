@@ -1,0 +1,142 @@
+"""`lit-review doctor`: diagnostica ambiente, banco, broker de modelos, embeddings, Chrome/CDP e proxy."""
+import importlib.metadata as md
+import os
+import shutil
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+import httpx
+
+from . import __version__, obs
+
+ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
+
+
+def git_rev() -> str:
+    try:
+        d = Path(__file__).resolve().parent
+        out = subprocess.run(["git", "-C", str(d), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
+        dirty = subprocess.run(["git", "-C", str(d), "status", "--porcelain"], capture_output=True, text=True, timeout=5).stdout.strip()
+        return (out.stdout.strip() or "?") + (" (alterações locais)" if dirty else "")
+    except Exception:  # noqa: BLE001
+        return "?"
+
+
+def _ver(pkg: str) -> str:
+    try:
+        return md.version(pkg)
+    except md.PackageNotFoundError:
+        return "não instalado"
+
+
+def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
+    res: list[dict] = []
+
+    def add(name: str, status: str, detail: str = "") -> None:
+        res.append({"name": name, "status": status, "detail": detail})
+
+    add("versões", "ok", f"lit-review {__version__} git {git_rev()}; python {os.sys.version.split()[0]}; browser-use {_ver('browser-use')}; "
+        f"playwright {_ver('playwright')}; httpx {_ver('httpx')}; pymupdf {_ver('pymupdf')}")
+    if not root or not cfg:
+        add("projeto", "fail", "nenhum lit-review.toml encontrado a partir do diretório atual")
+        return res
+    add("projeto", "ok", f"{cfg.get('name')} em {root}")
+    for n in ENV_NAMES:
+        v = os.environ.get(n)
+        add(f"env {n}", "ok" if v else "warn", f"definida ({len(v)} caracteres)" if v else "não definida")
+
+    # banco
+    try:
+        from .db import connect
+        con = connect(root / "lit-review.db")
+        ic = con.execute("PRAGMA integrity_check").fetchone()[0]
+        tabs = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        counts = {t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tabs}
+        add("banco", "ok" if ic == "ok" else "fail", f"integrity_check={ic}; {counts}")
+    except Exception as e:  # noqa: BLE001
+        add("banco", "fail", f"{type(e).__name__}: {e}")
+
+    # broker de modelos
+    base = os.environ.get("LLM_BASE_URL") or cfg["models"]["base_url"]
+    ids: set[str] = set()
+    try:
+        t = time.time()
+        r = httpx.get(f"{base}/models", timeout=6)
+        data = r.json().get("data", [])
+        for m in data:
+            ids.add(m["id"])
+            ids.update(m.get("aliases", []))
+        add("broker de modelos", "ok" if r.status_code == 200 else "fail",
+            f"{base} -> HTTP {r.status_code} em {time.time() - t:.1f}s; {len(data)} modelos; residentes: {[m['id'] for m in data if m.get('resident')]}")
+        for role in ("advisor", "candidate", "reviewer", "synth", "browser"):
+            name = cfg["models"].get(role)
+            if name:
+                add(f"modelo {role}", "ok" if name in ids else "warn", f"{name} {'disponível' if name in ids else 'NÃO listado no broker'}")
+    except Exception as e:  # noqa: BLE001
+        add("broker de modelos", "fail", f"{base}: {type(e).__name__}: {e} (túnel SSH/serviço fora do ar?)")
+
+    # embeddings
+    ebase = os.environ.get("EMBED_BASE_URL") or cfg["embedding"]["base_url"]
+    emodel = os.environ.get("EMBED_MODEL") or cfg["embedding"]["model"]
+    try:
+        t = time.time()
+        r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, timeout=60)
+        dim = len(r.json()["data"][0]["embedding"]) if r.status_code == 200 else None
+        add("embeddings", "ok" if dim else "fail", f"{emodel} -> HTTP {r.status_code}, dimensão {dim}, {time.time() - t:.1f}s"
+            + ("" if dim else f"; corpo: {r.text[:200]}"))
+    except Exception as e:  # noqa: BLE001
+        add("embeddings", "fail", f"{ebase}: {type(e).__name__}: {e}")
+
+    # Chrome / CDP
+    cdp = os.environ.get("CHROME_CDP_URL") or cfg["browser"]["cdp_url"]
+    try:
+        v = httpx.get(f"{cdp}/json/version", timeout=3).json()
+        pages = [t for t in httpx.get(f"{cdp}/json", timeout=3).json() if t.get("type") == "page"]
+        add("Chrome (CDP)", "ok", f"{cdp}: {v.get('Browser')}; {len(pages)} aba(s)")
+    except Exception as e:  # noqa: BLE001
+        add("Chrome (CDP)", "warn", f"{cdp}: {type(e).__name__} (rode `lit-review browser start --proxy host:porta`)")
+
+    # proxy institucional (via encaminhador local; não consome cota de API)
+    host, u, p = os.environ.get("PROXY_HOST"), os.environ.get("PROXY_USER"), os.environ.get("PROXY_PASS")
+    if host and u and p:
+        from .tools.proxy import AuthProxy
+        port = AuthProxy(host, u, p).start()
+        for target in ("ieeexplore.ieee.org:443", "dl.acm.org:443", "api.elsevier.com:443"):
+            try:
+                s = socket.create_connection(("127.0.0.1", port), timeout=15)
+                s.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                line = s.recv(200).split(b"\r\n")[0].decode(errors="replace")
+                s.close()
+                add(f"proxy -> {target}", "ok" if " 200" in line else "fail", line)
+            except Exception as e:  # noqa: BLE001
+                add(f"proxy -> {target}", "fail", f"{type(e).__name__}: {e}")
+    else:
+        add("proxy institucional", "warn", "PROXY_HOST/PROXY_USER/PROXY_PASS incompletos (necessário para IEEE/ACM e Scopus fora da rede da instituição)")
+
+    # disco
+    du = shutil.disk_usage(root)
+    pdfs = list((root / "pdfs").glob("*.pdf")) if (root / "pdfs").exists() else []
+    add("disco", "ok" if du.free > 2e9 else "warn", f"{du.free / 1e9:.1f} GB livres; {len(pdfs)} PDFs ({sum(f.stat().st_size for f in pdfs) / 1e6:.0f} MB)")
+
+    if deep:  # consome 1 requisição de cada API
+        from .tools.search import scopus, semanticscholar
+        probe = {"doi": "10.1109/CVPR.2016.90", "arxiv_id": None, "title": "Deep Residual Learning for Image Recognition"}
+        for name, fn in (("Scopus", scopus.lookup), ("Semantic Scholar", semanticscholar.lookup)):
+            try:
+                r = fn(probe, root / "cache")
+                add(f"{name} (consulta real)", "ok" if r.get("found") else "warn", str({k: r.get(k) for k in ("found", "title", "year", "citations")}))
+            except Exception as e:  # noqa: BLE001
+                add(f"{name} (consulta real)", "fail", f"{type(e).__name__}: {str(e)[:200]}")
+
+    # falhas recentes
+    errs = [e for e in obs.read_events(500) if e.get("kind") == "error"]
+    add("erros recentes", "ok" if not errs else "warn", f"{len(errs)} evento(s) de erro nos últimos registros"
+        + (f"; mais recente: {errs[-1].get('where')} {errs[-1].get('type')}: {str(errs[-1].get('message'))[:120]}" if errs else ""))
+    return res
+
+
+def render(res: list[dict]) -> str:
+    icon = {"ok": "OK  ", "warn": "AVISO", "fail": "FALHA"}
+    return "\n".join(f"[{icon[r['status']]}] {r['name']}: {r['detail']}" for r in res)

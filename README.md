@@ -47,6 +47,22 @@ Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|
   `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
   `cache/` e `*.db`: faça backup à parte ou ajuste-o se quiser versionar.
 
+## Diagnóstico e depuração
+Princípio: **toda falha deixa evidência suficiente para ser corrigida sem rodar o comando de novo e sem acesso ao projeto.**
+- `lit-review debug` gera `debug/bundle-<data>.md`: um pacote autossuficiente e **redigido de segredos** com contexto e comando, exceção com
+  traceback, `doctor`, configuração, resumo do banco (PDFs que falharam, referências divergentes, chamadas de LLM recentes), eventos de erro,
+  últimos eventos e os artefatos de falha. Em qualquer falha inesperada o pacote é gerado sozinho e o caminho é impresso. No chat: `/debug`.
+- `lit-review doctor [--deep]` (`/doctor`) verifica versões, variáveis de ambiente (só presença/tamanho), banco, broker de modelos (e se os
+  modelos configurados existem), embeddings, Chrome/CDP e proxy (túnel até IEEE, ACM e Elsevier); `--deep` faz uma consulta real ao Scopus e ao
+  Semantic Scholar. `-v` imprime os eventos no stderr.
+- `logs/events.jsonl`: um evento por comando, etapa, chamada LLM (modelo, tempo, tamanhos), requisição HTTP (fonte, URL, parâmetros, status,
+  cabeçalhos de limite, corpo do erro) e tentativa de download; erros com traceback e contexto.
+- `debug/artifacts/<data>-<run>-<nome>/`: o que existia no momento da falha. Download pelo navegador: estado da página (texto, links candidatos,
+  screenshot) e o rastro de cada `fetch` dentro da aba (nível, URL, status, tipo, bytes). JSON inválido do modelo: prompts, respostas brutas
+  de cada tentativa e o erro de validação.
+- Segredos: valores de variáveis sensíveis e de qualquer `.env` carregado, cabeçalhos de autenticação, credenciais em URL e parâmetros de chave
+  viram `<REDACTED:...>` antes de gravar. Os pacotes têm permissão 0600. Mesmo assim, revise antes de compartilhar fora da máquina.
+
 ## Verificação das referências
 A etapa `verify` (`lit-review verify`, `/verify`; roda antes da síntese no `run`) consulta cada artigo include/maybe no **Scopus**
 (por DOI ou título) e no **Semantic Scholar** (DOI, arXiv ID ou título) e compara título (similaridade ≥ 0,88), ano (±1, por causa de

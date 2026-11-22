@@ -2,7 +2,7 @@ import os
 
 import httpx
 
-from .common import cache_get, cache_put, throttle
+from .common import cache_get, cache_put, http, throttle
 
 
 def _abstract(inv: dict | None) -> str:
@@ -21,7 +21,7 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7) -
     path = ""
     if hit is None:
         throttle("openalex", 0.2)
-        r = httpx.get("https://api.openalex.org/works", params=params, timeout=60)
+        r = http("openalex", "GET", "https://api.openalex.org/works", params=params, timeout=60)
         r.raise_for_status()
         hit = r.json()
         path = cache_put(cache_dir, "openalex", params, hit)

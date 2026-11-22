@@ -8,18 +8,43 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from . import obs
+
 T = TypeVar("T", bound=BaseModel)
+
+
+def _http_ctx(e: Exception) -> dict:
+    resp = getattr(e, "response", None)
+    return {"status": getattr(resp, "status_code", None), "body": (resp.text[:1500] if resp is not None else None)}
+
+
+def _chars(messages: list[dict]) -> int:
+    return sum(len(m["content"]) if isinstance(m["content"], str) else 0 for m in messages)
 
 
 def chat(model: str, messages: list[dict], **kw) -> str:
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
-    r = httpx.post(f"{base}/chat/completions", json={"model": model, "messages": messages, **kw}, timeout=900)
-    r.raise_for_status()
+    t = time.time()
+    try:
+        r = httpx.post(f"{base}/chat/completions", json={"model": model, "messages": messages, **kw}, timeout=900)
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        obs.error("llm.chat", e, model=model, base=base, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), **_http_ctx(e))
+        raise
     txt = r.json()["choices"][0]["message"]["content"] or ""
+    obs.event("llm", model=model, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), resp_chars=len(txt))
     return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
 
 
 def chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
+    try:
+        return _chat_stream(model, messages, on_token, **kw)
+    except httpx.TransportError as e:  # conexão recusada, timeout, queda no meio do stream
+        obs.error("llm.stream", e, model=model, base=os.environ.get("LLM_BASE_URL"))
+        raise
+
+
+def _chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
     """Resposta em streaming (SSE); remove blocos <think> do que é exibido e retornado."""
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
     out: list[str] = []
@@ -31,9 +56,14 @@ def chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
             if on_token:
                 on_token(t)
 
+    t0 = time.time()
     with httpx.stream("POST", f"{base}/chat/completions", timeout=900,
                       json={"model": model, "messages": messages, "stream": True, **kw}) as r:
-        r.raise_for_status()
+        if r.status_code >= 400:
+            r.read()
+            exc = httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
+            obs.error("llm.stream", exc, model=model, base=base, status=r.status_code, body=r.text[:1500])
+            raise exc
         for line in r.iter_lines():
             if not line.startswith("data:") or line.strip() == "data: [DONE]":
                 continue
@@ -60,6 +90,7 @@ def chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
                     buf, in_think = buf[i + 7:], True
     if not in_think:
         emit(buf)
+    obs.event("llm_stream", model=model, secs=round(time.time() - t0, 2), prompt_chars=_chars(messages), resp_chars=sum(map(len, out)))
     return "".join(out).strip()
 
 
@@ -91,7 +122,7 @@ def chat_model(model: str, system: str, user: str, schema: type[T], retries: int
     msgs = [{"role": "system", "content": system + "\n\nResponda SOMENTE com um objeto JSON (os VALORES preenchidos, não o schema) "
              "neste formato:\n" + json.dumps(_skeleton(schema.model_json_schema()), ensure_ascii=False)},
             {"role": "user", "content": user}]
-    last = ""
+    last, raws = "", []
     for attempt in range(retries + 1):
         t = time.time()
         raw = chat(model, msgs, temperature=0)
@@ -101,6 +132,10 @@ def chat_model(model: str, system: str, user: str, schema: type[T], retries: int
             return schema.model_validate_json(_extract_json(raw))
         except (ValidationError, ValueError) as e:
             last = str(e)[:400]
+            raws.append(raw)
+            obs.event("llm_json_invalid", model=model, schema=schema.__name__, attempt=attempt, error=last, raw=raw[:3000])
             msgs += [{"role": "assistant", "content": raw},
                      {"role": "user", "content": f"JSON inválido ({last}). Corrija e responda só com o JSON."}]
-    raise RuntimeError(f"{model}: JSON inválido após {retries + 1} tentativas: {last}")
+    art = obs.capture(f"llm-json-{schema.__name__}", {"system.txt": system, "user.txt": user, "raw_responses.json": raws,
+                                                      "last_error.txt": last, "schema_skeleton.json": _skeleton(schema.model_json_schema())})
+    raise RuntimeError(f"{model}: JSON inválido após {retries + 1} tentativas: {last} [artefatos: {art}]")

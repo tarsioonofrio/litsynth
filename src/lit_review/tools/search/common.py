@@ -7,7 +7,26 @@ import time
 import unicodedata
 from pathlib import Path
 
+import httpx
+
+from ... import obs
+
 _last: dict[str, float] = {}
+
+
+def http(source: str, method: str, url: str, client=None, **kw) -> httpx.Response:
+    """Requisição HTTP com evento estruturado (status, tempo, limites) e corpo do erro para diagnóstico."""
+    t = time.time()
+    try:
+        r = (client or httpx).request(method, url, **kw)
+    except httpx.HTTPError as e:
+        obs.error(f"http.{source}", e, url=url, params=kw.get("params"), secs=round(time.time() - t, 2))
+        raise
+    obs.event("http", source=source, url=url, params=kw.get("params"), status=r.status_code, secs=round(time.time() - t, 2),
+              bytes=len(r.content), ctype=r.headers.get("content-type"),
+              limits={k: v for k, v in r.headers.items() if re.search(r"ratelimit|retry-after|quota", k, re.I)},
+              body=(r.text[:1500] if r.status_code >= 400 else None))
+    return r
 
 
 def throttle(key: str, min_interval: float) -> None:
