@@ -76,6 +76,10 @@ def load(root: Path) -> dict:
     for f in cfg.get("env", {}).get("files", []):
         load_dotenv(Path(f).expanduser())  # não sobrescreve o que o projeto já definiu
         obs.register_secrets({k: v for k, v in dotenv_values(Path(f).expanduser()).items() if v})  # mascara em logs, qualquer nome
+    g = Path(os.environ.get("LIT_REVIEW_ENV") or "~/.config/lit-review/env").expanduser()  # credenciais da máquina, valem p/ todo projeto
+    if g.exists():
+        load_dotenv(g)
+        obs.register_secrets({k: v for k, v in dotenv_values(g).items() if v})
     for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS")):  # nomes do projeto antigo
         if not os.environ.get(new) and os.environ.get(old):
             os.environ[new] = os.environ[old]
