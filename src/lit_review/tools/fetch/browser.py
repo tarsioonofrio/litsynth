@@ -88,6 +88,12 @@ def summarize_trace(trace: list[dict]) -> str:
 class BrowserAgent:
     def __init__(self, max_steps: int = 10, min_interval: float = 3.0):
         self.cdp = os.environ.get("CHROME_CDP_URL", "http://localhost:9222")
+        if os.environ.get("LIT_REVIEW_NO_AUTOSTART") != "1":
+            try:
+                from ..chrome import ensure
+                ensure(self.cdp, os.environ.get("PROXY_HOST") or None)
+            except Exception as e:
+                obs.error("fetch.autostart", e, cdp=self.cdp)
         self.model = os.environ.get("BROWSER_MODEL") or os.environ.get("VISION_MODEL", "")
         self.vision = os.environ.get("BROWSER_VISION", "") == "1"
         self.base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
