@@ -36,22 +36,30 @@ def chat(model: str, messages: list[dict], **kw) -> str:
     return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
 
 
-def chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
+def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, **kw) -> str:
+    """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando"."""
     try:
-        return _chat_stream(model, messages, on_token, **kw)
+        return _chat_stream(model, messages, on_token, on_wait, **kw)
     except httpx.TransportError as e:  # conexão recusada, timeout, queda no meio do stream
         obs.error("llm.stream", e, model=model, base=os.environ.get("LLM_BASE_URL"))
         raise
 
 
-def _chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
+def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, **kw) -> str:
     """Resposta em streaming (SSE); remove blocos <think> do que é exibido e retornado."""
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
     out: list[str] = []
     buf, in_think = "", False
 
+    first: dict = {}  # segundos até o primeiro raciocínio e o primeiro texto (vão para o log)
+
+    def waiting(state: str) -> None:
+        if on_wait and not out:
+            on_wait(state, time.time() - t0)
+
     def emit(t: str) -> None:
         if t:
+            first.setdefault("text", round(time.time() - t0, 1))
             out.append(t)
             if on_token:
                 on_token(t)
@@ -64,13 +72,19 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
             exc = httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
             obs.error("llm.stream", exc, model=model, base=base, status=r.status_code, body=r.text[:1500])
             raise exc
+        waiting("aguardando o modelo")
         for line in r.iter_lines():
             if not line.startswith("data:") or line.strip() == "data: [DONE]":
+                waiting("pensando" if "think" in first else "aguardando o modelo")  # keep-alive do broker
                 continue
             try:
-                piece = json.loads(line[5:])["choices"][0]["delta"].get("content") or ""
+                delta = json.loads(line[5:])["choices"][0]["delta"]
+                piece = delta.get("content") or ""
             except (json.JSONDecodeError, KeyError, IndexError):
                 continue
+            if delta.get("reasoning_content") or in_think:
+                first.setdefault("think", round(time.time() - t0, 1))
+                waiting("pensando")
             buf += piece
             while True:
                 if in_think:
@@ -90,7 +104,8 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, **kw) -> str:
                     buf, in_think = buf[i + 7:], True
     if not in_think:
         emit(buf)
-    obs.event("llm_stream", model=model, secs=round(time.time() - t0, 2), prompt_chars=_chars(messages), resp_chars=sum(map(len, out)))
+    obs.event("llm_stream", model=model, secs=round(time.time() - t0, 2), prompt_chars=_chars(messages), resp_chars=sum(map(len, out)),
+              first_think_s=first.get("think"), first_text_s=first.get("text"))
     return "".join(out).strip()
 
 

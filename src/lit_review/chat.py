@@ -63,9 +63,27 @@ class Chat:
         self.add("user", text)
         msgs = [{"role": "system", "content": _system(self.con, self.cfg, self.root)}] + self.history()
         print("\nAdvisor> ", end="", flush=True)
+        status = {"shown": False}
+        tty = sys.stdout.isatty()
+
+        def clear() -> None:
+            if status["shown"]:
+                print("\r\033[KAdvisor> ", end="", flush=True)
+                status["shown"] = False
+
+        def on_wait(state: str, secs: float) -> None:
+            if tty:
+                status["shown"] = True
+                print(f"\r\033[KAdvisor> [{state}… {secs:.0f}s, Ctrl+C cancela]", end="", flush=True)
+
+        def on_token(t: str) -> None:
+            clear()
+            print(t, end="", flush=True)
+
         try:
-            reply = chat_stream(self.model, msgs, on_token=lambda t: print(t, end="", flush=True), temperature=0.3)
+            reply = chat_stream(self.model, msgs, on_token=on_token, on_wait=on_wait, temperature=0.3)
         except Exception as e:  # noqa: BLE001
+            clear()
             obs.error("chat.advisor", e, model=self.model)
             print(f"\n[erro ao falar com o modelo: {type(e).__name__}: {str(e)[:160]}; diagnóstico: /doctor ou /debug]")
             return
