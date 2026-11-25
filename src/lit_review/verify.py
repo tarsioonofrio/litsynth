@@ -12,6 +12,8 @@ from .tools.search import scopus, semanticscholar
 from .tools.search.common import norm_doi, norm_title
 
 SOURCES = {"scopus": scopus.lookup, "semanticscholar": semanticscholar.lookup}
+PREFETCH = {"semanticscholar": semanticscholar.prefetch}  # consulta em lote, antes do laço
+CACHED = {"semanticscholar": semanticscholar.cached}  # o que dá para responder mesmo com a fonte desligada
 TITLE_OK = 0.88
 MAX_FAILURES = 3  # depois disso a fonte é desligada até a próxima execução
 
@@ -48,10 +50,19 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
     cands = con.execute(f"SELECT * FROM candidates WHERE status IN ({ph}) ORDER BY id", list(statuses)).fetchall()
     counts = {"verified": 0, "mismatch": 0, "unverified": 0}
     failures = {s: 0 for s in sources}  # falhas seguidas por fonte
+    for s in sources:
+        if s in PREFETCH:
+            try:
+                n = PREFETCH[s](cands, cache_dir)
+                if n:
+                    say(f"  {s}: {n} identificadores resolvidos em lote")
+            except Exception as e:  # noqa: BLE001  (sem o lote, segue um a um)
+                obs.error("verify.prefetch", e, source=s, candidates=len(cands))
+                say(f"  {s}: consulta em lote falhou ({str(e)[:120]}); sigo um a um")
     for c in cands:
         rows = []
         for s in sources:
-            if failures[s] >= MAX_FAILURES:
+            if failures[s] >= MAX_FAILURES and not (s in CACHED and CACHED[s](c, cache_dir)):
                 continue
             try:
                 r = SOURCES[s](c, cache_dir)

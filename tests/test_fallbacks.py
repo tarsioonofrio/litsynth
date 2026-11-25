@@ -85,3 +85,36 @@ def test_autocomplete_dos_comandos():
     assert names("/run synthesize --f") == ["--force"] and "search" not in names("/run synthesize ")
     assert names("/doctor --") == ["--deep"]
     assert names("texto /ru") == [] and names("/a\nb") == []
+
+
+def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
+    from lit_review.tools.search import semanticscholar as s2
+    calls = []
+
+    class R:
+        status_code = 200
+
+        def __init__(self, ids):
+            self.ids = ids
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [None if "missing" in i else {"title": "T " + i, "year": 2024, "externalIds": {}} for i in self.ids]
+
+    def fake(method, path, **kw):
+        calls.append((method, path, kw["json"]["ids"]))
+        return R(kw["json"]["ids"])
+
+    monkeypatch.setattr(s2, "_request", fake)
+    monkeypatch.setattr(s2, "BATCH", 2)
+    cands = [{"doi": "10.1/a(b)", "arxiv_id": None, "title": "a"}, {"doi": None, "arxiv_id": "1706.03762", "title": "b"},
+             {"doi": "10.1/missing", "arxiv_id": None, "title": "c"}]
+    assert s2.prefetch(cands, tmp_path) == 2
+    assert [len(c[2]) for c in calls] == [2, 1] and calls[0][:2] == ("POST", "/paper/batch")
+    monkeypatch.setattr(s2, "_request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("não devia ir à rede")))
+    assert s2.lookup(cands[0], tmp_path)["title"] == "T DOI:10.1/a(b)"
+    assert s2.lookup(cands[1], tmp_path)["found"]
+    assert s2.cached(cands[0], tmp_path) and not s2.cached(cands[2], tmp_path)
+    assert s2.prefetch(cands, tmp_path) == 0  # tudo em cache
