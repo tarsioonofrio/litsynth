@@ -73,3 +73,15 @@ def test_verify_desliga_fonte_que_falha(tmp_path, monkeypatch):
     monkeypatch.setitem(verify.SOURCES, "semanticscholar", boom)
     verify.verify_candidates(con, tmp_path, sources=["semanticscholar"], say=lambda *a: None)
     assert len(calls) == verify.MAX_FAILURES
+
+
+def test_autocomplete_dos_comandos():
+    from lit_review.chat import suggestions
+    names = lambda t: [s[0] for s in suggestions(t)]
+    assert "run" in names("/") and names("/ap") == ["approve"]
+    assert "synthesize" in names("/run ") and "--force" in names("/run ")
+    assert names("/run se") == ["search"]
+    assert names("/run index,ex") == ["extract"] and "index" not in names("/run index,")
+    assert names("/run synthesize --f") == ["--force"] and "search" not in names("/run synthesize ")
+    assert names("/doctor --") == ["--deep"]
+    assert names("texto /ru") == [] and names("/a\nb") == []

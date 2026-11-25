@@ -75,6 +75,7 @@ de cada base). Isso confere que a referência existe e os metadados batem; não 
 
 ## Chat com o Advisor
 Texto colado com vários parágrafos vira uma única mensagem (Enter envia; Ctrl+J quebra a linha; Ctrl+C interrompe e, duas vezes seguidas, sai).
+Digitar `/` mostra os comandos; Tab completa comandos, etapas do `/run` e opções.
 
 `lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,

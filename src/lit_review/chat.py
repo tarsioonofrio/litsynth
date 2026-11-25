@@ -233,16 +233,45 @@ def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
 
+ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"]}  # opções sugeridas por comando (além das etapas do /run)
+
+
+def suggestions(text: str) -> list[tuple[str, int, str]]:
+    """Autocompletar do que está antes do cursor: (texto a inserir, quantos caracteres substituir, ajuda)."""
+    if not text.startswith("/") or "\n" in text:
+        return []
+    name, space, rest = text[1:].partition(" ")
+    if not space:
+        return [(k, len(name), h) for k, (_, h) in COMMANDS.items() if k.startswith(name)]
+    words = rest.split(" ")
+    word, done = words[-1], words[:-1]
+    out = []
+    if name == "run" and not word.startswith("-"):  # etapas, separadas por vírgula
+        *chosen, part = word.split(",")
+        if chosen or not any(w and not w.startswith("-") for w in done):
+            out = [(s, len(part), "etapa") for s in ORDER if s.startswith(part) and s not in chosen]
+        if chosen or part:
+            return out
+    return out + [(o, len(word), "opção") for o in ARGS.get(name, []) if o.startswith(word) and o not in done]
+
+
 def _reader():
     """Leitor do prompt. No terminal usa prompt_toolkit: texto colado com parágrafos vira UMA mensagem."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return input
     from prompt_toolkit import PromptSession
+    from prompt_toolkit.completion import Completer, Completion
     from prompt_toolkit.key_binding import KeyBindings
 
     kb = KeyBindings()
     kb.add("c-j")(lambda e: e.current_buffer.insert_text("\n"))  # Ctrl+J: nova linha (Enter envia)
-    return PromptSession(key_bindings=kb).prompt
+
+    class SlashCompleter(Completer):
+        def get_completions(self, document, complete_event):
+            for text, n, meta in suggestions(document.text_before_cursor):
+                yield Completion(text, start_position=-n, display_meta=meta)
+
+    return PromptSession(key_bindings=kb, completer=SlashCompleter(), complete_while_typing=True).prompt
 
 
 def repl(root: Path, cfg: dict, first: str | None = None) -> None:
@@ -251,7 +280,7 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
     n = len(c.history())
     print(f"lit-review chat — {cfg['name']}  (modelo do Advisor: {c.model})")
     print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.")
-    print("Colar texto com parágrafos funciona (Enter envia; Ctrl+J quebra a linha; Ctrl+C duas vezes sai).\n")
+    print("Colar texto com parágrafos funciona (Enter envia; Ctrl+J quebra a linha; Ctrl+C duas vezes sai; Tab completa os comandos).\n")
     if first:
         c.say_advisor(first)
     interrupted = False  # um Ctrl+C interrompe; o segundo seguido sai
