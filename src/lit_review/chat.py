@@ -223,7 +223,7 @@ def _reader():
     from prompt_toolkit.key_binding import KeyBindings
 
     kb = KeyBindings()
-    kb.add("escape", "enter")(lambda e: e.current_buffer.insert_text("\n"))  # Alt+Enter: nova linha
+    kb.add("c-j")(lambda e: e.current_buffer.insert_text("\n"))  # Ctrl+J: nova linha (Enter envia)
     return PromptSession(key_bindings=kb).prompt
 
 
@@ -233,34 +233,46 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
     n = len(c.history())
     print(f"lit-review chat — {cfg['name']}  (modelo do Advisor: {c.model})")
     print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.")
-    print("Colar texto com parágrafos funciona (Enter envia; Alt+Enter quebra a linha).\n")
+    print("Colar texto com parágrafos funciona (Enter envia; Ctrl+J quebra a linha; Ctrl+C duas vezes sai).\n")
     if first:
         c.say_advisor(first)
+    interrupted = False  # um Ctrl+C interrompe; o segundo seguido sai
     while True:
         try:
             line = read("você> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\naté logo.")
-            return
-        if not line:
-            continue
-        if line.startswith("/"):
-            try:
-                parts = shlex.split(line[1:])
-            except ValueError as e:
-                print(f"comando inválido: {e}")
-                continue
-            name, args = (parts[0], parts[1:]) if parts else ("help", [])
-            if name not in COMMANDS:
-                print(f"comando desconhecido: /{name} (use /help)")
-                continue
-            try:
-                COMMANDS[name][0](c, args)
-            except EOFError:
-                print("até logo.")
-                return
-            except Exception as e:  # noqa: BLE001
-                obs.error(f"chat./{name}", e, args=args)
-                print(f"erro em /{name}: {type(e).__name__}: {e}  (pacote de diagnóstico: /debug)", file=sys.stderr)
-        else:
-            c.say_advisor(line)
+            if line:
+                interrupted = False
+                if not _handle(c, line):
+                    break
+        except EOFError:
+            break
+        except KeyboardInterrupt:
+            if interrupted:
+                break
+            interrupted = True
+            print("\nInterrompido. Ctrl+C de novo para sair.")
+    print("\naté logo.")
+
+
+def _handle(c: Chat, line: str) -> bool:
+    """Trata uma mensagem ou comando; False encerra o chat."""
+    if not line.startswith("/"):
+        c.say_advisor(line)
+        return True
+    try:
+        parts = shlex.split(line[1:])
+    except ValueError as e:
+        print(f"comando inválido: {e}")
+        return True
+    name, args = (parts[0], parts[1:]) if parts else ("help", [])
+    if name not in COMMANDS:
+        print(f"comando desconhecido: /{name} (use /help)")
+        return True
+    try:
+        COMMANDS[name][0](c, args)
+    except EOFError:
+        return False
+    except Exception as e:  # noqa: BLE001
+        obs.error(f"chat./{name}", e, args=args)
+        print(f"erro em /{name}: {type(e).__name__}: {e}  (pacote de diagnóstico: /debug)", file=sys.stderr)
+    return True
