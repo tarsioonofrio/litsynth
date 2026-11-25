@@ -13,6 +13,7 @@ from .tools.search.common import norm_doi, norm_title
 
 SOURCES = {"scopus": scopus.lookup, "semanticscholar": semanticscholar.lookup}
 TITLE_OK = 0.88
+MAX_FAILURES = 3  # depois disso a fonte é desligada até a próxima execução
 
 
 def _compare(c, r: dict) -> dict:
@@ -46,15 +47,23 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
     ph = ",".join("?" * len(statuses))
     cands = con.execute(f"SELECT * FROM candidates WHERE status IN ({ph}) ORDER BY id", list(statuses)).fetchall()
     counts = {"verified": 0, "mismatch": 0, "unverified": 0}
+    failures = {s: 0 for s in sources}  # falhas seguidas por fonte
     for c in cands:
         rows = []
         for s in sources:
+            if failures[s] >= MAX_FAILURES:
+                continue
             try:
                 r = SOURCES[s](c, cache_dir)
+                failures[s] = 0
             except Exception as e:  # noqa: BLE001
                 con.execute("INSERT OR REPLACE INTO refcheck(candidate_id,source,found,note) VALUES(?,?,NULL,?)",
                             (c["id"], s, f"erro: {type(e).__name__}: {str(e)[:150]}"))
                 say(f"  #{c['id']} {s}: erro {type(e).__name__}")
+                failures[s] += 1
+                if failures[s] == MAX_FAILURES:
+                    obs.error("verify.source_off", e, source=s)
+                    say(f"  {s}: {MAX_FAILURES} falhas seguidas; deixo de consultar nesta execução ({str(e)[:120]})")
                 continue
             cmp = _compare(c, r)
             rows.append(cmp)

@@ -97,9 +97,12 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                     raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
                 from .agents.synth import synthesize
                 res = synthesize(con, task.question, model=os.environ.get("SYNTH_MODEL_OVERRIDE") or cfg["models"].get("synth"))
+                if res.get("note"):
+                    say(f"  AVISO: {res['note']}")
                 out = root / "outputs" / "synthesis.md"
                 out.write_text(f"# Síntese\n\n**Pergunta:** {task.question}\n\n{res.get('text', '')}\n\n## Referências citadas\n{res.get('refs', '')}\n\n"
-                               f"_modelo: {res.get('model')}; citações inválidas: {res.get('invalid_citations')}_\n")
+                               f"_modelo: {res.get('model')}; citações inválidas: {res.get('invalid_citations')}_\n"
+                               + (f"\n> AVISO: {res['note']}\n" if res.get("note") else ""))
                 say(f"  salvo em {out} (ok={res['ok']}, inválidas={res.get('invalid_citations')})")
                 if not res["ok"]:
                     raise SystemExit("lit-review: síntese com citações inválidas ou ausentes; ver outputs/synthesis.md")

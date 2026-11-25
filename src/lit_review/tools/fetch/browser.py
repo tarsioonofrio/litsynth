@@ -32,11 +32,15 @@ WALK_JS = """async (u) => {
   const trace = [];
   const enc = (b) => { let s=''; for (let i=0;i<b.length;i+=32768)
     s += String.fromCharCode.apply(null, b.subarray(i,i+32768)); return btoa(s); };
-  const links = (doc, base) => [...new Set([...doc.querySelectorAll(
-      'iframe[src],embed[src],object[data],a[href]')]
-    .map(e => e.getAttribute('src') || e.getAttribute('data') || e.getAttribute('href'))
-    .filter(Boolean).map(h => { try { return new URL(h, base).href } catch { return null } })
-    .filter(h => h && /pdf|stamp/i.test(h)))].slice(0, 6);
+  const abs = (base) => (h) => { try { return new URL(h, base).href } catch { return null } };
+  const links = (doc, base) => [...new Set([
+    // meta padrão de periódicos (Google Scholar): vale mesmo sem "pdf" na URL (ex.: OJS/AAAI)
+    ...[...doc.querySelectorAll('meta[name="citation_pdf_url"][content]')]
+      .map(e => e.getAttribute('content')).map(abs(base)).filter(Boolean),
+    ...[...doc.querySelectorAll('iframe[src],embed[src],object[data],a[href]')]
+      .map(e => e.getAttribute('src') || e.getAttribute('data') || e.getAttribute('href'))
+      .filter(Boolean).map(abs(base))
+      .filter(h => h && /pdf|stamp/i.test(h))])].slice(0, 6);
   const walk = async (url, depth, doc) => {
     if (!doc) {
       let r;

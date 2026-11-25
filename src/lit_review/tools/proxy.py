@@ -35,10 +35,19 @@ class AuthProxy:
             await uw.drain()
             if first.upper().startswith(b"CONNECT"):
                 resp = await ur.readuntil(b"\r\n\r\n")  # repassa a resposta do proxy (200 ou erro)
+                if resp.split(b" ", 2)[1:2] == [b"403"]:
+                    # o proxy institucional só libera as editoras; para o resto (arXiv, ACL, AAAI...) conecta direto
+                    uw.close()
+                    host, port = first.split()[1].decode().rsplit(":", 1)
+                    try:
+                        ur, uw = await asyncio.open_connection(host.strip("[]"), int(port))
+                        resp = b"HTTP/1.1 200 Connection established\r\n\r\n"
+                    except OSError:
+                        pass  # sem conexão direta: devolve o 403 original
                 cw.write(resp)
                 await cw.drain()
             await asyncio.gather(self._pipe(cr, uw), self._pipe(ur, cw))
-        except (ConnectionError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             pass
         finally:
             cw.close()
