@@ -74,6 +74,8 @@ quase exatamente; nunca sobrescreve. O resultado vai para a tabela `refcheck`, `
 de cada base). Isso confere que a referência existe e os metadados batem; não confere se o conteúdo do artigo sustenta a afirmação.
 
 ## Chat com o Advisor
+Texto colado com vários parágrafos vira uma única mensagem (Enter envia; Alt+Enter quebra a linha).
+
 `lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
 `/run [etapas] [--force] [-y]` (pede confirmação), `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em

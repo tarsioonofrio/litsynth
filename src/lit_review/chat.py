@@ -215,20 +215,30 @@ def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
 
+def _reader():
+    """Leitor do prompt. No terminal usa prompt_toolkit: texto colado com parágrafos vira UMA mensagem."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return input
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.key_binding import KeyBindings
+
+    kb = KeyBindings()
+    kb.add("escape", "enter")(lambda e: e.current_buffer.insert_text("\n"))  # Alt+Enter: nova linha
+    return PromptSession(key_bindings=kb).prompt
+
+
 def repl(root: Path, cfg: dict, first: str | None = None) -> None:
-    try:
-        import readline  # noqa: F401  (histórico e edição de linha)
-    except ImportError:
-        pass
+    read = _reader()
     c = Chat(root, cfg)
     n = len(c.history())
     print(f"lit-review chat — {cfg['name']}  (modelo do Advisor: {c.model})")
-    print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.\n")
+    print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.")
+    print("Colar texto com parágrafos funciona (Enter envia; Alt+Enter quebra a linha).\n")
     if first:
         c.say_advisor(first)
     while True:
         try:
-            line = input("você> ").strip()
+            line = read("você> ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\naté logo.")
             return
