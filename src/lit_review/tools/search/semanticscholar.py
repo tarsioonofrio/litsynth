@@ -29,7 +29,8 @@ def _get(path: str, params: dict, cache_dir, ttl_days: float = 30) -> dict | Non
         data = r.json()
         cache_put(cache_dir, "s2", key, data)
         return data
-    raise RuntimeError("Semantic Scholar: limite de requisições (429) persistente; configure SEMANTIC_SCHOLAR_API_KEY")
+    raise RuntimeError("Semantic Scholar: limite de requisições (429) persistente; "
+                       + ("chave em uso, tente /verify de novo mais tarde" if headers else "configure SEMANTIC_SCHOLAR_API_KEY"))
 
 
 def _norm(p: dict | None) -> dict:
