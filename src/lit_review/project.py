@@ -80,7 +80,7 @@ def load(root: Path) -> dict:
     if g.exists():
         load_dotenv(g)
         obs.register_secrets({k: v for k, v in dotenv_values(g).items() if v})
-    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS")):  # nomes do projeto antigo
+    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS"), ("SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")):  # nomes do projeto antigo
         if not os.environ.get(new) and os.environ.get(old):
             os.environ[new] = os.environ[old]
     m, e = cfg["models"], cfg["embedding"]

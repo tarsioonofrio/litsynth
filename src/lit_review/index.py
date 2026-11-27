@@ -1,9 +1,10 @@
-"""PDF -> trechos por página -> embeddings (endpoint configurado) -> SQLite; busca por cosseno."""
+"""HTML do arXiv (quando há) ou PDF por página -> trechos -> embeddings (endpoint configurado) -> SQLite; busca por cosseno."""
 import os
 
 import numpy as np
 import pymupdf
 
+from . import fulltext
 from .embed import embed
 
 CHUNK, OVERLAP = 1200, 200
@@ -23,9 +24,43 @@ def chunk_page(text: str) -> list[str]:
     return [c for c in out if len(c) > 80]
 
 
+def chunk_text(text: str) -> list[str]:
+    """Trechos que respeitam as linhas (uma linha de tabela não é cortada), com sobreposição."""
+    out, cur, size = [], [], 0
+    for line in text.split("\n"):
+        for piece in ([line] if len(line) <= CHUNK else chunk_page(line)):
+            if cur and size + len(piece) > CHUNK:
+                out.append("\n".join(cur))
+                keep, size = [], 0
+                for prev in reversed(cur):
+                    if size + len(prev) > OVERLAP:
+                        break
+                    keep.insert(0, prev)
+                    size += len(prev) + 1
+                cur = keep
+            cur.append(piece)
+            size += len(piece) + 1
+    out.append("\n".join(cur))
+    return [c.strip() for c in out if len(c.strip()) > 80]
+
+
+def document_chunks(path: str) -> list[tuple[int, str]]:
+    """(página, trecho). Página 0 = texto do HTML, que não tem páginas."""
+    html = fulltext.text(path)
+    if html:
+        return [(0, c) for c in chunk_text(html)]
+    return [(pg + 1, c) for pg, t in enumerate(pdf_pages(path)) for c in chunk_page(t)]
+
+
+def is_indexed(con, cid: int, path: str) -> bool:
+    """False se não há trechos ou se eles vieram de outra fonte (ex.: o HTML foi baixado depois)."""
+    row = con.execute("SELECT min(page) FROM chunks WHERE candidate_id=?", (cid,)).fetchone()
+    return row[0] is not None and (row[0] == 0) == (fulltext.text(path) is not None)
+
+
 def index_candidate(con, cid: int, path: str) -> int:
     con.execute("DELETE FROM chunks WHERE candidate_id=?", (cid,))
-    rows = [(pg + 1, c) for pg, t in enumerate(pdf_pages(path)) for c in chunk_page(t)]
+    rows = document_chunks(path)
     if not rows:
         return 0
     vecs = np.array(embed([c for _, c in rows]), dtype=np.float32)

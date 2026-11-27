@@ -35,7 +35,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
         con.commit()
 
     for st in [s for s in ORDER if s in task.stages and (not only or s in only)]:
-        if _done(con, st) and not force:
+        if _done(con, st) and not force and not (st == "synthesize" and only):
             say(f"[{st}] já feito (use --force para refazer)")
             continue
         say(f"[{st}] ...")
@@ -67,8 +67,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"])
                 for r in con.execute("SELECT c.id,c.doi,c.arxiv_id,c.title FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
                                      "WHERE c.status IN ('include','maybe') AND (p.status IS NULL OR p.status!='ok')").fetchall():
-                    res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"]}, root / "pdfs", agent) if (r["arxiv_id"] or r["doi"]) \
-                        else {"status": "pending", "source": "none", "error": "sem DOI/arXiv"}
+                    res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
                     con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
                                 (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
                     con.commit()
@@ -96,19 +95,15 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
                 if pending or not _done(con, "review"):
                     raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
-                from .agents.synth import synthesize, write_outputs
-
-                def slog(stage, role, model, prompt, resp):
-                    con.execute("INSERT INTO runs(stage,role,model,prompt,response) VALUES(?,?,?,?,?)", (stage, role, model, prompt, resp))
-                    con.commit()
-
-                res = synthesize(con, task.question, log=slog, say=say)
-                if "text" not in res:
-                    raise SystemExit(f"lit-review: síntese impossível: {res['error']}")
-                final = write_outputs(root / "outputs", task.question, res)[0]
-                say(f"  salvo em {final} (aprovada={res['ok']}, rodadas={len(res['rounds'])})")
-                if not res["ok"]:
-                    raise SystemExit("lit-review: o Reviewer não aprovou a síntese; ver outputs/synthesis_review.md")
+                from .agents.survey import write_survey
+                res = write_survey(con, root, task, cfg["models"], say=say, log=log)
+                say(f"  revisão salva em {res['path']}: {res['words']} palavras, {res['sections']} seções temáticas, "
+                    f"{res['references']} referências")
+                if res["open_issues"] or res["skipped"]:
+                    say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (outputs/review_checks.md); "
+                        f"{res['skipped']} artigos não processados")
+                if res["editor_warning"]:
+                    say(f"  AVISO: {res['editor_warning']}")
         except SystemExit:
             obs.event("stage_stop", stage=st, secs=round(__import__("time").time() - t0, 1))
             raise

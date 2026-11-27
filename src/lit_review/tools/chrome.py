@@ -50,7 +50,12 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
             args = [xvfb, "-a"] + args
         else:
             args.insert(1, "--headless=new")
-    return subprocess.Popen(args + [start_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log = Path.home() / ".local/share/lit-review/chrome-stderr.log"  # guarda o motivo de uma queda
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if log.exists():
+        log.replace(log.with_suffix(".log.1"))
+    with log.open("wb") as err:
+        return subprocess.Popen(args + [start_url], stdout=subprocess.DEVNULL, stderr=err)
 
 
 def ensure(cdp_url: str = "http://localhost:9222", proxy: str | None = None, wait_s: float = 20) -> bool:

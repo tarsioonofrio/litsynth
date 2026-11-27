@@ -8,8 +8,9 @@
 | Reviewer | GPT-6 Luna, esforço alto, via Codex (hosted) | Confere se cada citação sustenta o valor. |
 | Navegador | Qwen3.8-27B (local) | Só quando o download direto falha. |
 
-Síntese (nov/2026; substitui o plano de usar OpenScholar-8B): Candidate escreve, Advisor edita ou aprova, Reviewer revisa a
-versão do Advisor; defeitos graves voltam ao Advisor (máx. 3 revisões). Gate final no código (`agents/synth.py`).
+Síntese (nov/2026; substitui o plano de usar OpenScholar-8B): revisão longa em inglês (`agents/survey.py`). O Candidate lê os
+artigos e redige, o Advisor edita cada parte e o documento inteiro, o Reviewer confere parágrafo a parágrafo e os defeitos voltam
+ao Advisor (até 3 conferências). Tabelas, metodologia e referências são geradas pelo código.
 
 ## Política de modelos
 Desde nov/2026, modelos **hosted são permitidos**, inclusive embeddings (antes: somente open-weight local). Cada papel é

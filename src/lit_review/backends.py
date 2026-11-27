@@ -23,8 +23,8 @@ PROVIDERS = ("claude", "codex", "opencode")
 FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
 # credenciais que os CLIs não precisam ver; chaves de API são removidas para o uso cair na assinatura, não em cobrança por token
 STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "PROXY_USER", "PROXY_PASS",
-             "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY")
-TIMEOUT = 900
+             "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")
+TIMEOUT = 1800
 
 
 class BackendError(RuntimeError):
@@ -120,6 +120,7 @@ def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
         raise BackendError(f"CLI '{provider}' não encontrado (instale, faça login ou defina LIT_REVIEW_{provider.upper()}_BIN)")
     system, prompt = split_messages(messages)
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and not k.startswith("CLAUDECODE")}
+    env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")  # o Advisor pode reescrever o documento inteiro
     t0 = time.time()
     raw: list[str] = []
     streamed, texts, final, errors = [], [], None, []
