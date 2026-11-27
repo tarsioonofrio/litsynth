@@ -25,6 +25,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
     if not cur or not cur[2]:
         raise SystemExit("lit-review: aprove um plano antes (lit-review plan / approve).")
     _, task, _ = cur
+    os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
     os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
     os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
 
@@ -95,14 +96,19 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
                 if pending or not _done(con, "review"):
                     raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
-                from .agents.synth import synthesize
-                res = synthesize(con, task.question, model=os.environ.get("SYNTH_MODEL_OVERRIDE") or cfg["models"].get("synth"))
-                out = root / "outputs" / "synthesis.md"
-                out.write_text(f"# Síntese\n\n**Pergunta:** {task.question}\n\n{res.get('text', '')}\n\n## Referências citadas\n{res.get('refs', '')}\n\n"
-                               f"_modelo: {res.get('model')}; citações inválidas: {res.get('invalid_citations')}_\n")
-                say(f"  salvo em {out} (ok={res['ok']}, inválidas={res.get('invalid_citations')})")
+                from .agents.synth import synthesize, write_outputs
+
+                def slog(stage, role, model, prompt, resp):
+                    con.execute("INSERT INTO runs(stage,role,model,prompt,response) VALUES(?,?,?,?,?)", (stage, role, model, prompt, resp))
+                    con.commit()
+
+                res = synthesize(con, task.question, log=slog, say=say)
+                if "text" not in res:
+                    raise SystemExit(f"lit-review: síntese impossível: {res['error']}")
+                final = write_outputs(root / "outputs", task.question, res)[0]
+                say(f"  salvo em {final} (aprovada={res['ok']}, rodadas={len(res['rounds'])})")
                 if not res["ok"]:
-                    raise SystemExit("lit-review: síntese com citações inválidas ou ausentes; ver outputs/synthesis.md")
+                    raise SystemExit("lit-review: o Reviewer não aprovou a síntese; ver outputs/synthesis_review.md")
         except SystemExit:
             obs.event("stage_stop", stage=st, secs=round(__import__("time").time() - t0, 1))
             raise

@@ -60,7 +60,7 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
 
     # CLIs dos modelos hosted
     from . import backends
-    for role in ("advisor", "candidate", "reviewer", "synth"):
+    for role in ("advisor", "candidate", "reviewer"):
         spec = cfg["models"].get(role) or ""
         provider, name, effort = backends.parse(spec)
         if provider == "local":
@@ -87,7 +87,7 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
             ids.update(m.get("aliases", []))
         add("broker de modelos", "ok" if r.status_code == 200 else "fail",
             f"{base} -> HTTP {r.status_code} em {time.time() - t:.1f}s; {len(data)} modelos; residentes: {[m['id'] for m in data if m.get('resident')]}")
-        for role in ("advisor", "candidate", "reviewer", "synth", "browser"):
+        for role in ("advisor", "candidate", "reviewer", "browser"):
             provider, name, _ = backends.parse(cfg["models"].get(role) or "")
             if name and provider == "local":
                 add(f"modelo {role}", "ok" if name in ids else "warn", f"{name} {'disponível' if name in ids else 'NÃO listado no broker'}")

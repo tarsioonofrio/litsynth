@@ -6,8 +6,10 @@
 | Advisor | Claude Sonnet (hosted) | Conversa com o usuário e converte a pergunta em `Task` estruturada. |
 | Candidate | DeepSeek V4.1 Flash via OpenCode Go (hosted) | Triagem e extração. |
 | Reviewer | GPT-6 Luna, esforço alto, via Codex (hosted) | Confere se cada citação sustenta o valor. |
-| Síntese | OpenScholar-8B (local; ainda não servido) | Síntese com citações a partir dos top-k trechos. |
 | Navegador | Qwen3.8-27B (local) | Só quando o download direto falha. |
+
+Síntese (nov/2026; substitui o plano de usar OpenScholar-8B): Candidate escreve, Advisor edita ou aprova, Reviewer revisa a
+versão do Advisor; defeitos graves voltam ao Advisor (máx. 3 revisões). Gate final no código (`agents/synth.py`).
 
 ## Política de modelos
 Desde nov/2026, modelos **hosted são permitidos**, inclusive embeddings (antes: somente open-weight local). Cada papel é

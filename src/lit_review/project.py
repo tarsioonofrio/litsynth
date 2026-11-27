@@ -18,7 +18,6 @@ base_url = "http://localhost:11435/v1"   # endpoint OpenAI-compatível dos model
 advisor = "claude:sonnet"
 candidate = "opencode:opencode-go/deepseek-v4.1-flash"
 reviewer = "codex:gpt-6-luna@high"
-synth = "openscholar-8b"
 browser = "qwen3.8-27b"   # agente de navegador (browser-use): só modelo local
 browser_vision = false   # true só se o modelo aceitar imagens
 

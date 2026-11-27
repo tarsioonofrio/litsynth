@@ -7,7 +7,7 @@ e o **Reviewer** sobre ferramentas determinísticas. Estado em um SQLite por tó
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (citação literal verificada)
-→ review (gate) → synthesize (OpenScholar-8B local; reranker ainda não implementado) → resumo do Advisor.
+→ review (gate) → synthesize (Candidate escreve → Advisor edita/aprova → Reviewer revisa).
 
 ## Princípios
 - Cada papel usa um modelo hosted (pelo CLI oficial) ou local; embeddings também podem ser hosted.
@@ -25,7 +25,6 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 | Advisor | `claude:sonnet` | `claude -p` (login do Claude Code) |
 | Candidate | `opencode:opencode-go/deepseek-v4.1-flash` | `opencode run` (assinatura Go) |
 | Reviewer | `codex:gpt-6-luna@high` | `codex exec` (login ChatGPT) |
-| Síntese | `openscholar-8b` | endpoint local (precisa estar servido) |
 | Navegador | `qwen3.8-27b` | endpoint local (só local) |
 | Embeddings | `bge-m3` | `[embedding]`: `base_url`, `model` e, se hosted, `api_key_env` |
 
@@ -39,6 +38,14 @@ mantêm os modelos antigos até você editar o arquivo.
 - `lit-review doctor` verifica se os CLIs existem; `lit-review doctor --deep` faz uma chamada real em cada modelo hosted.
 - Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
   Trocar de modelo exige `lit-review run index --force`.
+
+## Síntese
+1. O **Candidate** escreve o rascunho a partir dos 10 trechos mais próximos da pergunta.
+2. O **Advisor** aprova como está ou reescreve, acrescenta e corta.
+3. O **Reviewer** confere a versão do Advisor contra os mesmos trechos. Defeito grave ou citação inexistente volta ao Advisor
+   (no máximo 3 revisões). Sem aprovação, o arquivo fica marcado como reprovado e o `run` para.
+
+Saídas em `outputs/`: `synthesis.md` (final), `synthesis_draft.md` (rascunho) e `synthesis_review.md` (rodadas e defeitos).
 
 ## Uso
 
@@ -110,5 +117,5 @@ segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `PROXY_USER`/`PROXY_PASS` (ape
 ## Estado (2026-11-22)
 Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 artigos: plano, OpenAlex/arXiv,
 triagem, download (arXiv + IEEE via navegador), índice, extração com citação literal verificada, revisão e síntese citada.
-Scopus testado (25 resultados via proxy, cache). **Não testado:** OpenScholar-8B e reranker (não servidos no broker; a síntese usa o modelo
-configurado em `models.synth`), lote grande de downloads, ACM no fluxo completo.
+Scopus testado (25 resultados via proxy, cache). Em 2026-11-27: extração, revisão e síntese em três papéis com os modelos hosted
+(1 artigo). **Não testado:** lote grande de downloads, ACM no fluxo completo.
