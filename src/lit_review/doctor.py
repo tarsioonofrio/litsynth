@@ -58,6 +58,23 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
     except Exception as e:  # noqa: BLE001
         add("banco", "fail", f"{type(e).__name__}: {e}")
 
+    # CLIs dos modelos hosted
+    from . import backends
+    for role in ("advisor", "candidate", "reviewer", "synth"):
+        spec = cfg["models"].get(role) or ""
+        provider, name, effort = backends.parse(spec)
+        if provider == "local":
+            continue
+        exe = backends.find_cli(provider)
+        add(f"modelo {role}", "ok" if exe else "fail", f"{spec} -> {exe or 'CLI não encontrado'}")
+        if exe and deep:  # consome uma chamada da assinatura
+            try:
+                t = time.time()
+                r = backends.run(spec, [{"role": "user", "content": "Responda apenas: ok"}])
+                add(f"modelo {role} (chamada real)", "ok", f"{r[:40]!r} em {time.time() - t:.1f}s")
+            except Exception as e:  # noqa: BLE001
+                add(f"modelo {role} (chamada real)", "fail", f"{type(e).__name__}: {str(e)[:300]}")
+
     # broker de modelos
     base = os.environ.get("LLM_BASE_URL") or cfg["models"]["base_url"]
     ids: set[str] = set()
@@ -71,18 +88,19 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         add("broker de modelos", "ok" if r.status_code == 200 else "fail",
             f"{base} -> HTTP {r.status_code} em {time.time() - t:.1f}s; {len(data)} modelos; residentes: {[m['id'] for m in data if m.get('resident')]}")
         for role in ("advisor", "candidate", "reviewer", "synth", "browser"):
-            name = cfg["models"].get(role)
-            if name:
+            provider, name, _ = backends.parse(cfg["models"].get(role) or "")
+            if name and provider == "local":
                 add(f"modelo {role}", "ok" if name in ids else "warn", f"{name} {'disponível' if name in ids else 'NÃO listado no broker'}")
     except Exception as e:  # noqa: BLE001
         add("broker de modelos", "fail", f"{base}: {type(e).__name__}: {e} (túnel SSH/serviço fora do ar?)")
 
     # embeddings
+    from .embed import headers
     ebase = os.environ.get("EMBED_BASE_URL") or cfg["embedding"]["base_url"]
     emodel = os.environ.get("EMBED_MODEL") or cfg["embedding"]["model"]
     try:
         t = time.time()
-        r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, timeout=60)
+        r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, headers=headers(), timeout=60)
         dim = len(r.json()["data"][0]["embedding"]) if r.status_code == 200 else None
         add("embeddings", "ok" if dim else "fail", f"{emodel} -> HTTP {r.status_code}, dimensão {dim}, {time.time() - t:.1f}s"
             + ("" if dim else f"; corpo: {r.text[:200]}"))

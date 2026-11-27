@@ -1,4 +1,4 @@
-"""Cliente mínimo para endpoint OpenAI-compatível, com saída JSON validada."""
+"""Cliente de modelos (endpoint OpenAI-compatível local ou CLIs hosted de backends.py), com saída JSON validada."""
 import json
 import os
 import re
@@ -8,7 +8,7 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from . import obs
+from . import backends, obs
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -23,6 +23,10 @@ def _chars(messages: list[dict]) -> int:
 
 
 def chat(model: str, messages: list[dict], **kw) -> str:
+    provider, name, _ = backends.parse(model)
+    if provider != "local":
+        return backends.run(model, messages)
+    model = name
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
     t = time.time()
     try:
@@ -38,6 +42,10 @@ def chat(model: str, messages: list[dict], **kw) -> str:
 
 def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, **kw) -> str:
     """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando"."""
+    provider, name, _ = backends.parse(model)
+    if provider != "local":
+        return backends.run(model, messages, on_token=on_token, on_wait=on_wait)
+    model = name
     try:
         return _chat_stream(model, messages, on_token, on_wait, **kw)
     except httpx.TransportError as e:  # conexão recusada, timeout, queda no meio do stream

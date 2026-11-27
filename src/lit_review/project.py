@@ -13,18 +13,19 @@ from .db import connect
 CONFIG = """# lit-review — configuração do projeto
 name = "{name}"
 
-[models]            # todos open-weight, via endpoint OpenAI-compatível
-base_url = "http://localhost:11435/v1"
-advisor = "qwen3.8-27b"
-candidate = "qwen3.8-27b"
-reviewer = "gemma4-26b-a4b"
+[models]            # "claude:", "codex:" ou "opencode:" = hosted pelo CLI oficial ("@high" = esforço); sem prefixo = local
+base_url = "http://localhost:11435/v1"   # endpoint OpenAI-compatível dos modelos locais
+advisor = "claude:sonnet"
+candidate = "opencode:opencode-go/deepseek-v4.1-flash"
+reviewer = "codex:gpt-6-luna@high"
 synth = "openscholar-8b"
-browser = "qwen3.8-27b"   # modelo que conduz o agente de navegador (browser-use)
+browser = "qwen3.8-27b"   # agente de navegador (browser-use): só modelo local
 browser_vision = false   # true só se o modelo aceitar imagens
 
 [embedding]
 base_url = "http://localhost:11435/v1"
 model = "bge-m3"
+api_key_env = ""   # endpoint hosted: nome da variável (no .env) com a chave, ex.: "OPENCODE_API_KEY"
 reranker = "OpenScholar_Reranker"
 
 [env]
@@ -87,7 +88,11 @@ def load(root: Path) -> dict:
     os.environ.setdefault("LLM_BASE_URL", m["base_url"])
     os.environ.setdefault("EMBED_BASE_URL", e["base_url"])
     os.environ.setdefault("EMBED_MODEL", e["model"])
-    os.environ.setdefault("BROWSER_MODEL", m.get("browser", m["candidate"]))
+    if e.get("api_key_env"):
+        os.environ.setdefault("EMBED_API_KEY_ENV", e["api_key_env"])
+    from .backends import parse
+    provider, browser, _ = parse(m.get("browser") or m["candidate"])
+    os.environ.setdefault("BROWSER_MODEL", browser if provider == "local" else "qwen3.8-27b")
     os.environ.setdefault("BROWSER_VISION", "1" if m.get("browser_vision") else "0")
     if cfg.get("network", {}).get("proxy"):
         os.environ.setdefault("PROXY_HOST", cfg["network"]["proxy"])

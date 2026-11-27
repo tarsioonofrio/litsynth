@@ -1,22 +1,44 @@
 # lit-review
 
-Pesquisa de estado da arte com modelos open-weight locais.
+Pesquisa de estado da arte com modelos hosted ou locais, escolhidos por papel.
 O usuário conversa só com o **Advisor**; um orquestrador em Python executa o **Candidate**
 e o **Reviewer** sobre ferramentas determinísticas. Estado em um SQLite por tópico.
 
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (citação literal verificada)
-→ review (gate) → synthesize (OpenScholar-8B + reranker) → resumo do Advisor.
+→ review (gate) → synthesize (OpenScholar-8B local; reranker ainda não implementado) → resumo do Advisor.
 
 ## Princípios
-- Somente modelos open-weight (LLMs, embeddings, reranker), todos locais.
+- Cada papel usa um modelo hosted (pelo CLI oficial) ou local; embeddings também podem ser hosted.
 - Sem LangGraph/CrewAI: laço próprio, etapas `estado -> estado`, tudo registrado em `runs`.
-- Modelos via endpoint OpenAI-compatível (`LLM_BASE_URL`).
+- Sem harness novo: o orquestrador é nosso; os CLIs só recebem texto e devolvem texto, sem ferramentas.
 - Cada valor extraído precisa de citação literal encontrada no texto do PDF; senão, `null`.
 - Download autenticado só com acesso institucional do usuário, em ritmo humano.
 
 Ver `AGENTS.md` e `docs/DESIGN.md`.
+
+## Modelos
+
+| Papel | Padrão | Como é chamado |
+|---|---|---|
+| Advisor | `claude:sonnet` | `claude -p` (login do Claude Code) |
+| Candidate | `opencode:opencode-go/deepseek-v4.1-flash` | `opencode run` (assinatura Go) |
+| Reviewer | `codex:gpt-6-luna@high` | `codex exec` (login ChatGPT) |
+| Síntese | `openscholar-8b` | endpoint local (precisa estar servido) |
+| Navegador | `qwen3.8-27b` | endpoint local (só local) |
+| Embeddings | `bge-m3` | `[embedding]`: `base_url`, `model` e, se hosted, `api_key_env` |
+
+Troque em `[models]` no `lit-review.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
+mantêm os modelos antigos até você editar o arquivo.
+
+- Os CLIs rodam numa pasta vazia, sem ferramentas, memórias, hooks, MCPs ou instruções pessoais, porque o prompt contém texto não
+  confiável. Chaves de API do ambiente são removidas, para o uso cair na assinatura. `temperature` não se aplica a eles.
+- **O que sai da máquina:** a conversa com o Advisor, títulos e resumos na triagem e trechos dos PDFs na extração e na revisão.
+  Confira os termos das editoras. O OpenCode Go declara ser voltado a agentes de código e monitora o tráfego.
+- `lit-review doctor` verifica se os CLIs existem; `lit-review doctor --deep` faz uma chamada real em cada modelo hosted.
+- Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
+  Trocar de modelo exige `lit-review run index --force`.
 
 ## Uso
 
