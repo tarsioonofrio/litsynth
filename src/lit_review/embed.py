@@ -3,6 +3,7 @@
 Hosted: EMBED_API_KEY_ENV nomeia a variável de ambiente que guarda a chave.
 """
 import os
+import time
 
 import httpx
 
@@ -20,14 +21,23 @@ def headers() -> dict:
     return h
 
 
+BACKOFF = (2, 5, 15, 30, 60)  # limite de taxa (429) e falhas passageiras de provedores hosted
+
+
 def embed(texts: list[str], batch: int = 32) -> list[list[float]]:
     base = os.environ.get("EMBED_BASE_URL", "http://localhost:11436/v1")
     model = os.environ.get("EMBED_MODEL", "bge-m3")
     out: list[list[float]] = []
     for i in range(0, len(texts), batch):
-        r = httpx.post(f"{base}/embeddings", json={"model": model, "input": texts[i : i + batch]}, headers=headers(), timeout=300)
-        if r.status_code >= 400:
-            obs.event("embed_http_error", base=base, model=model, status=r.status_code, body=r.text[:1500])
+        for wait in (*BACKOFF, None):
+            r = httpx.post(f"{base}/embeddings", json={"model": model, "input": texts[i : i + batch]}, headers=headers(),
+                           timeout=300)
+            if r.status_code >= 400:
+                obs.event("embed_http_error", base=base, model=model, status=r.status_code, body=r.text[:1500])
+            # sem crédito também é 429, mas esperar não resolve
+            if wait is None or r.status_code not in (429, 500, 502, 503) or "insufficient_quota" in r.text:
+                break
+            time.sleep(wait)
         r.raise_for_status()
         out += [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
     return out

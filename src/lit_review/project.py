@@ -23,8 +23,8 @@ browser_vision = false   # true só se o modelo aceitar imagens
 
 [embedding]
 base_url = "http://localhost:11435/v1"
-model = "bge-m3"
-api_key_env = ""   # endpoint hosted: nome da variável (no .env) com a chave, ex.: "OPENCODE_API_KEY"
+model = "bge-m3"   # OpenAI: "openai:text-embedding-3-large" (usa OPENAI_API_KEY e o endpoint oficial)
+api_key_env = ""   # outro endpoint hosted: nome da variável (no .env) com a chave, ex.: "OPENCODE_API_KEY"
 reranker = "OpenScholar_Reranker"
 
 [env]
@@ -69,6 +69,14 @@ def init(path: Path, name: str | None = None) -> Path:
     return path
 
 
+def embedding_settings(e: dict) -> tuple[str, str, str]:
+    """(base_url, modelo, variável da chave). O prefixo "openai:" dispensa configurar endpoint e chave."""
+    model, key = e["model"], e.get("api_key_env") or ""
+    if model.startswith("openai:"):
+        return "https://api.openai.com/v1", model.removeprefix("openai:"), key or "OPENAI_API_KEY"
+    return e["base_url"], model, key
+
+
 def load(root: Path) -> dict:
     load_dotenv(root / ".env")
     obs.register_secrets({k: v for k, v in dotenv_values(root / ".env").items() if v})
@@ -85,10 +93,11 @@ def load(root: Path) -> dict:
             os.environ[new] = os.environ[old]
     m, e = cfg["models"], cfg["embedding"]
     os.environ.setdefault("LLM_BASE_URL", m["base_url"])
-    os.environ.setdefault("EMBED_BASE_URL", e["base_url"])
-    os.environ.setdefault("EMBED_MODEL", e["model"])
-    if e.get("api_key_env"):
-        os.environ.setdefault("EMBED_API_KEY_ENV", e["api_key_env"])
+    base, model, key = embedding_settings(e)
+    os.environ.setdefault("EMBED_BASE_URL", base)
+    os.environ.setdefault("EMBED_MODEL", model)
+    if key:
+        os.environ.setdefault("EMBED_API_KEY_ENV", key)
     from .backends import parse
     provider, browser, _ = parse(m.get("browser") or m["candidate"])
     os.environ.setdefault("BROWSER_MODEL", browser if provider == "local" else "qwen3.8-27b")

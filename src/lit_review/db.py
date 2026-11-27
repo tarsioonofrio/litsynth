@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS candidates(id INTEGER PRIMARY KEY, doi TEXT, arxiv_id
   authors TEXT, year INTEGER, venue TEXT, abstract TEXT, source TEXT, status TEXT DEFAULT 'new', reason TEXT);
 CREATE TABLE IF NOT EXISTS pdfs(candidate_id INTEGER PRIMARY KEY, path TEXT, source TEXT, sha256 TEXT,
   status TEXT, error TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, candidate_id INTEGER, page INTEGER, text TEXT, embedding BLOB);
+CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, candidate_id INTEGER, page INTEGER, text TEXT, embedding BLOB, model TEXT);
 CREATE INDEX IF NOT EXISTS chunks_cand ON chunks(candidate_id);
 CREATE TABLE IF NOT EXISTS evidence(id INTEGER PRIMARY KEY, candidate_id INTEGER, field TEXT, value TEXT,
   quote TEXT, page INTEGER, verified INTEGER DEFAULT 0, reviewed INTEGER DEFAULT 0, note TEXT);
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, 
 """
 
 
-MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT")]
+MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT")]
 
 
 def connect(path: Path) -> sqlite3.Connection:

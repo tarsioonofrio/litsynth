@@ -36,6 +36,9 @@ mantêm os modelos antigos até você editar o arquivo.
 - **O que sai da máquina:** a conversa com o Advisor, títulos e resumos na triagem e trechos dos PDFs na extração e na revisão.
   Confira os termos das editoras. O OpenCode Go declara ser voltado a agentes de código e monitora o tráfego.
 - `lit-review doctor` verifica se os CLIs existem; `lit-review doctor --deep` faz uma chamada real em cada modelo hosted.
+- Embeddings da OpenAI: `model = "openai:text-embedding-3-large"` em `[embedding]` e `OPENAI_API_KEY` em `~/.config/lit-review/env`
+  (chave de API; o login do Codex/ChatGPT não vale). Ao trocar de modelo, a revisão reindexa sozinha; para a extração, rode
+  `lit-review run index --force`.
 - Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
   Trocar de modelo exige `lit-review run index --force`.
 
