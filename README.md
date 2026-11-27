@@ -74,6 +74,39 @@ Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`
 
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
+## Estudos com método (SLR, mapeamento, snowballing)
+**Uso normal: um comando.** `/continue` no chat (ou `lit-review continue`) pergunta a questão e os métodos, executa as etapas em
+sequência e só para quando precisa de você: aprovar o protocolo e as facetas, conferir amostras no próprio terminal (um item por
+vez: `s`, `n` ou `p` para pausar) ou resolver um problema. Antes de etapas longas pede um Enter. `Ctrl+C` pausa; chamar de novo
+retoma. Cada estudo (`/continue NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
+
+Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/study`), descrito a seguir.
+
+**Base comum**
+1. `study new --methods slr,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
+   consulta booleana por base; na SLR, checklist de qualidade e formulário de extração). Edite, `study count` (piloto) e
+   `study approve`; mudar depois exige `--reason`.
+2. `study search` baixa **todos** os resultados, com as consultas como aprovadas; acima de `max_per_query` a consulta é recusada, não
+   cortada. `study abstracts` completa resumos por DOI. O OpenAlex tem cota diária sem `OPENALEX_API_KEY`.
+3. `study screen title`: Candidate e Reviewer decidem separadamente, o Advisor desempata. `study sample title` gera um CSV sem as
+   decisões; preencha e `study check title`. Depois `study fetch`, `study screen fulltext` e nova amostra.
+4. `study flow`: números do fluxo, concordância (kappa), amostras, iterações do snowballing e limitações.
+
+**Snowballing** (Wohlin): o conjunto inicial são os `known_papers` do protocolo (também triados) e/ou os incluídos das bases.
+`study snowball` expande os incluídos por referências e citações (Semantic Scholar e OpenAlex); trie os novos e repita até não haver
+incluído por expandir. Por padrão exige a decisão por texto completo (`--from-title` dispensa). Incluído sem PDF não é expandido
+nesse modo. Acima de `max_per_paper` o artigo fica pendente.
+
+**Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
+-> amostra `classification` -> `study map`: `mapping.md`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
+código; só entram em categoria respostas com citação achada no texto.
+
+**SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
+`extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.md`, com metodologia, tabelas de qualidade e
+extração e ameaças à validade. Não há metanálise.
+
+O fluxo antigo (`/plan`, `/run`) continua.
+
 ## PDFs, banco e resultados
 - **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `lit-review inbox`
   (ou `/inbox` no chat; a etapa `fetch` também importa): o artigo é identificado pelo nome (`<id>.pdf`, DOI com `_`), por DOI/arXiv/título

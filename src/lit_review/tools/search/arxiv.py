@@ -19,8 +19,13 @@ def search(query: str, cache_dir, max_results: int = 100, ttl_days: float = 7) -
         r.raise_for_status()
         hit = {"xml": r.text}
         path = cache_put(cache_dir, "arxiv", params, hit)
+    out = parse(hit["xml"])
+    return out, {"n": len(out), "cache_path": path, "params": params}
+
+
+def parse(xml: str) -> list[dict]:
     out = []
-    for e in ET.fromstring(hit["xml"]).findall("a:entry", NS):
+    for e in ET.fromstring(xml).findall("a:entry", NS):
         idu = e.findtext("a:id", "", NS)
         m = re.search(r"abs/(.+?)(v\d+)?$", idu)
         out.append({"title": " ".join((e.findtext("a:title", "", NS)).split()),
@@ -28,4 +33,4 @@ def search(query: str, cache_dir, max_results: int = 100, ttl_days: float = 7) -
                     "year": int((e.findtext("a:published", "0000", NS))[:4]) or None,
                     "authors": "; ".join(a.findtext("a:name", "", NS) for a in e.findall("a:author", NS)[:12]),
                     "arxiv_id": m.group(1) if m else None, "venue": "arXiv", "source": "arxiv"})
-    return out, {"n": len(out), "cache_path": path, "params": params}
+    return out

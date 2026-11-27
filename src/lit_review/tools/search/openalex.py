@@ -25,13 +25,15 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7) -
         r.raise_for_status()
         hit = r.json()
         path = cache_put(cache_dir, "openalex", params, hit)
-    out = []
-    for w in hit.get("results", []):
-        loc = (w.get("primary_location") or {}).get("source") or {}
-        arx = next((l.get("landing_page_url", "") for l in w.get("locations", [])
-                    if "arxiv.org/abs/" in (l.get("landing_page_url") or "")), "")
-        out.append({"title": w.get("title") or "", "doi": w.get("doi"), "year": w.get("publication_year"),
-                    "venue": loc.get("display_name") or "", "abstract": _abstract(w.get("abstract_inverted_index")),
-                    "authors": "; ".join(a["author"]["display_name"] for a in w.get("authorships", [])[:12]),
-                    "arxiv_id": arx.split("arxiv.org/abs/")[-1] if arx else None, "source": "openalex"})
+    out = [item(w) for w in hit.get("results", [])]
     return out, {"n": len(out), "cache_path": path, "params": params}
+
+
+def item(w: dict) -> dict:
+    loc = (w.get("primary_location") or {}).get("source") or {}
+    arx = next((l.get("landing_page_url", "") for l in w.get("locations", [])
+                if "arxiv.org/abs/" in (l.get("landing_page_url") or "")), "")
+    return {"title": w.get("title") or "", "doi": w.get("doi"), "year": w.get("publication_year"),
+            "venue": loc.get("display_name") or "", "abstract": _abstract(w.get("abstract_inverted_index")),
+            "authors": "; ".join(a["author"]["display_name"] for a in w.get("authorships", [])[:12]),
+            "arxiv_id": arx.split("arxiv.org/abs/")[-1] if arx else None, "source": "openalex"}

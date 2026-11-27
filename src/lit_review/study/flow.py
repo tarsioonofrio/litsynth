@@ -1,0 +1,94 @@
+"""Números do fluxo de seleção, todos calculados pelo código a partir do banco (outputs/<estudo>/flow.md)."""
+from collections import Counter
+from pathlib import Path
+
+from .protocol import Protocol, folder
+from .screen import decisions, eligible, in_years, kappa, sample_result
+from .search import known_found, records, runs
+from .snowball import table
+
+
+def _db_duplicates(con, done: list) -> int:
+    ids = [r["id"] for r in done]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    unique = con.execute(f"SELECT count(DISTINCT candidate_id) FROM hits WHERE run_id IN ({marks})", ids).fetchone()[0]
+    return sum(r["retrieved"] for r in done) - unique
+
+
+def numbers(con, study: str, p: Protocol) -> dict:
+    done = runs(con, study, p)
+    rows = records(con, study, p)
+    in_range = [r for r in rows if in_years(p, r["year"])]
+    from_db = sum(r["batch"] == 0 for r in rows) if done else 0
+    out = {"queries": len(p.queries), "queries_complete": len(done),
+           "identified": dict(sum((Counter({r["source"]: r["retrieved"]}) for r in done), Counter())),
+           "unique": len(rows), "duplicates": _db_duplicates(con, done), "from_databases": from_db,
+           "outside_years": len(rows) - len(in_range),
+           "without_abstract": sum(not (r["abstract"] or "").strip() for r in in_range), "phases": {}}
+    crit = p.criteria_hash()
+    for phase in ("title", "fulltext"):
+        ids = [r["id"] for r in eligible(con, study, phase, p)]
+        d = decisions(con, study, phase, crit)
+        final = {c: d[c]["final"] for c in ids if "final" in d.get(c, {})}
+        pairs = [(d[c]["A"]["decision"], d[c]["B"]["decision"]) for c in ids if {"A", "B"} <= d.get(c, {}).keys()]
+        out["phases"][phase] = {
+            "eligible": len(ids), "decided": len(final),
+            "included": sum(v["decision"] == "include" for v in final.values()),
+            "excluded": sum(v["decision"] == "exclude" for v in final.values()),
+            "excluded_by_criterion": dict(sorted(Counter(v["criterion"] or "not stated" for v in final.values()
+                                                         if v["decision"] == "exclude").items())),
+            "disagreements": sum(v["model"] != "acordo" for v in final.values()),
+            "kappa": kappa(pairs), "unverified_quotes": sum(x.get("quote_ok") == 0 for c in ids for x in d.get(c, {}).values()),
+            "models": sorted({x["model"] for c in ids for r, x in d.get(c, {}).items() if r != "final"}),
+            "sample": sample_result(con, study, phase, p)}
+    t = out["phases"]
+    t["fulltext"]["sought"] = t["title"]["included"]
+    t["fulltext"]["not_retrieved"] = t["title"]["included"] - t["fulltext"]["eligible"]
+    return out
+
+
+def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
+    n = numbers(con, study, p)
+    t, f = n["phases"]["title"], n["phases"]["fulltext"]
+    L = [f"# Study selection: {study}", "", "| Step | Records |", "|---|---|",
+         *(f"| Retrieved from {s} (all queries) | {v} |" for s, v in sorted(n["identified"].items())),
+         f"| Duplicates removed | {n['duplicates']} |", f"| Unique records | {n['unique']} |",
+         f"| Outside the year range | {n['outside_years']} |", f"| Screened by title and abstract | {t['decided']} of {t['eligible']} |",
+         f"| Without abstract | {n['without_abstract']} |", f"| Excluded by title and abstract | {t['excluded']} |",
+         f"| Full texts sought | {f['sought']} |", f"| Full texts not retrieved | {f['not_retrieved']} |",
+         f"| Full texts assessed | {f['decided']} of {f['eligible']} |", f"| Excluded after full text | {f['excluded']} |",
+         f"| **Included** | {f['included']} |", ""]
+    if n["queries_complete"] < n["queries"]:
+        L += [f"> **Incomplete search:** {n['queries'] - n['queries_complete']} of {n['queries']} queries have not been fully retrieved.", ""]
+    for title, ph in (("Title and abstract", t), ("Full text", f)):
+        if not ph["decided"]:
+            continue
+        L += [f"## {title}", f"- Screening models: {', '.join(ph['models'])}; disagreements resolved by a third model: {ph['disagreements']}.",
+              f"- Agreement between the two models (Cohen's kappa): "
+              f"{'not defined' if ph['kappa'] is None else format(ph['kappa'], '.2f')}.",
+              "- Exclusions by criterion: " + (", ".join(f"{k}: {v}" for k, v in ph["excluded_by_criterion"].items()) or "none") + "."]
+        if ph["unverified_quotes"]:
+            L.append(f"- Votes whose supporting quotation was not found verbatim in the paper: {ph['unverified_quotes']}.")
+        s = ph["sample"]
+        L.append("- Human verification sample: not completed." if not s else
+                 f"- Human verification sample: {s['errors']} disagreements in {s['n']} records ({s['error']:.1%}; limit {p.max_error:.0%}, "
+                 f"{'passed' if s['passed'] else 'FAILED'}); wrongly excluded: {len(s['false_exclusions'])}.")
+        L.append("")
+    found = known_found(con, study, p)
+    if found:
+        L += ["## Known papers found by the search", *(f"- {'found' if ok else '**NOT FOUND**'}: {k}" for k, ok in found), ""]
+    L += ["## Limitations", "- Screening was performed by language models with human verification of a random sample only; this is not "
+          "equivalent to independent screening by two human reviewers.", ""]
+    if "snowballing" in p.methods:
+        rows = table(con, study, p)
+        L += ["## Snowballing", "", "Sources: Semantic Scholar and OpenAlex. Iteration 0 holds the database results and the start set.", "",
+              "| Iteration | Papers expanded | References returned | Citations returned | New records | Included | Lists unavailable |",
+              "|---|---|---|---|---|---|---|",
+              *("| " + " | ".join(str(r[k]) for k in ("iteration", "expanded", "backward", "forward", "new", "included", "unanswered"))
+                + " |" for r in rows), "",
+              "Snowballing can miss communities that neither cite the start set nor are cited by it.", ""]
+    path = folder(root, study) / "flow.md"
+    path.write_text("\n".join(L))
+    return path

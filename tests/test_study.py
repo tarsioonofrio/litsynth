@@ -1,0 +1,150 @@
+"""Estudos com método: protocolo, busca completa, resumos, triagem com desempate, amostra e fluxo (sem rede nem modelos)."""
+import csv
+
+import pytest
+
+from lit_review.db import connect
+from lit_review.study import commands, flow, protocol, screen, search
+
+QUERIES = [{"source": "scopus", "query": 'TITLE-ABS-KEY("softmax" AND "accelerator")'},
+           {"source": "openalex", "query": '("softmax") AND (accelerator OR hardware)'},
+           {"source": "arxiv", "query": "abs:softmax AND abs:accelerator"}]
+
+
+def make(**kw):
+    base = dict(methods=["mapping"], question="What exists?", research_questions=["Which techniques?"], inclusion=["About softmax."],
+                exclusion=["Training only."], queries=QUERIES, sample_min=4, known_papers=["Paper 1", "10.1/nowhere"])
+    return protocol.Protocol(**(base | kw))
+
+
+def approve(con, root, p, reason=""):
+    (protocol.folder(root, "main") / "protocol.json").write_text(p.model_dump_json())
+    return protocol.approve(con, root, "main", reason)
+
+
+def fake_pages(monkeypatch, totals):
+    def page(source):
+        def get(query, pos):
+            n, total = pos or 0, totals[source]
+            items = [{"title": f"Paper {i}", "doi": f"10.1/{i}", "year": 2024, "abstract": "" if i == 3 else f"abs {i}", "source": source}
+                     for i in range(n, min(n + 4, total))]
+            return items, total, n + 4 if n + 4 < total else None
+        return get
+
+    monkeypatch.setattr(search, "PAGES", {s: page(s) for s in totals})
+
+
+def test_protocolo_congela_e_exige_motivo(tmp_path):
+    con = connect(tmp_path / "x.db")
+    with pytest.raises(SystemExit, match="incompleto"):
+        approve(con, tmp_path, make(inclusion=[], queries=[{"source": "arxiv", "query": "(softmax"}]))
+    with pytest.raises(SystemExit, match="PICOC|picoc"):
+        approve(con, tmp_path, make(methods=["slr"]))
+    assert approve(con, tmp_path, make()) == (1, [])
+    assert approve(con, tmp_path, make()) == (1, [])
+    with pytest.raises(SystemExit, match="motivo"):
+        approve(con, tmp_path, make(exclusion=["Other."]))
+    assert approve(con, tmp_path, make(exclusion=["Other."]), "piloto mostrou ruído") == (2, ["exclusion"])
+    assert "piloto mostrou ruído" in protocol.render(con, "main")
+    assert make().criteria_hash() != make(exclusion=["Other."]).criteria_hash() == make(exclusion=["Other."], seed=9).criteria_hash()
+    assert protocol.parse_methods("SLR, mapeamento") == ["slr", "mapping"]
+
+
+def test_advisor_nao_inventa_artigos_conhecidos(tmp_path, monkeypatch):
+    monkeypatch.setattr(protocol, "chat_model", lambda *a, **k: make(known_papers=["Real Paper", "Invented Paper"], sample_min=1,
+                                                                     year_to=0, research_questions=["MQ1: Which?"]))
+    path = protocol.propose(tmp_path, "main", ["mapping"], "start from Real Paper please", "m")
+    p = protocol.Protocol.model_validate_json(path.read_text())
+    assert p.known_papers == ["Real Paper"] and p.sample_min == 30 and p.year_to is None and p.research_questions == ["Which?"]
+
+
+def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    fake_pages(monkeypatch, {"scopus": 10, "openalex": 6, "arxiv": 50})
+    p = make(max_per_query=20)
+    said = []
+    res = search.run_queries(con, tmp_path / "cache", "main", p, said.append)
+    assert res == {"consultas_completas": 2, "com_problema": 1} and any("50 resultados > 20" in s for s in said)
+    assert len(search.records(con, "main", p)) == 10
+    with pytest.raises(SystemExit, match="incompleta"):
+        screen.screen(con, "main", p, "title", {})
+    assert search.known_found(con, "main", p) == [("Paper 1", True), ("10.1/nowhere", False)]
+    fake_pages(monkeypatch, {"scopus": 10, "openalex": 6, "arxiv": 5})
+    assert search.run_queries(con, tmp_path / "cache", "main", p, said.append)["consultas_completas"] == 3
+
+
+def test_resumos_por_fonte(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    for i in (1, 2, 3):
+        con.execute("INSERT INTO candidates(id,title,doi,abstract) VALUES(?,?,?,'')", (i, f"t{i}", f"10.1/{i}"))
+
+    def broken(dois):
+        raise RuntimeError("fora do ar")
+
+    monkeypatch.setattr(search, "ABSTRACT_SOURCES", (("a", lambda d: {"10.1/1": "um"}, 25), ("b", broken, 25),
+                                                     ("c", lambda d: {"10.1/2": "dois", "10.1/9": "x"}, 25)))
+    res = search.fill_abstracts(con, con.execute("SELECT * FROM candidates").fetchall(), lambda *a: None)
+    assert res == {"obtidos": {"a": 1, "c": 1}, "sem_resumo": 1, "total": 3}
+
+
+def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    fake_pages(monkeypatch, {"scopus": 12, "openalex": 4, "arxiv": 4})
+    p = make()
+    approve(con, tmp_path, p)
+    search.run_queries(con, tmp_path / "cache", "main", p, lambda *a: None)
+    ids = [r["id"] for r in search.records(con, "main", p)]
+    calls = []
+
+    def model(name, system, user, schema, **kw):
+        calls.append((name, schema.__name__))
+        if schema is screen.Votes:
+            got = [int(x.split("]")[0]) for x in user.split("[id ")[1:]]
+            # ids pares incluídos; o revisor B diverge no id 1
+            return schema(votes=[screen.Vote(id=i, decision="include" if i % 2 == 0 or (name == "B" and i == 1) else "exclude",
+                                             criterion="E1", reason="r") for i in got] + [screen.Vote(id=999, decision="include")])
+        return schema(decision="include", reason="desempate")
+
+    monkeypatch.setattr(screen, "chat_model", model)
+    models = {"A": "A", "B": "B", "C": "C"}
+    res = screen.screen(con, "main", p, "title", models, lambda *a: None)
+    assert res["artigos"] == 12 and res["pendentes"] == 0 and res["desempates"] == 1 and res["incluidos"] == 7
+    assert [c for c in calls if c[0] == "C"] == [("C", "Ruling")]
+    n = len(calls)
+    screen.screen(con, "main", p, "title", models, lambda *a: None)
+    assert len(calls) == n and not con.execute("SELECT 1 FROM decisions WHERE candidate_id=999").fetchone()
+    assert 0 < screen.kappa([("include", "include"), ("exclude", "exclude"), ("exclude", "include")]) < 1
+
+    with pytest.raises(SystemExit, match="amostra"):
+        screen.screen(con, "main", p, "fulltext", models, lambda *a: None)
+    path = screen.draw_sample(con, tmp_path, "main", "title", p)
+    table = list(csv.reader(path.open()))
+    assert len(table) - 1 >= 4 and "desempate" not in path.read_text() and 1 in [int(r[0]) for r in table[1:]]
+    with pytest.raises(SystemExit, match="faltam respostas"):
+        screen.check_sample(con, "main", "title", p, path)
+    truth = {c: screen.decisions(con, "main", "title", p.criteria_hash())[c]["final"]["decision"] for c in ids}
+    with path.open("w", newline="") as fh:  # como uma planilha em pt-BR salvaria
+        w = csv.writer(fh, delimiter=";")
+        w.writerows([table[0]] + [[r[0], truth[int(r[0])][0], *r[2:]] for r in table[1:]])
+    assert screen.check_sample(con, "main", "title", p, path)["passed"]
+    assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["artigos"] == 0  # ainda sem PDFs
+    text = flow.write_flow(con, tmp_path, "main", p).read_text()
+    assert "| Unique records | 12 |" in text and "| Duplicates removed | 8 |" in text and "| Full texts not retrieved | 7 |" in text
+    assert "NOT FOUND" in text and "passed" in text
+    assert not screen.unchecked(con, "main", "title", p)
+    con.execute("INSERT INTO candidates(id,title,year,source) VALUES(99,'Late paper',2024,'x')")
+    con.execute("INSERT INTO hits VALUES((SELECT max(id) FROM query_runs),99)")
+    screen.screen(con, "main", p, "title", models, lambda *a: None)
+    assert screen.unchecked(con, "main", "title", p) == [0]  # artigo novo pede amostra própria
+    again = list(csv.reader(screen.draw_sample(con, tmp_path, "main", "title", p).open()))
+    assert [r[0] for r in again[1:]] == ["99"]
+    changed = make(exclusion=["Other."])  # critérios novos invalidam as decisões antigas
+    assert flow.numbers(con, "main", changed)["phases"]["title"]["decided"] == 0
+
+
+def test_comando_com_argumento_errado_nao_derruba(tmp_path):
+    con = connect(tmp_path / "x.db")
+    with pytest.raises(SystemExit, match="invalid choice"):
+        commands.run(con, tmp_path, {}, ["bogus"])
+    with pytest.raises(SystemExit, match="protocolo aprovado"):
+        commands.run(con, tmp_path, {}, ["search"])

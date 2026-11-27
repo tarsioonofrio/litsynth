@@ -67,8 +67,10 @@ def norm_doi(d: str | None) -> str | None:
     return d or None
 
 
-def add_candidates(con: sqlite3.Connection, items: list[dict]) -> tuple[int, int]:
-    """Insere deduplicando por DOI, arXiv ID, EID e título normalizado. Retorna (novos, duplicados)."""
+def add_candidates(con: sqlite3.Connection, items: list[dict], ids: list[int] | None = None) -> tuple[int, int]:
+    """Insere deduplicando por DOI, arXiv ID, EID e título normalizado. Retorna (novos, duplicados).
+
+    Em `ids` (se dado) acrescenta o id do registro de cada item aceito."""
     new = dup = 0
     for it in items:
         doi, aid, eid = norm_doi(it.get("doi")), it.get("arxiv_id"), it.get("eid")
@@ -86,16 +88,20 @@ def add_candidates(con: sqlite3.Connection, items: list[dict]) -> tuple[int, int
                     break
         if row:
             dup += 1
+            if ids is not None:
+                ids.append(row["id"])
             # completa campos vazios do registro existente (ex.: DOI vindo de outra fonte)
             for col, val in (("doi", doi), ("arxiv_id", aid), ("eid", eid), ("abstract", it.get("abstract"))):
                 if val:
                     con.execute(f"UPDATE candidates SET {col}=? WHERE id=? AND ({col} IS NULL OR {col}='')",
                                 (val, row["id"]))
             continue
-        con.execute("INSERT INTO candidates(doi,arxiv_id,eid,title,authors,year,venue,abstract,source)"
+        cur = con.execute("INSERT INTO candidates(doi,arxiv_id,eid,title,authors,year,venue,abstract,source)"
                     " VALUES(?,?,?,?,?,?,?,?,?)",
                     (doi, aid, eid, it["title"], it.get("authors", ""), it.get("year"), it.get("venue", ""),
                      it.get("abstract", ""), it.get("source", "")))
+        if ids is not None:
+            ids.append(cur.lastrowid)
         new += 1
     con.commit()
     return new, dup

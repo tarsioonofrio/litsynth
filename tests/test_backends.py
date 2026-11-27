@@ -50,3 +50,47 @@ def test_run_failure_keeps_artifact(tmp_path, monkeypatch):
     with pytest.raises(backends.BackendError, match="not logged in"):
         llm.chat("claude:x", [{"role": "user", "content": "oi"}])
     assert list(tmp_path.glob("debug/artifacts/*backend-claude*/stderr.txt"))
+
+
+def test_repete_so_a_falha_de_partida(monkeypatch):
+    import pytest
+
+    from lit_review import backends
+
+    errors = ["Standalone server exited before reporting readiness"]
+
+    def once(*a):
+        if errors:
+            raise backends.BackendError(errors.pop())
+        return "ok"
+
+    monkeypatch.setattr(backends, "_run_once", once)
+    monkeypatch.setattr(backends.time, "sleep", lambda s: None)
+    assert backends.run("opencode:x", []) == "ok"
+    errors.append("sem crédito")
+    with pytest.raises(backends.BackendError, match="crédito"):
+        backends.run("opencode:x", [])
+
+
+def test_partidas_do_opencode_sao_escalonadas(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from lit_review import backends
+
+    clock, starts = [100.0], []
+    monkeypatch.setattr(backends, "_started", {})
+    monkeypatch.setattr(backends.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(backends.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    def go(_):
+        backends._stagger("opencode")
+        starts.append(clock[0])
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(go, range(4)))
+    ordered = sorted(starts)
+    assert ordered[0] == 100.0 and ordered[-1] >= 109.0
+    before = clock[0]
+    backends._stagger("claude")
+    backends._stagger("codex")
+    assert clock[0] == before

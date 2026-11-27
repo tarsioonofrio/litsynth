@@ -4,6 +4,7 @@ import urllib.parse
 
 import httpx
 
+from ... import obs
 from .common import cache_get, cache_put, http, throttle
 
 URL = "https://api.elsevier.com/content/search/scopus"
@@ -16,24 +17,41 @@ def _proxy() -> str | None:
     return None
 
 
-def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, page: int = 25) -> tuple[list[dict], dict]:
+def request(params: dict) -> httpx.Response:
+    """Uma chamada à Search API, repetindo em 429."""
     key = os.environ.get("ELSEVIER_API_KEY", "")
+    if not key:
+        raise RuntimeError("ELSEVIER_API_KEY não configurada (.env do projeto)")
+    for attempt in range(4):
+        throttle("scopus", 0.5)  # ≤ 2 req/s
+        with httpx.Client(proxy=_proxy(), timeout=60) as c:
+            r = http("scopus", "GET", URL, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
+        if r.status_code != 429:
+            break
+        throttle("scopus-backoff", 2.0 ** (attempt + 1))
+    return r
+
+
+def item(e: dict) -> dict:
+    authors = "; ".join(dict.fromkeys(a.get("authname", "") for a in (e.get("author") or []) if a.get("authname")))
+    return {"title": e.get("dc:title", ""), "doi": e.get("prism:doi"), "eid": e.get("eid"),
+            "year": int(e["prism:coverDate"][:4]) if e.get("prism:coverDate") else None,
+            "venue": e.get("prism:publicationName", ""), "authors": authors or e.get("dc:creator", ""),
+            "abstract": e.get("dc:description") or "", "source": "scopus", "cited_by": e.get("citedby-count")}
+
+
+def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, page: int = 25) -> tuple[list[dict], dict]:
     out: list[dict] = []
-    start, total, cache_path, hits = 0, None, "", 0
+    start, total, cache_path, hits, view = 0, None, "", 0, "COMPLETE"
     while len(out) < max_results and (total is None or start < total):
-        params = {"query": query, "view": "STANDARD", "count": min(page, max_results - len(out)),
-                  "start": start, "sort": "-coverDate"}
+        params = {"query": query, "view": view, "count": min(page, max_results - len(out)), "start": start, "sort": "-coverDate"}
         data = cache_get(cache_dir, "scopus", params, ttl_days)
         if data is None:
-            if not key:
-                raise RuntimeError("ELSEVIER_API_KEY não configurada (.env do projeto)")
-            throttle("scopus", 0.5)  # ≤ 2 req/s
-            for attempt in range(4):
-                with httpx.Client(proxy=_proxy(), timeout=60) as c:
-                    r = http("scopus", "GET", URL, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
-                if r.status_code != 429:
-                    break
-                throttle("scopus-backoff", 2.0 ** (attempt + 1))
+            r = request(params)
+            if view == "COMPLETE" and r.status_code in (401, 403):  # sem direito à visão com resumo
+                obs.event("scopus_no_complete_view", status=r.status_code)
+                view = "STANDARD"
+                continue
             r.raise_for_status()
             data = r.json()
             cache_path = cache_put(cache_dir, "scopus", params, data)
@@ -44,11 +62,7 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, p
         entries = [e for e in res.get("entry", []) if "error" not in e]
         if not entries:
             break
-        for e in entries:
-            out.append({"title": e.get("dc:title", ""), "doi": e.get("prism:doi"), "eid": e.get("eid"),
-                        "year": int(e["prism:coverDate"][:4]) if e.get("prism:coverDate") else None,
-                        "venue": e.get("prism:publicationName", ""), "authors": e.get("dc:creator", ""),
-                        "abstract": "", "source": "scopus", "cited_by": e.get("citedby-count")})
+        out += [item(e) for e in entries]
         start += len(entries)
     return out, {"n": len(out), "total": total, "cache_hits": hits, "cache_path": cache_path}
 

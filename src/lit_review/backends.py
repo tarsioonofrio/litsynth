@@ -25,6 +25,10 @@ FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
 STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "PROXY_USER", "PROXY_PASS",
              "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")
 TIMEOUT = 1800
+# cada `opencode run --standalone` abre o mesmo banco SQLite; partidas simultâneas davam "database is locked"
+STAGGER = {"opencode": 3.0}  # intervalo mínimo (s) entre partidas; depois de iniciadas, as chamadas seguem em paralelo
+_starting = threading.Lock()
+_started: dict[str, float] = {}
 
 
 class BackendError(RuntimeError):
@@ -113,7 +117,37 @@ def parse_line(provider: str, d: dict) -> tuple[str, str]:
     return "", ""
 
 
+# falhas passageiras vistas no opencode: o servidor local não sobe com várias chamadas ao mesmo tempo, ou o provedor corta o
+# fluxo no meio. A resposta é descartada inteira, então repetir é seguro.
+TRANSIENT = ("exited before reporting readiness", "stream ended without finish_reason")
+RETRY_WAITS = (3, 10)
+
+
+def _stagger(provider: str) -> None:
+    """Espera a vez de partir (vale entre as threads deste processo)."""
+    gap = STAGGER.get(provider)
+    if not gap:
+        return
+    with _starting:
+        if provider in _started:
+            wait = _started[provider] + gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        _started[provider] = time.monotonic()
+
+
 def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
+    for wait in (*RETRY_WAITS, None):
+        try:
+            return _run_once(spec, messages, on_token, on_wait)
+        except BackendError as e:
+            if wait is None or not any(t in str(e) for t in TRANSIENT):
+                raise
+            obs.event("llm_backend_retry", model=spec, wait=wait)
+            time.sleep(wait)
+
+
+def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
     provider, model, effort = parse(spec)
     exe = find_cli(provider)
     if not exe:
@@ -130,6 +164,8 @@ def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
         (work / "prompt.txt").write_text(prompt)
         with open(work / "prompt.txt") as stdin, open(work / "stderr.txt", "w+") as err:
             # grupo de processos próprio: Ctrl+C chega só aqui, e o finally encerra o CLI e os filhos dele
+            _stagger(provider)
+            t0 = time.time()  # a espera na fila de partida não conta no tempo limite
             p = subprocess.Popen(args, cwd=work, env=env | extra | {"PWD": str(work)}, stdin=stdin, stdout=subprocess.PIPE, stderr=err, text=True,
                                  start_new_session=True)
             lines: queue.Queue = queue.Queue()

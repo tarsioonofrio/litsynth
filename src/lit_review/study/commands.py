@@ -1,0 +1,206 @@
+"""`lit-review study ...` e `/study ...` no chat: mesmas ações."""
+import argparse
+from pathlib import Path
+
+from . import answers, flow, mapping, protocol, screen, search, slr, snowball
+
+ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "sample", "check", "fetch", "snowball", "facets",
+           "classify", "map", "quality", "extract", "slr", "flow", "next")
+KINDS = ("classification", "quality", "extraction")
+PHASES = screen.PHASES + KINDS
+
+HELP = """Uso normal: lit-review continue (ou /continue no chat). Etapa por etapa:
+study new --methods slr,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
+study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
+study show                         protocolo aprovado e histórico
+study count                        total de resultados de cada consulta (piloto, nada é baixado para o banco)
+study search                       baixa todos os resultados das consultas aprovadas
+study abstracts                    completa resumos que faltam (Scopus, Semantic Scholar, OpenAlex)
+study screen title|fulltext        dois modelos + desempate (--force ignora a amostra pendente)
+study sample FASE                  sorteia a amostra para você conferir (CSV)
+study check FASE [csv]             confere a amostra preenchida
+                                   FASE: title, fulltext, classification, quality, extraction
+study fetch                        baixa os PDFs dos incluídos por título/resumo
+study flow                         números do fluxo de seleção
+study next                         diz qual é o próximo passo
+Snowballing:
+study snowball [--from-title]      uma iteração (referências e citações dos incluídos); depois triar e repetir
+                                   (--force: segue mesmo com falha de uma fonte, registrando a lacuna)
+Mapeamento:
+study facets                       keywording e proposta de facetas (outputs/<estudo>/facets.json)
+study facets approve [--reason]    congela as facetas
+study classify                     classifica cada incluído, com citação
+study map                          mapping.md, gráficos SVG, mapping.csv
+SLR (exige a triagem por texto completo):
+study quality                      avaliação de qualidade (dois modelos + desempate)
+study extract                      formulário de extração, conferido pelo Reviewer
+study slr                          síntese longa em slr.md
+Opção comum: --study NOME (padrão: main)."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):  # no chat, um argumento errado não pode encerrar o programa
+        raise SystemExit(f"lit-review study: {message}\n{HELP}")
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = _Parser(prog="lit-review study", description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
+    ap.add_argument("action", nargs="?", choices=ACTIONS)
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--study", default="main")
+    ap.add_argument("--methods")
+    ap.add_argument("--reason", default="")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--from-title", action="store_true")
+    ap.add_argument("--workers", type=int, default=screen.WORKERS)
+    return ap
+
+
+def _phase(a, allowed=screen.PHASES) -> str:
+    if not a.args or a.args[0] not in allowed:
+        raise SystemExit(f"lit-review: informe a fase: {', '.join(allowed)}")
+    return a.args[0]
+
+
+def next_step(con, root: Path, study: str) -> str:
+    """O próximo subcomando, olhando o que já está no banco."""
+    from .guide import command_for, state
+    return command_for(*state(con, root, study))
+
+
+def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print) -> dict:
+    from ..inbox import import_inbox
+    from ..tools.fetch import fetch
+    from ..tools.fetch.browser import BrowserAgent
+    say(f"  inbox: {import_inbox(con, root, say)}")
+    d = screen.decisions(con, study, "title", p.criteria_hash())
+    wanted = [r for r in screen.eligible(con, study, "title", p) if d.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
+    todo = [r for r in wanted if r["id"] not in have]
+    agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"]) if todo else None
+    got = 0
+    for r in todo:
+        res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
+        con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
+                    (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
+        con.commit()
+        got += res["status"] == "ok"
+        say(f"  #{r['id']} {res['status']} {res.get('source', '')}")
+    return {"incluidos_no_titulo": len(wanted), "ja_tinham_pdf": len(wanted) - len(todo), "baixados_agora": got,
+            "faltam": len(todo) - got}
+
+
+def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=print) -> None:
+    a = parser().parse_args(argv)
+    if not a.action:
+        say(HELP)
+        return
+    if a.action == "new":
+        if not a.methods:
+            raise SystemExit("lit-review: escolha os métodos: --methods slr,mapeamento,snowballing")
+        methods = protocol.parse_methods(a.methods)
+        asked = "\n".join(x for x in (" ".join(a.args), request) if x.strip())
+        if not asked:
+            raise SystemExit('lit-review: descreva a pergunta: study new --methods ... "pergunta"')
+        say("O Advisor está montando o protocolo...")
+        path = protocol.propose(root, a.study, methods, asked, cfg["models"]["advisor"])
+        p = protocol.Protocol.model_validate_json(path.read_text())
+        say(path.read_text())
+        say(f"\nRascunho em {path}. Edite o arquivo se quiser e rode study approve.")
+        if p.problems():
+            say("Pendências antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
+        return
+    if a.action == "approve":
+        version, changed = protocol.approve(con, root, a.study, a.reason)
+        say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
+        return
+    if a.action == "show":
+        say(protocol.render(con, a.study))
+        return
+    cache = root / "cache"
+    if a.action == "count":  # piloto: vale também antes de aprovar, lendo o rascunho
+        draft = protocol.folder(root, a.study) / "protocol.json"
+        p = protocol.Protocol.model_validate_json(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
+        for q in p.queries:
+            try:
+                total = search.count(q)
+                say(f"  {total:>7}{'  ACIMA DO LIMITE' if total > p.max_per_query else ''}  {q.source}: {q.query}")
+            except Exception as e:  # noqa: BLE001
+                from .. import obs
+                obs.error("study.count", e, source=q.source, query=q.query)
+                say(f"     ERRO  {q.source}: {type(e).__name__}: {str(e)[:200]}")
+        return
+    if a.action == "next":
+        say(f"Próximo: {next_step(con, root, a.study)}")
+        return
+    p = protocol.require(con, a.study)
+    m = cfg.get("models", {})
+    models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
+    if a.action == "search":
+        say(f"  {search.run_queries(con, cache, a.study, p, say)}")
+        for k, ok in search.known_found(con, a.study, p):
+            say(f"  artigo conhecido {'achado' if ok else 'NÃO ACHADO'}: {k}")
+    elif a.action == "abstracts":
+        say(f"  {search.fill_abstracts(con, search.records(con, a.study, p), say)}")
+    elif a.action == "screen":
+        say(f"  {screen.screen(con, a.study, p, _phase(a), models, say, a.workers, a.force)}")
+    elif a.action == "sample":
+        phase = _phase(a, PHASES)
+        if phase in screen.PHASES:
+            path = screen.draw_sample(con, root, a.study, phase, p)
+            say(f"Preencha a 2ª coluna de {path} com include ou exclude e rode: study check {phase}")
+        else:
+            version = mapping.scheme(con, a.study).version() if phase == "classification" else slr.versions(p)[phase]
+            labels = ({f"Q{i}": t for i, t in enumerate(p.quality, 1)} if phase == "quality"
+                      else {f"F{i}": t for i, t in enumerate(p.extraction, 1)} if phase == "extraction" else {})
+            path = answers.draw(con, root, a.study, phase, version, p, labels)
+            say(f"Preencha a 3ª coluna de {path} com sim ou nao e rode: study check {phase}")
+    elif a.action == "check":
+        phase = _phase(a, PHASES)
+        given = Path(a.args[1]).expanduser() if len(a.args) > 1 else None
+        if phase in screen.PHASES:
+            batch = screen.next_batch(con, a.study, phase, p)
+            r = screen.check_sample(con, a.study, phase, p, given or screen.sample_file(root, a.study, phase, batch), batch)
+            fix = "ajuste os critérios no protocol.json, aprove com --reason e refaça a triagem"
+        else:
+            version = mapping.scheme(con, a.study).version() if phase == "classification" else slr.versions(p)[phase]
+            r = answers.check(con, root, a.study, phase, version, p, given)
+            fix = "ajuste " + ("as facetas (study facets approve --reason) e reclassifique" if phase == "classification"
+                               else "o protocolo (--reason) e refaça a etapa")
+        say(f"  {r['errors']} erros em {r['n']} ({r['error']:.1%}; limite {p.max_error:.0%}): "
+            + ("APROVADA" if r["passed"] else f"REPROVADA: {fix}"))
+        for key, label in (("false_exclusions", "excluídos por engano"), ("false_inclusions", "incluídos por engano"),
+                           ("wrong", "respostas erradas (id, item)")):
+            if r.get(key):
+                say(f"  {label}: {r[key]}")
+    elif a.action == "snowball":
+        say(f"  {snowball.iterate(con, a.study, p, a.from_title, say, a.force)}")
+        say("  novos artigos: study abstracts, depois study screen title")
+    elif a.action == "facets":
+        if a.args[:1] == ["approve"]:
+            n, version = mapping.approve(con, root, a.study, a.reason)
+            say(f"Facetas v{n} aprovadas ({version}).")
+        else:
+            path = mapping.propose(con, root, a.study, p, models, say)
+            say(path.read_text())
+            say(f"Revise {path} e rode: study facets approve")
+    elif a.action == "classify":
+        say(f"  {mapping.classify(con, a.study, p, models, say, a.workers)}")
+    elif a.action == "map":
+        say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say)}")
+    elif a.action == "quality":
+        say(f"  {slr.quality(con, a.study, p, models, say, a.workers, a.force)}")
+    elif a.action == "extract":
+        say(f"  {slr.extract(con, a.study, p, models, say, a.workers, a.force)}")
+    elif a.action == "slr":
+        res = slr.report(con, root, a.study, p, cfg, say, a.force)
+        say(f"SLR salva em {res['path']}: {res['words']} palavras, {res['references']} referências")
+        if res["open_issues"] or res["skipped"] or res["editor_warning"]:
+            say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.md); {res['skipped']} estudos sem ficha; "
+                f"{res['editor_warning']}")
+    elif a.action == "fetch":
+        say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
+    elif a.action == "flow":
+        path = flow.write_flow(con, root, a.study, p)
+        say(path.read_text())
+        say(f"Salvo em {path}")

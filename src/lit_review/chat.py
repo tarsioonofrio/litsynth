@@ -29,6 +29,7 @@ Como conversar:
 - Proponha opções concretas e recomende uma; aponte riscos (termos amplos demais, comparabilidade de métricas de hardware, prefill vs. decode).
 - NUNCA invente artigos, autores, DOIs, números ou citações. Se não souber, diga.
 - Quando o plano parecer maduro, diga ao usuário para digitar /plan (consolida a conversa em plano estruturado), depois /approve e /run.
+- Se o usuário quer mapeamento, revisão sistemática (SLR) ou snowballing, diga para digitar /continue, que conduz o estudo inteiro.
 - Comandos que o usuário pode usar: {commands}
 Estado atual do projeto e rascunho do plano estão abaixo; use-os, não os repita inteiros.
 """
@@ -200,6 +201,32 @@ def _outline(c: Chat, args: list[str]) -> None:
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
+@command("continue", "conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você: /continue [estudo]")
+def _continue(c: Chat, args: list[str]) -> None:
+    from .study.guide import run as guide
+    talk = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in c.history())
+    try:
+        guide(c.con, c.root, c.cfg, args[0] if args else None, talk=talk)
+    except KeyboardInterrupt:
+        print("\nPausado. /continue retoma.")
+    except Exception as e:  # noqa: BLE001
+        from . import debugbundle
+        obs.error("chat./continue", e)
+        print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
+
+
+@command("study", "estudos com método (SLR, mapeamento, snowballing); /study mostra as ações")
+def _study(c: Chat, args: list[str]) -> None:
+    from .study.commands import run as study
+    talk = ""
+    if args[:1] == ["new"]:  # o protocolo considera o que foi conversado
+        talk = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in c.history())
+    try:
+        study(c.con, c.root, c.cfg, args, talk)
+    except SystemExit as e:
+        print(f"Parou: {e}")
+
+
 @command("status", "estado do projeto")
 def _status(c: Chat, args: list[str]) -> None:
     print(status_text(c.con, c.cfg, c.root))
@@ -249,7 +276,7 @@ def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
 
-ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"]}  # opções sugeridas por comando (além das etapas do /run)
+ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"], "study": ["--study", "--methods", "--reason", "--force", "--workers", "--from-title"]}  # opções sugeridas por comando (além das etapas do /run)
 
 
 def suggestions(text: str) -> list[tuple[str, int, str]]:
@@ -268,6 +295,16 @@ def suggestions(text: str) -> list[tuple[str, int, str]]:
             out = [(s, len(part), "etapa") for s in ORDER if s.startswith(part) and s not in chosen]
         if chosen or part:
             return out
+    if name == "study" and not word.startswith("-"):
+        from .study.commands import ACTIONS
+        if not done:
+            return [(a, len(word), "ação") for a in ACTIONS if a.startswith(word)]
+        from .study.commands import PHASES
+        from .study.screen import PHASES as SCREEN
+        if done[0] in ("screen", "sample", "check") and len(done) == 1:
+            return [(a, len(word), "fase") for a in (SCREEN if done[0] == "screen" else PHASES) if a.startswith(word)]
+        if done[0] == "facets" and len(done) == 1 and "approve".startswith(word):
+            return [("approve", len(word), "ação")]
     return out + [(o, len(word), "opção") for o in ARGS.get(name, []) if o.startswith(word) and o not in done]
 
 

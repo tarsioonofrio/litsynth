@@ -24,11 +24,33 @@ CREATE TABLE IF NOT EXISTS refcheck(candidate_id INTEGER, source TEXT, found INT
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, role TEXT, content TEXT);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, stage TEXT,
   role TEXT, model TEXT, prompt TEXT, response TEXT, seconds REAL);
+-- estudos com método (SLR, mapeamento, snowballing): protocolo, registros encontrados, decisões e amostras
+CREATE TABLE IF NOT EXISTS protocols(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
+  ts TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS query_runs(id INTEGER PRIMARY KEY, study TEXT, source TEXT, query TEXT, total INTEGER, retrieved INTEGER,
+  complete INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS hits(run_id INTEGER, candidate_id INTEGER, PRIMARY KEY(run_id, candidate_id));
+CREATE TABLE IF NOT EXISTS decisions(study TEXT, phase TEXT, crit TEXT, candidate_id INTEGER, role TEXT, model TEXT, decision TEXT,
+  criterion TEXT, reason TEXT, quote TEXT, quote_ok INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(study, phase, crit, candidate_id, role));
+CREATE TABLE IF NOT EXISTS samples(study TEXT, phase TEXT, crit TEXT, candidate_id INTEGER, stratum TEXT, human TEXT, seed INTEGER,
+  ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, phase, crit, candidate_id));
+CREATE TABLE IF NOT EXISTS snow_runs(id INTEGER PRIMARY KEY, study TEXT, iteration INTEGER, parent_id INTEGER, direction TEXT,
+  source TEXT, found INTEGER, complete INTEGER, note TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS snow_links(run_id INTEGER, candidate_id INTEGER, PRIMARY KEY(run_id, candidate_id));
+CREATE TABLE IF NOT EXISTS schemes(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
+  ts TEXT DEFAULT CURRENT_TIMESTAMP);
+-- classificação (mapeamento), qualidade e extração (SLR): uma linha por artigo, item e avaliador; version = hash do esquema
+CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, role TEXT, value TEXT,
+  quote TEXT, page INTEGER, verified INTEGER, note TEXT, model TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(study, kind, version, candidate_id, item, role));
+CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, human INTEGER,
+  ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 """
 
 
-MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT")]
+MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0")]
 
 
 def connect(path: Path) -> sqlite3.Connection:

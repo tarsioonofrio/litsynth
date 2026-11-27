@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -206,14 +207,15 @@ def body_text(pages: list[str], limit: int = MAX_PAPER_CHARS) -> str:
     return text[:limit]
 
 
-def corpus(con) -> list[dict]:
-    """include/maybe com PDF, sem duplicatas (DOI, arXiv ou título); include tem prioridade."""
+def corpus(con, wanted: list[int] | None = None) -> list[dict]:
+    """Com PDF: os artigos `wanted`, ou os include/maybe do fluxo simples sem duplicatas (DOI, arXiv ou título)."""
     rows = con.execute("SELECT c.*, p.path AS pdf_path, p.source AS pdf_source FROM candidates c JOIN pdfs p ON p.candidate_id=c.id "
-                       "WHERE p.status='ok' AND c.status IN ('include','maybe') ORDER BY c.status!='include', c.id").fetchall()
+                       "WHERE p.status='ok' ORDER BY c.status!='include', c.id").fetchall()
+    rows = [r for r in rows if (r["id"] in wanted if wanted is not None else r["status"] in ("include", "maybe"))]
     out, seen = [], set()
     for r in rows:
         ids = {i for i in (norm_doi(r["doi"]), r["arxiv_id"], norm_title(r["title"])) if i}
-        if ids & seen:
+        if ids & seen and wanted is None:  # estudos já vêm sem duplicatas do conjunto incluído
             continue
         seen |= ids
         out.append(dict(r))
@@ -221,8 +223,10 @@ def corpus(con) -> list[dict]:
 
 
 class Writer:
-    def __init__(self, con, root: Path, task, models: dict, say=print, log=None):
+    def __init__(self, con, root: Path, task, models: dict, say=print, log=None, study: "StudyReport | None" = None):
         self.con, self.root, self.task, self.say, self.log = con, root, task, say, log
+        self.study = study
+        self.out = study.out if study else root / "outputs"
         self.writer, self.reader, self.reviewer = models["writer"], models["reader"], models["reviewer"]
         self.editor = models["editor"]
         self.editor_warnings: list[str] = []
@@ -328,7 +332,7 @@ class Writer:
 
     # ---- 2. sumário ----
     def outline(self, notes: dict, papers: dict, frame: Frame, instructions: str = "", regenerate: bool = False) -> list[Section]:
-        path = self.root / "outputs" / "outline.json"
+        path = self.out / "outline.json"
         used = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
         if path.exists() and not regenerate:
             try:
@@ -338,6 +342,9 @@ class Writer:
         else:
             listing = "\n".join(f"{k} [{notes[k]['relevance']}] {papers[k]['title']} ({papers[k]['year']}) — family: "
                                 f"{notes[k]['family']}; technique: {notes[k]['technique']}" for k in used)
+            if self.study:
+                instructions = f"{instructions} Organise the sections so that, together, they answer the research questions: " \
+                               f"{'; '.join(self.study.research_questions)}".strip()
             user = f"Research question: {frame.question}\n{'Author instructions: ' + instructions if instructions else ''}\n\nPAPERS:\n{listing}"
             sections = self.ask("outline", self.writer, OUTLINE_SYS, user, Outline, "medium").sections
         placed: set[str] = set()
@@ -435,6 +442,11 @@ class Writer:
                             "of the survey (" + "; ".join(s["heading"] for s in sections) + ").",
             "conclusion": "Write the Conclusion (200-400 words). No new claims.",
         }
+        if self.study:
+            numbered = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(self.study.research_questions, 1))
+            tasks["answers"] = ("Write 'Answers to the research questions': one '### RQn' subsection per question, each answering it "
+                                "only as far as the evidence allows and saying how strong that evidence is, considering study quality."
+                                f"\n{numbered}\nSTUDY QUALITY (score out of {self.study.quality_max}): {self.study.quality_scores}")
         out = {name: self.cite_checked(self.edit(name, self.write(name, WRITE_SYS, base + t), digest), allowed)
                for name, t in tasks.items()}
         abstract = self.write("abstract", WRITE_SYS, f"{base}Write the Abstract (150-250 words), with no citations.\n\n"
@@ -634,10 +646,23 @@ def insert_fixed(body: str, fixed: list[tuple[str, str, str]]) -> str:
     return "\n\n".join(out)
 
 
+@dataclass
+class StudyReport:
+    """O que muda quando a revisão longa é a síntese de uma SLR."""
+    ids: list[int]
+    out: Path
+    research_questions: list[str]
+    methodology: str
+    tables: str
+    threats: str
+    quality_scores: str
+    quality_max: int
+
+
 def _prepare(w: Writer):
-    papers = corpus(w.con)
+    papers = corpus(w.con, w.study.ids if w.study else None)
     if not papers:
-        raise SystemExit("lit-review: nenhum PDF de artigo include/maybe; rode fetch antes.")
+        raise SystemExit("lit-review: nenhum PDF dos artigos incluídos; baixe-os antes.")
     frame = w.frame()
     arxiv = [p for p in papers if (p["pdf_source"] or "").startswith("arxiv")]
     if arxiv:
@@ -648,6 +673,10 @@ def _prepare(w: Writer):
         if not is_indexed(w.con, p["id"], p["pdf_path"]):
             w.say(f"  indexando #{p['id']}: {index_candidate(w.con, p['id'], p['pdf_path'])} trechos")
     notes = w.notes(papers, frame)
+    if w.study:  # na SLR a inclusão já foi decidida pela triagem: a ficha não descarta estudo
+        for n in notes.values():
+            if n["relevance"] == "off_topic":
+                n["relevance"] = "related"
     return {key_of(p["id"]): p for p in papers}, frame, notes
 
 
@@ -661,9 +690,9 @@ def make_outline(con, root: Path, task, cfg_models: dict, instructions: str = ""
         for i, s in enumerate(sections, 1)] + ["", f"Salvo em {root / 'outputs' / 'outline.json'} (pode editar à mão)."])
 
 
-def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None) -> dict:
+def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, study: StudyReport | None = None) -> dict:
     models = pick_models(cfg_models)
-    w = Writer(con, root, task, models, say, log)
+    w = Writer(con, root, task, models, say, log, study)
     papers, frame, notes = _prepare(w)
     used = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
     if not used:
@@ -678,8 +707,10 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None) -
         say(f"  seção {i}/{len(outline)}: {s.heading} ({len(s.papers)} artigos)")
         sections.append(w.section(s, notes, papers, frame, mat))
     with_pdf = len(papers)
-    no_pdf = con.execute("SELECT count(*) FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
-                         "WHERE c.status IN ('include','maybe') AND (p.status IS NULL OR p.status!='ok')").fetchone()[0]
+    without = [r for r in con.execute("SELECT c.id,c.title,c.year,c.doi,c.status,p.status AS pdf FROM candidates c LEFT JOIN pdfs p "
+                                      "ON p.candidate_id=c.id ORDER BY c.id")
+               if r["pdf"] != "ok" and (r["id"] in study.ids if study else r["status"] in ("include", "maybe"))]
+    no_pdf = len(without)
     from_html = sum(fulltext.text(p["pdf_path"]) is not None for p in papers.values())
     counts = {"with_pdf": with_pdf, "no_pdf": no_pdf, "from_html": from_html, **{k: sum(n["relevance"] == v for n in notes.values())
               for k, v in (("core", "core"), ("related", "related"), ("off", "off_topic"))}}
@@ -688,23 +719,32 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None) -
     extra |= w.closing(sections, frame, f"Corpus: {counts['core']} core and {counts['related']} related works read in full.")
     draft = [("Abstract", extra["abstract"]), ("Introduction", extra["introduction"]), ("Background", extra["background"] or ""),
              *[(s["heading"], f"{s['overview']}\n\n{s['discussion']}\n\n### Synthesis\n\n{s['synthesis']}") for s in sections],
+             *([("Answers to the research questions", extra["answers"])] if study else []),
              ("Discussion", extra["discussion"]), ("Research gaps and directions", extra["gaps"]), ("Conclusion", extra["conclusion"])]
     say("  passagem final do Advisor pelo documento inteiro")
     narrative = w.whole("\n\n".join(f"## {h}\n\n{t.strip()}" for h, t in draft if t.strip()), notes, set(used))
     narrative = w.review(narrative, notes, papers)
 
-    limitations = "\n".join([
-        f"- {no_pdf} included or undecided records are not covered because their full text was not obtained (Appendix B).",
-        "- Screening, reading, writing, editing and review were performed by language models; no human double screening.",
+    limitations = "\n".join([  # na SLR, seleção e textos não obtidos já estão em `study.threats`
+        *([] if study else [
+            f"- {no_pdf} included or undecided records are not covered because their full text was not obtained (Appendix B).",
+            "- Screening, reading, writing, editing and review were performed by language models; no human double screening."]),
         f"- Text came from the arXiv HTML (converted from the authors' LaTeX) for {from_html} works and from PDF text extraction "
         "for the others. Figures were not read; tables and equations may be garbled in PDF-extracted text.",
         f"- {len(w.open_issues)} paragraphs still carry reviewer or number-check warnings (see review_checks.md).",
         *([f"- {len(w.skipped)} papers could not be processed and are not covered: " + "; ".join(w.skipped)] if w.skipped else [])])
     ordered = [k for s in outline for k in s.papers]
+    how = methodology(con, frame, counts, models) if not study else (
+        f"{study.methodology}\n\nReading notes and drafting: `{models['writer']}`. Editing: `{models['editor']}`. "
+        f"Independent paragraph review: `{models['reviewer']}`.")
+    comparison = tables(ordered, notes, papers, frame, task.extract_fields)
+    if study:
+        comparison = f"{study.tables}\n\n{comparison}"
+        limitations = f"{study.threats}\n{limitations}"
     assembled = insert_fixed(narrative, [
-        ("Review methodology", methodology(con, frame, counts, models), "after-intro"),
-        ("Comparative analysis", tables(ordered, notes, papers, frame, task.extract_fields), "before-discussion"),
-        ("Limitations of this review", limitations, "before-conclusion")])
+        ("Review methodology", how, "after-intro"),
+        ("Comparative analysis", comparison, "before-discussion"),
+        ("Threats to validity" if study else "Limitations of this review", limitations, "before-conclusion")])
     status = "Approved by the independent reviewer." if not w.open_issues else \
         f"NOT fully approved: {len(w.open_issues)} paragraphs have open reviewer warnings (see review_checks.md)."
     L = [f"# {frame.title}", "", f"> Machine-generated draft. {status} Verify claims against the cited papers before using them.", "",
@@ -714,14 +754,14 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None) -
     refs = [_reference(i, papers[k], refst.get(papers[k]["id"], "not checked")) for i, k in enumerate(order, 1)]
     off = [f"- {papers[k]['title']} ({papers[k]['year']}): {notes[k]['relevance_reason']}" for k, n in notes.items()
            if n["relevance"] == "off_topic"]
-    missing = [f"- {r['title']} ({r['year']}){', doi:' + r['doi'] if r['doi'] else ''}" for r in con.execute(
-        "SELECT c.title,c.year,c.doi FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
-        "WHERE c.status IN ('include','maybe') AND (p.status IS NULL OR p.status!='ok') ORDER BY c.id")]
-    out = root / "outputs"
-    out.mkdir(exist_ok=True)
-    doc = out / "review.md"
-    doc.write_text("\n".join([body, "## References", "", "\n\n".join(refs), "", "## Appendix A. Excluded after full-text reading", "",
-                              *(off or ["None."]), "", "## Appendix B. Relevant records without full text", "", *(missing or ["None."]), ""]))
+    missing = [f"- {r['title']} ({r['year']}){', doi:' + r['doi'] if r['doi'] else ''}" for r in without]
+    out = w.out
+    out.mkdir(parents=True, exist_ok=True)
+    doc = out / ("slr.md" if study else "review.md")
+    appendices = ["Study selection, including exclusions and full texts not retrieved: see [flow.md](flow.md).", ""] if study else [
+        "## Appendix A. Excluded after full-text reading", "", *(off or ["None."]), "",
+        "## Appendix B. Relevant records without full text", "", *(missing or ["None."]), ""]
+    doc.write_text("\n".join([body, "## References", "", "\n\n".join(refs), "", *appendices]))
     (out / "review.bib").write_text("\n".join(_bib(papers[k], refst.get(papers[k]["id"], "")) for k in order))
     report, _ = number_citations("\n\n".join(
         f"## {i['section']}\n\n{i['paragraph']}\n\n" + "\n".join(f"- {p}" for p in i["problems"]) for i in w.open_issues))

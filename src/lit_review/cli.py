@@ -89,7 +89,15 @@ def _main() -> None:
     b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
     b.add_argument("--url", default="about:blank")
     b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/lit-review/chrome-profile)")
-    a = ap.parse_args()
+    sub.add_parser("study", help="estudos com método (SLR, mapeamento, snowballing): lit-review study", add_help=False)
+    co = sub.add_parser("continue", help="conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você")
+    co.add_argument("study", nargs="?")
+    argv = sys.argv[1:]
+    at = next((i for i, x in enumerate(argv) if not x.startswith("-")), None)
+    if at is not None and argv[at] == "study":  # as opções de `study` têm o próprio parser
+        a, rest = ap.parse_args(argv[:at + 1]), argv[at + 1:]
+    else:
+        a, rest = ap.parse_args(argv), []
 
     if a.cmd == "init":
         try:
@@ -115,6 +123,15 @@ def _main() -> None:
     cfg = project.load(root)
     if a.cmd == "status":
         print(project.status_text(connect(root / "lit-review.db"), cfg, root))
+    elif a.cmd == "continue":
+        from .study.guide import run as guide
+        try:
+            guide(connect(root / "lit-review.db"), root, cfg, a.study)
+        except KeyboardInterrupt:
+            print("\nPausado. Rode lit-review continue para retomar.")
+    elif a.cmd == "study":
+        from .study.commands import run as study
+        study(connect(root / "lit-review.db"), root, cfg, rest)
     elif a.cmd == "inbox":
         from .inbox import import_inbox
         print(import_inbox(connect(root / "lit-review.db"), root))
