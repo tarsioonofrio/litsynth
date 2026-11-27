@@ -31,7 +31,7 @@
 - Chat: colar parágrafos, Ctrl+J nova linha, Ctrl+C duas vezes sai, autocompletar, `/outline`, aviso de fila/pensando.
 - `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/lit-review/env` (ou `LIT_REVIEW_ENV`).
 - Teste real com hosted (1 artigo, 27/11): 18 min; o DeepSeek é o gargalo. Pendente: execução com o acervo completo.
-- Estudos com método (`study/`, branch `metodos`): decisões do usuário — SLR, mapeamento e snowballing à escolha; operadores
+- Estudos com método (`study/`): decisões do usuário — SLR, mapeamento e snowballing à escolha; operadores
   booleanos nas três bases; o usuário confere só amostras. Implementados: base comum, snowballing, mapeamento (gráficos SVG
   próprios, sem matplotlib) e SLR (a síntese é `agents/survey.py` com `StudyReport`). Decisão do usuário: a interface
   principal é um só comando, `/continue` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`) continua.
