@@ -18,7 +18,7 @@ base_url = "http://localhost:11435/v1"
 advisor = "qwen3.8-27b"
 candidate = "qwen3.8-27b"
 reviewer = "gemma4-26b-a4b"
-synth = "openscholar-8b"
+synth = "qwen3.8-27b"
 browser = "qwen3.8-27b"   # modelo que conduz o agente de navegador (browser-use)
 browser_vision = false   # true só se o modelo aceitar imagens
 

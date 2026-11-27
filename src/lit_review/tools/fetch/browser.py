@@ -77,6 +77,15 @@ def _rank(u: str) -> int:
     return 0 if ("getpdf" in u or u.split("?")[0].endswith(".pdf") or "/pdf" in u) else 1
 
 
+def _browser_gone(e: Exception) -> bool:
+    msg = str(e).lower()
+    return any(s in msg for s in ("econnrefused", "connect_over_cdp", "has been closed", "connection closed"))
+
+
+def _captcha_site(url: str) -> bool:
+    return any(h in url for h in ("sciencedirect.com", "linkinghub.elsevier.com"))
+
+
 def summarize_trace(trace: list[dict]) -> str:
     out = []
     for t in trace:
@@ -92,17 +101,23 @@ def summarize_trace(trace: list[dict]) -> str:
 class BrowserAgent:
     def __init__(self, max_steps: int = 10, min_interval: float = 3.0):
         self.cdp = os.environ.get("CHROME_CDP_URL", "http://localhost:9222")
-        if os.environ.get("LIT_REVIEW_NO_AUTOSTART") != "1":
-            try:
-                from ..chrome import ensure
-                ensure(self.cdp, os.environ.get("PROXY_HOST") or None)
-            except Exception as e:
-                obs.error("fetch.autostart", e, cdp=self.cdp)
+        self._ensure()
         self.model = os.environ.get("BROWSER_MODEL") or os.environ.get("VISION_MODEL", "")
         self.vision = os.environ.get("BROWSER_VISION", "") == "1"
         self.base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
         self.max_steps = max_steps
         self.min_interval = min_interval  # reservado: browser-use controla o ritmo dos passos
+
+    def _ensure(self) -> None:
+        """Sobe o Chromium se não houver um respondendo (no início e antes de cada artigo: ele pode cair no meio da etapa)."""
+        if os.environ.get("LIT_REVIEW_NO_AUTOSTART") == "1":
+            return
+        try:
+            from ..chrome import ensure
+            if not ensure(self.cdp, os.environ.get("PROXY_HOST") or None):
+                obs.event("chrome_unavailable", cdp=self.cdp)
+        except Exception as e:  # noqa: BLE001
+            obs.error("fetch.autostart", e, cdp=self.cdp)
 
     # ---- diagnóstico ----
     def _snapshot(self, pg, name: str, extra: dict) -> str:
@@ -186,15 +201,23 @@ class BrowserAgent:
         why: list[str] = []
         # 1) caminho rápido e determinístico (sem LLM)
         try:
-            data, info = self._direct(start)
+            self._ensure()
+            try:
+                data, info = self._direct(start)
+            except Exception as e:  # noqa: BLE001
+                if not _browser_gone(e):
+                    raise
+                obs.error("fetch.browser_gone", e, ref=ref, cdp=self.cdp)  # caiu durante o artigo: reabre e tenta uma vez
+                self._ensure()
+                data, info = self._direct(start)
             obs.event("fetch_direct", ref=ref, ok=bool(data), **{k: v for k, v in info.items() if k != "trace"},
                       trace=summarize_trace(info.get("trace", [])))
             why.append(f"direto: {info.get('goto_error') or summarize_trace(info.get('trace', []))}"
                        + (f" [artefatos: {info['artifact']}]" if info.get("artifact") else ""))
         except Exception as e:  # noqa: BLE001
-            data = None
+            data, info = None, {}
             obs.error("fetch.direct", e, ref=ref, cdp=self.cdp)
-            unreachable = "connect" in str(e).lower() or "econnrefused" in str(e).lower()
+            unreachable = _browser_gone(e)
             hint = f" (Chrome com CDP em {self.cdp} não respondeu? rode `lit-review doctor`)" if unreachable else ""
             why.append(f"direto: {type(e).__name__}: {str(e)[:200]}{hint}")
             if unreachable:  # o agente também precisa do Chrome: não adianta tentar
@@ -209,6 +232,9 @@ class BrowserAgent:
             path.unlink(missing_ok=True)
             art = obs.capture("fetch-invalid-pdf", {"validate.txt": msg, "head.txt": head, "ref.json": ref})
             why.append(f"direto: PDF inválido ({msg}) [artefatos: {art}]")
+        if data is None and _captcha_site(info.get("final_url", "")):  # o agente gastaria minutos e não passa do captcha
+            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | site da editora exige captcha: baixe no seu "
+                    "navegador e coloque o PDF em inbox/"}
         # 2) fallback: agente com LLM
         if not self.model:
             return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | agente: BROWSER_MODEL não configurado"}

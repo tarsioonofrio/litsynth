@@ -168,7 +168,7 @@ def _main() -> None:
         proc = start(a.port, Path(a.profile) if a.profile else None, proxy=a.proxy, start_url=a.url)
         print(f"Chromium (pid {proc.pid}) com CDP em http://localhost:{a.port}. Ctrl+C para encerrar.")
         try:
-            proc.wait()
+            print(f"Chromium (pid {proc.pid}) encerrou com código {proc.wait()}.", flush=True)
         except KeyboardInterrupt:
             proc.terminate()
     elif a.cmd == "fetch":
@@ -189,8 +189,7 @@ def _main() -> None:
                            f"WHERE c.status IN ({','.join('?'*len(sts))}) AND (p.status IS NULL OR p.status!='ok') ORDER BY c.id", sts).fetchall()
         pend = root / "pending.txt"
         for r in rows:
-            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"]}, root / "pdfs", agent) if (r["arxiv_id"] or r["doi"]) else \
-                {"status": "pending", "source": "none", "error": "sem DOI/arXiv"}
+            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
             con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
                         (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
             con.commit()

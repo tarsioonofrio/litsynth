@@ -7,7 +7,7 @@ e o **Reviewer** sobre ferramentas determinísticas. Estado em um SQLite por tó
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (citação literal verificada)
-→ review (gate) → synthesize (OpenScholar-8B + reranker) → resumo do Advisor.
+→ review (gate) → verify → synthesize (revisão de estado da arte em inglês, escrita em partes).
 
 ## Princípios
 - Somente modelos open-weight (LLMs, embeddings, reranker), todos locais.
@@ -27,22 +27,39 @@ lit-review init                            # lit-review.toml, .env, plan.md, lit
 lit-review chat                           # conversa com o Advisor, estrutura o plano, aprova e roda (recomendado)
 lit-review plan "sua pergunta de pesquisa" # alternativa não interativa: Advisor -> plano estruturado (plan.md)
 lit-review approve                         # você aprova o plano
-lit-review run                             # search -> screen -> fetch -> index -> extract -> review -> synthesize (retomável)
+lit-review run                             # search -> screen -> fetch -> index -> extract -> review -> verify -> synthesize (retomável)
 ```
 
 Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
 `extract`, `review`, `verify`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
-(credenciais do proxy em `PROXY_USER`/`PROXY_PASS`). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
+(credenciais do proxy em `PROXY_USER`/`PROXY_PASS`).
+Se o site do editor falha, o `fetch` procura no arXiv um preprint com o mesmo título (fica marcado nas referências). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
+
+## A revisão (etapa `synthesize`)
+Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`), escrito com todos os artigos include/maybe com PDF:
+1. **Ficha** de cada artigo lendo o texto completo; resultados só entram com citação literal achada no PDF ou no HTML. Artigos fora do tema saem
+   (listados no Apêndice A).
+2. **Sumário** por famílias de método em `outputs/outline.json`. No chat, `/outline` mostra (e `/outline <instruções>` refaz); dá para editar o
+   arquivo antes de `/run synthesize`.
+3. **Redação** por seção, com citações restritas aos artigos fornecidos ao modelo.
+4. O **Reviewer** confere cada parágrafo citado contra as fontes (e o código confere números); há uma rodada de correção, e o que sobrar
+   vai para `review_checks.md`.
+5. Metodologia, tabelas comparativas, referências e apêndices são montados pelo código.
+
+Demora horas com dezenas de artigos. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
 ## PDFs, banco e resultados
 - **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `lit-review inbox`
   (ou `/inbox` no chat; a etapa `fetch` também importa): o artigo é identificado pelo nome (`<id>.pdf`, DOI com `_`), por DOI/arXiv/título
   no texto da 1ª página; PDFs inválidos ou não identificados ficam na inbox.
-- **Como os modelos leem:** `pymupdf` extrai o texto por página -> trechos de 1200 caracteres -> embeddings bge-m3 em `chunks` (SQLite).
-  O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF e confere a
+- **HTML do arXiv:** para PDFs do arXiv, o `fetch` (ou a revisão, nos já baixados) salva ao lado o HTML da mesma versão
+  (`arxiv_<id>.html`), que preserva tabelas e fórmulas em LaTeX; quando existe, é o texto lido. Se o arXiv não tem, fica um
+  `.nohtml` (apague para tentar de novo).
+- **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings bge-m3 em `chunks` (SQLite; página 0 = HTML).
+  O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF (e o HTML) e confere a
   citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
 - **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, todas as chamadas LLM em `runs`, conversa, planos),
-  `plan.md`, `outputs/synthesis.md`, `cache/` (respostas brutas das fontes). `lit-review export` (ou `/export`) gera em `outputs/`:
+  `plan.md`, `outputs/review.md`, `cache/` (respostas brutas das fontes). `lit-review export` (ou `/export`) gera em `outputs/`:
   `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
   `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
   `cache/` e `*.db`: faça backup à parte ou ajuste-o se quiser versionar.
@@ -79,7 +96,7 @@ Digitar `/` mostra os comandos; Tab completa comandos, etapas do `/run` e opçõ
 
 `lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
-`/run [etapas] [--force] [-y]` (pede confirmação), `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
+`/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
 `COMMANDS` em `src/lit_review/chat.py` com o decorador `@command`.
 
 ## Credenciais

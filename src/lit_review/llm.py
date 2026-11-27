@@ -31,21 +31,24 @@ def chat(model: str, messages: list[dict], **kw) -> str:
     except httpx.HTTPError as e:
         obs.error("llm.chat", e, model=model, base=base, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), **_http_ctx(e))
         raise
-    txt = r.json()["choices"][0]["message"]["content"] or ""
-    obs.event("llm", model=model, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), resp_chars=len(txt))
+    choice = r.json()["choices"][0]
+    txt = choice["message"]["content"] or ""
+    obs.event("llm", model=model, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), resp_chars=len(txt),
+              finish_reason=choice.get("finish_reason"), effort=kw.get("reasoning_effort"))
     return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
 
 
-def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, **kw) -> str:
-    """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando"."""
+def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, meta: dict | None = None, **kw) -> str:
+    """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando".
+    Se `meta` for dado, recebe `finish_reason` ("length" = resposta cortada)."""
     try:
-        return _chat_stream(model, messages, on_token, on_wait, **kw)
+        return _chat_stream(model, messages, on_token, on_wait, meta, **kw)
     except httpx.TransportError as e:  # conexão recusada, timeout, queda no meio do stream
         obs.error("llm.stream", e, model=model, base=os.environ.get("LLM_BASE_URL"))
         raise
 
 
-def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, **kw) -> str:
+def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, meta=None, **kw) -> str:
     """Resposta em streaming (SSE); remove blocos <think> do que é exibido e retornado."""
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
     out: list[str] = []
@@ -78,7 +81,10 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, 
                 waiting("pensando" if "think" in first else "aguardando o modelo")  # keep-alive do broker
                 continue
             try:
-                delta = json.loads(line[5:])["choices"][0]["delta"]
+                choice = json.loads(line[5:])["choices"][0]
+                if choice.get("finish_reason"):
+                    first["finish"] = choice["finish_reason"]
+                delta = choice["delta"]
                 piece = delta.get("content") or ""
             except (json.JSONDecodeError, KeyError, IndexError):
                 continue
@@ -105,7 +111,9 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, 
     if not in_think:
         emit(buf)
     obs.event("llm_stream", model=model, secs=round(time.time() - t0, 2), prompt_chars=_chars(messages), resp_chars=sum(map(len, out)),
-              first_think_s=first.get("think"), first_text_s=first.get("text"))
+              first_think_s=first.get("think"), first_text_s=first.get("text"), finish_reason=first.get("finish"))
+    if meta is not None:
+        meta["finish_reason"] = first.get("finish")
     return "".join(out).strip()
 
 
@@ -132,7 +140,7 @@ def _skeleton(schema: dict, node: dict | None = None):
     return {"string": "texto", "integer": 0, "number": 0.0, "boolean": False}.get(t, None)
 
 
-def chat_model(model: str, system: str, user: str, schema: type[T], retries: int = 2, log=None) -> T:
+def chat_model(model: str, system: str, user: str, schema: type[T], retries: int = 2, log=None, **kw) -> T:
     """Pede JSON conforme `schema`; valida com Pydantic e reenvia o erro ao modelo se falhar."""
     msgs = [{"role": "system", "content": system + "\n\nResponda SOMENTE com um objeto JSON (os VALORES preenchidos, não o schema) "
              "neste formato:\n" + json.dumps(_skeleton(schema.model_json_schema()), ensure_ascii=False)},
@@ -140,7 +148,7 @@ def chat_model(model: str, system: str, user: str, schema: type[T], retries: int
     last, raws = "", []
     for attempt in range(retries + 1):
         t = time.time()
-        raw = chat(model, msgs, temperature=0)
+        raw = chat(model, msgs, temperature=0, **kw)
         if log:
             log(model, msgs[-1]["content"], raw, time.time() - t)
         try:

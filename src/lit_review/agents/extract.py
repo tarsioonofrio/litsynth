@@ -4,6 +4,7 @@ import re
 
 from pydantic import BaseModel
 
+from .. import fulltext
 from ..index import pdf_pages, search_chunks
 from ..llm import chat_model
 from ..task import Task
@@ -44,13 +45,27 @@ def quote_in_pdf(quote: str, pages: list[str], page: int | None) -> int | None:
     return None
 
 
+def locate_quote(quote: str, pages: list[str], html: str | None, page: int | None) -> tuple[bool, int | None]:
+    """(a citação existe literalmente no PDF ou no HTML?, página no PDF quando dá para saber)."""
+    pg = quote_in_pdf(quote, pages, page)
+    if pg:
+        return True, pg
+    q = _norm(quote).replace("$", "")
+    if not html or len(q) < 15 or q not in _norm(html).replace("$", ""):
+        return False, None
+    longest = max(re.split(r"\$[^$]*\$", quote), key=len).strip()  # trecho sem fórmula, para achar a página
+    return True, quote_in_pdf(longest, pages, page) if len(longest) >= 30 else None
+
+
 def extract_candidate(con, cid: int, path: str, task: Task, log=None) -> dict:
     model = os.environ["CANDIDATE_MODEL"]
     pages = pdf_pages(path)
+    html = fulltext.text(path)
     ctx = []
     for f in task.extract_fields:
         for h in search_chunks(con, cid, f"{f} — {task.question}", k=3):
-            ctx.append(f"[página {h['page']}] {h['text']}")
+            where = f"[página {h['page']}]" if h["page"] else "[sem página: use page=null]"
+            ctx.append(f"{where} {h['text']}")
     ctx = list(dict.fromkeys(ctx))[:14]
     user = ("Campos:\n" + "\n".join(f"- {f}" for f in task.extract_fields) + "\n\nTRECHOS:\n" + "\n\n".join(ctx))
     ex = chat_model(model, SYSTEM, user, Extraction, log=log)
@@ -62,8 +77,8 @@ def extract_candidate(con, cid: int, path: str, task: Task, log=None) -> dict:
             con.execute("INSERT INTO evidence(candidate_id,field,value,quote,page,verified,note) VALUES(?,?,?,?,?,0,?)",
                         (cid, it.field, None, None, None, "não encontrado no texto"))
             continue
-        pg = quote_in_pdf(it.quote, pages, it.page)
-        if pg:
+        found, pg = locate_quote(it.quote, pages, html, it.page)
+        if found:
             ok += 1
             con.execute("INSERT INTO evidence(candidate_id,field,value,quote,page,verified) VALUES(?,?,?,?,?,1)",
                         (cid, it.field, it.value, it.quote, pg))

@@ -70,7 +70,8 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
             except Exception as e:  # noqa: BLE001
                 con.execute("INSERT OR REPLACE INTO refcheck(candidate_id,source,found,note) VALUES(?,?,NULL,?)",
                             (c["id"], s, f"erro: {type(e).__name__}: {str(e)[:150]}"))
-                say(f"  #{c['id']} {s}: erro {type(e).__name__}")
+                obs.error("verify.lookup", e, source=s, candidate_id=c["id"])
+                say(f"  #{c['id']} {s}: erro: {str(e)[:150]}")
                 failures[s] += 1
                 if failures[s] == MAX_FAILURES:
                     obs.error("verify.source_off", e, source=s)

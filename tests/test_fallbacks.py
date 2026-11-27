@@ -2,7 +2,7 @@ import asyncio
 import socket
 
 from lit_review import verify
-from lit_review.agents import synth
+from lit_review.agents import survey
 from lit_review.db import connect
 from lit_review.tools.proxy import AuthProxy
 
@@ -51,13 +51,13 @@ def test_proxy_407_nao_contorna():
     assert b" 407 " in _tunnel(b"407 Proxy Authentication Required")
 
 
-def test_synth_usa_candidate_quando_modelo_ausente(tmp_path, monkeypatch):
+def test_redacao_usa_candidate_quando_modelo_ausente(monkeypatch):
+    monkeypatch.setattr(survey, "_served", lambda n: False)
+    monkeypatch.delenv("SYNTH_MODEL", raising=False)
     monkeypatch.setenv("CANDIDATE_MODEL", "cand")
-    monkeypatch.setattr(synth, "_served", lambda n: False)
-    monkeypatch.setattr(synth, "search_all", lambda *a: [{"title": "t", "year": 2024, "page": 1, "text": "x", "doi": "d", "arxiv_id": None}])
-    monkeypatch.setattr(synth, "chat", lambda model, *a, **k: f"{model} [1]")
-    res = synth.synthesize(None, "q", model="openscholar-8b")
-    assert res["ok"] and res["model"] == "cand" and "openscholar-8b" in res["note"]
+    said = []
+    m = survey.pick_models({"synth": "openscholar-8b", "candidate": "cand", "reviewer": "rev"}, said.append)
+    assert m["writer"] == "cand" and "openscholar-8b" in said[0]
 
 
 def test_verify_desliga_fonte_que_falha(tmp_path, monkeypatch):
@@ -118,3 +118,53 @@ def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
     assert s2.lookup(cands[1], tmp_path)["found"]
     assert s2.cached(cands[0], tmp_path) and not s2.cached(cands[2], tmp_path)
     assert s2.prefetch(cands, tmp_path) == 0  # tudo em cache
+
+
+def test_s2_espera_de_verdade_depois_de_429(monkeypatch):
+    from lit_review.tools.search import semanticscholar as s2
+    slept, answers = [], [429, 429, 200]
+    monkeypatch.setattr(s2, "throttle", lambda *a: None)
+    monkeypatch.setattr(s2.time, "sleep", slept.append)
+    monkeypatch.setattr(s2, "http", lambda *a, **k: type("R", (), {"status_code": answers.pop(0)})())
+    assert s2._request("GET", "/x").status_code == 200 and slept == list(s2.BACKOFF[:2])
+    slept.clear()
+    answers[:] = [429] * 20
+    assert s2._request("GET", "/x").status_code == 429 and slept == list(s2.BACKOFF)
+
+
+def test_fetch_doi_do_arxiv_e_preprint_por_titulo(tmp_path, monkeypatch):
+    from lit_review.tools import fetch as f
+    got = []
+    monkeypatch.setattr(f, "fetch_arxiv", lambda aid, d: got.append(aid) or {"status": "ok", "source": "arxiv"})
+    assert f.fetch({"doi": "10.48550/arxiv.2504.17768", "title": "x"}, tmp_path)["source"] == "arxiv" and got == ["2504.17768"]
+
+    class Agent:
+        def fetch(self, ref, d):
+            return {"status": "pending", "source": "browser", "error": "paywall"}
+
+    monkeypatch.setattr(f, "find_by_title", lambda t: "2401.00001")
+    res = f.fetch({"doi": "10.1016/x", "title": "t"}, tmp_path, Agent())
+    assert res["source"] == "arxiv-title" and got[-1] == "2401.00001"
+    monkeypatch.setattr(f, "find_by_title", lambda t: None)
+    res = f.fetch({"doi": "10.1016/x", "title": "t"}, tmp_path, Agent())
+    assert res["status"] == "pending" and "paywall" in res["error"]
+
+
+def test_fetch_reabre_o_navegador_que_caiu(tmp_path, monkeypatch):
+    from lit_review.tools.fetch.browser import BrowserAgent
+    monkeypatch.setenv("LIT_REVIEW_NO_AUTOSTART", "1")
+    agent = BrowserAgent()
+    agent.model = ""
+    ensured, calls = [], []
+    monkeypatch.setattr(agent, "_ensure", lambda: ensured.append(1))
+    monkeypatch.setattr(agent, "_resolve", lambda ref: "https://x/y")
+
+    def direct(url):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Target page, context or browser has been closed")
+        return None, {"trace": []}
+
+    monkeypatch.setattr(agent, "_direct", direct)
+    agent.fetch({"doi": "10.1/z"}, tmp_path)
+    assert len(calls) == 2 and len(ensured) == 2

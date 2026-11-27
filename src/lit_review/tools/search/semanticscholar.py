@@ -1,5 +1,6 @@
 """Semantic Scholar Graph API: consulta de um artigo por DOI, arXiv ID ou título (verificação de referências)."""
 import os
+import time
 import urllib.parse
 
 import httpx
@@ -9,17 +10,18 @@ from .common import cache_get, cache_put, http, throttle
 BASE = "https://api.semanticscholar.org/graph/v1"
 FIELDS = "title,year,venue,authors,externalIds,citationCount"
 BATCH = 500
+BACKOFF = (2, 5, 10, 20, 30)  # espera (s) depois de cada 429; a busca por título é a mais limitada
 
 
 def _request(method: str, path: str, **kw) -> httpx.Response:
     """Chamada à API respeitando o intervalo e repetindo em 429; devolve a última resposta."""
     headers = {"x-api-key": os.environ["SEMANTIC_SCHOLAR_API_KEY"]} if os.environ.get("SEMANTIC_SCHOLAR_API_KEY") else {}
-    for attempt in range(5):
+    for wait in (*BACKOFF, None):
         throttle("s2", 1.1)
         r = http("semanticscholar", method, BASE + path, headers=headers, timeout=60, **kw)
-        if r.status_code != 429:
+        if r.status_code != 429 or wait is None:
             break
-        throttle("s2-backoff", 3.0 * (attempt + 1))  # sem chave o limite é compartilhado e baixo
+        time.sleep(wait)
     return r
 
 

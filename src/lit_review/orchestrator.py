@@ -34,7 +34,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
         con.commit()
 
     for st in [s for s in ORDER if s in task.stages and (not only or s in only)]:
-        if _done(con, st) and not force:
+        if _done(con, st) and not force and not (st == "synthesize" and only):
             say(f"[{st}] já feito (use --force para refazer)")
             continue
         say(f"[{st}] ...")
@@ -66,8 +66,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"])
                 for r in con.execute("SELECT c.id,c.doi,c.arxiv_id,c.title FROM candidates c LEFT JOIN pdfs p ON p.candidate_id=c.id "
                                      "WHERE c.status IN ('include','maybe') AND (p.status IS NULL OR p.status!='ok')").fetchall():
-                    res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"]}, root / "pdfs", agent) if (r["arxiv_id"] or r["doi"]) \
-                        else {"status": "pending", "source": "none", "error": "sem DOI/arXiv"}
+                    res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
                     con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
                                 (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
                     con.commit()
@@ -95,17 +94,13 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
                 if pending or not _done(con, "review"):
                     raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
-                from .agents.synth import synthesize
-                res = synthesize(con, task.question, model=os.environ.get("SYNTH_MODEL_OVERRIDE") or cfg["models"].get("synth"))
-                if res.get("note"):
-                    say(f"  AVISO: {res['note']}")
-                out = root / "outputs" / "synthesis.md"
-                out.write_text(f"# Síntese\n\n**Pergunta:** {task.question}\n\n{res.get('text', '')}\n\n## Referências citadas\n{res.get('refs', '')}\n\n"
-                               f"_modelo: {res.get('model')}; citações inválidas: {res.get('invalid_citations')}_\n"
-                               + (f"\n> AVISO: {res['note']}\n" if res.get("note") else ""))
-                say(f"  salvo em {out} (ok={res['ok']}, inválidas={res.get('invalid_citations')})")
-                if not res["ok"]:
-                    raise SystemExit("lit-review: síntese com citações inválidas ou ausentes; ver outputs/synthesis.md")
+                from .agents.survey import write_survey
+                res = write_survey(con, root, task, cfg["models"], say=say, log=log)
+                say(f"  revisão salva em {res['path']}: {res['words']} palavras, {res['sections']} seções temáticas, "
+                    f"{res['references']} referências")
+                if res["open_issues"] or res["skipped"]:
+                    say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (outputs/review_checks.md); "
+                        f"{res['skipped']} artigos não processados")
         except SystemExit:
             obs.event("stage_stop", stage=st, secs=round(__import__("time").time() - t0, 1))
             raise

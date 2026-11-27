@@ -82,9 +82,8 @@ def export(con, root: Path) -> list[Path]:
     L += ["## Resumo", f"- Candidatos por status: {counts}", f"- PDFs obtidos: {npdf}",
           f"- Evidências: {len(ev)} (verificadas e revisadas: {sum(1 for e in ev if e['verified'] and e['reviewed'])}, "
           f"descartadas/nulas: {sum(1 for e in ev if not e['verified'])})", ""]
-    syn = root / "outputs" / "synthesis.md"
-    if syn.exists():
-        L += ["## Síntese", syn.read_text().replace("# Síntese", "", 1).strip(), ""]
+    if (root / "outputs" / "review.md").exists():
+        L += ["## Revisão", "Texto completo em [review.md](review.md); bibliografia citada em [review.bib](review.bib).", ""]
     if rc:
         L += ["## Verificação das referências", "| Artigo | Fonte | Achado | Título | Ano | DOI | Citações | Observação |", "|---|---|---|---|---|---|---|---|"]
         for r in rc:
@@ -106,7 +105,7 @@ def export(con, root: Path) -> list[Path]:
               "| Campo | Valor | Citação literal | Pág. |", "|---|---|---|---|"]
         for e in by[c["id"]]:
             if e["verified"] and e["reviewed"]:
-                L.append(f"| {e['field']} | {e['value']} | “{(e['quote'] or '').replace('|', '/')}” | {e['page']} |")
+                L.append(f"| {e['field']} | {e['value']} | “{(e['quote'] or '').replace('|', '/')}” | {e['page'] or '—'} |")
         bad = [e for e in by[c["id"]] if not (e["verified"] and e["reviewed"])]
         if bad:
             L += ["", "Descartados/nulos: " + "; ".join(f"{e['field']} ({e['note'] or 'não revisado'})"[:160] for e in bad)]

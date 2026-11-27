@@ -184,6 +184,22 @@ def _run(c: Chat, args: list[str]) -> None:
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
+@command("outline", "sumário da revisão: /outline mostra; /outline <instruções> gera outro")
+def _outline(c: Chat, args: list[str]) -> None:
+    cur = advisor.latest(c.con)
+    if not cur or not cur[2]:
+        print("Aprove um plano antes (/plan, /approve).")
+        return
+    from .agents.survey import make_outline
+    try:
+        print(make_outline(c.con, c.root, cur[1], c.cfg["models"], " ".join(args)))
+    except SystemExit as e:
+        print(f"Parou: {e}")
+    except Exception as e:  # noqa: BLE001
+        from . import debugbundle
+        print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
+
+
 @command("status", "estado do projeto")
 def _status(c: Chat, args: list[str]) -> None:
     print(status_text(c.con, c.cfg, c.root))
