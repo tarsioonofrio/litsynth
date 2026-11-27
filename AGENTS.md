@@ -37,5 +37,5 @@
 - Remoto: `git@github.com:tarsioonofrio/lit-review.git`. Clones: notebook `~/repos/lit-review`; workstation
   `/sim/tarsio.onofrio/etc/lit-review` (instalação editável com `uv tool`; `core.sshCommand` usa `~/.ssh/github`).
 - Sincronizar **só por git**. Antes de atualizar um clone, conferir `git status`, `git log` e processos em uso. Nunca `rsync`
-  por cima (em 27/11 isso sobrescreveu trabalho não enviado; recuperado no commit `e58d495`).
+  por cima (em 27/11 isso sobrescreveu trabalho não enviado; recuperado no commit `641823b`).
 - Commits **sem** `Co-Authored-By` nem outra assinatura de agente.
