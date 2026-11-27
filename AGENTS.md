@@ -20,3 +20,22 @@
   nunca engula exceções (`except Exception: pass`): use `obs.error(where, exc, **contexto)`; em falhas de parsing, rede ou navegador, salve o
   insumo com `obs.capture(nome, {arquivo: conteúdo})`; mensagens de erro devolvidas ao usuário devem apontar o artefato.
 - Nunca grave segredos em logs, artefatos ou mensagens: `obs.event/capture/error` redigem automaticamente, mas não imprima variáveis sensíveis por conta própria.
+
+## Estado do código (atualizado em 2026-11-27)
+- Papéis (`[models]`, formato `provedor:modelo[@esforço]`; sem prefixo = broker local): Advisor `claude:sonnet`, Candidate
+  `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Navegador só local; embeddings `bge-m3` local
+  por padrão (hosted possível via `[embedding] api_key_env`). Projetos antigos mantêm os modelos do próprio toml.
+- `synthesize` = revisão longa em inglês (`agents/survey.py`): Candidate lê e redige; Advisor edita cada parte e o documento
+  inteiro, com liberdade total dentro das regras de evidência; Reviewer confere cada parágrafo citado; defeitos voltam ao
+  Advisor (até 3 conferências). A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
+- Chat: colar parágrafos, Ctrl+J nova linha, Ctrl+C duas vezes sai, autocompletar, `/outline`, aviso de fila/pensando.
+- `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/lit-review/env` (ou `LIT_REVIEW_ENV`).
+- Teste real com hosted (1 artigo, 27/11): 18 min; o DeepSeek é o gargalo. Pendente: execução com o acervo completo.
+- Ideias oferecidas e ainda não aprovadas: fichas em paralelo; resumo ausente no Scopus (visão COMPLETE ou por DOI).
+
+## Git e máquinas
+- Remoto: `git@github.com:tarsioonofrio/lit-review.git`. Clones: notebook `~/repos/lit-review`; workstation
+  `/sim/tarsio.onofrio/etc/lit-review` (instalação editável com `uv tool`; `core.sshCommand` usa `~/.ssh/github`).
+- Sincronizar **só por git**. Antes de atualizar um clone, conferir `git status`, `git log` e processos em uso. Nunca `rsync`
+  por cima (em 27/11 isso sobrescreveu trabalho não enviado; recuperado no commit `e58d495`).
+- Commits **sem** `Co-Authored-By` nem outra assinatura de agente.
