@@ -41,7 +41,7 @@ mantêm os modelos antigos até você editar o arquivo.
 
 ## Síntese
 1. O **Candidate** escreve o rascunho a partir dos 10 trechos mais próximos da pergunta.
-2. O **Advisor** aprova como está ou reescreve, acrescenta e corta.
+2. O **Advisor** tem liberdade total: aprova como está, acrescenta, corta ou reescreve todo o documento (respeitando as regras de evidência).
 3. O **Reviewer** confere a versão do Advisor contra os mesmos trechos. Defeito grave ou citação inexistente volta ao Advisor
    (no máximo 3 revisões). Sem aprovação, o arquivo fica marcado como reprovado e o `run` para.
 
