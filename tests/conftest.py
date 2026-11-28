@@ -1,0 +1,17 @@
+"""Isola os testes da máquina: sem credenciais globais e sem baixar ou carregar modelos de embeddings."""
+import pytest
+
+from lit_review import embed_builtin
+
+
+@pytest.fixture(autouse=True)
+def _isolado(monkeypatch, tmp_path):
+    monkeypatch.setenv("LIT_REVIEW_ENV", str(tmp_path / "sem-env-global"))
+    monkeypatch.setenv("LIT_REVIEW_MODELS", str(tmp_path / "modelos"))
+    for name in ("EMBED_MODEL", "EMBED_BASE_URL", "EMBED_API_KEY_ENV"):
+        monkeypatch.delenv(name, raising=False)  # project.load usa setdefault: um teste não deve herdar o de outro
+
+    def blocked(name):
+        raise AssertionError(f"teste tentou carregar o modelo embutido {name}")
+
+    monkeypatch.setattr(embed_builtin, "_load", blocked)

@@ -1,4 +1,4 @@
-"""Embeddings via endpoint OpenAI-compatível (/v1/embeddings), local ou hosted.
+"""Embeddings: no próprio processo ("builtin:...", ver embed_builtin.py) ou via endpoint OpenAI-compatível (/v1/embeddings).
 
 Hosted: EMBED_API_KEY_ENV nomeia a variável de ambiente que guarda a chave.
 """
@@ -7,7 +7,7 @@ import time
 
 import httpx
 
-from . import obs
+from . import embed_builtin, obs
 
 
 def headers() -> dict:
@@ -27,6 +27,8 @@ BACKOFF = (2, 5, 15, 30, 60)  # limite de taxa (429) e falhas passageiras de pro
 def embed(texts: list[str], batch: int = 32) -> list[list[float]]:
     base = os.environ.get("EMBED_BASE_URL", "http://localhost:11436/v1")
     model = os.environ.get("EMBED_MODEL", "bge-m3")
+    if model.startswith("builtin"):
+        return embed_builtin.embed(texts, model)
     out: list[list[float]] = []
     for i in range(0, len(texts), batch):
         for wait in (*BACKOFF, None):

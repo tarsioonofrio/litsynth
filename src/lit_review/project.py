@@ -6,7 +6,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values, load_dotenv
 
-from . import obs
+from . import embed_builtin, obs
 
 from .db import connect
 
@@ -22,9 +22,10 @@ browser = "qwen3.8-27b"   # agente de navegador (browser-use): só modelo local
 browser_vision = false   # true só se o modelo aceitar imagens
 
 [embedding]
-base_url = "http://localhost:11435/v1"
-model = "bge-m3"   # OpenAI: "openai:text-embedding-3-large" (usa OPENAI_API_KEY e o endpoint oficial)
-api_key_env = ""   # outro endpoint hosted: nome da variável (no .env) com a chave, ex.: "OPENCODE_API_KEY"
+model = "builtin:bge-m3-int8"   # no próprio programa (CPU; baixa ~570 MB na 1ª vez); completo: "builtin:bge-m3"
+# OpenAI: "openai:text-embedding-3-large" (usa OPENAI_API_KEY). Servidor próprio: model = "bge-m3" e base_url abaixo.
+base_url = ""      # endpoint /v1 compatível com a OpenAI, ex.: "http://localhost:11435/v1"
+api_key_env = ""   # endpoint hosted: nome da variável (no .env) com a chave
 reranker = "OpenScholar_Reranker"
 
 [env]
@@ -70,10 +71,14 @@ def init(path: Path, name: str | None = None) -> Path:
 
 
 def embedding_settings(e: dict) -> tuple[str, str, str]:
-    """(base_url, modelo, variável da chave). O prefixo "openai:" dispensa configurar endpoint e chave."""
+    """(base_url, modelo, variável da chave). "builtin..." não usa endpoint; "openai:" dispensa configurar endpoint e chave."""
     model, key = e["model"], e.get("api_key_env") or ""
+    if model.startswith("builtin"):
+        return "", embed_builtin.canonical(model), ""
     if model.startswith("openai:"):
         return "https://api.openai.com/v1", model.removeprefix("openai:"), key or "OPENAI_API_KEY"
+    if not e.get("base_url"):
+        raise SystemExit(f"lit-review: [embedding] model = \"{model}\" precisa de base_url (ou use \"builtin:bge-m3\")")
     return e["base_url"], model, key
 
 

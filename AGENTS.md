@@ -23,8 +23,8 @@
 
 ## Estado do código (atualizado em 2026-11-27)
 - Papéis (`[models]`, formato `provedor:modelo[@esforço]`; sem prefixo = broker local): Advisor `claude:sonnet`, Candidate
-  `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Navegador só local; embeddings `bge-m3` local
-  por padrão (hosted possível via `[embedding] api_key_env`). Projetos antigos mantêm os modelos do próprio toml.
+  `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Navegador só local; embeddings por padrão
+  `builtin:bge-m3-int8` (FastEmbed na CPU, `embed_builtin.py`; decisão do usuário), com servidor ou hosted por configuração. Projetos antigos mantêm os modelos do próprio toml.
 - `synthesize` = revisão longa em inglês (`agents/survey.py`): Candidate lê e redige; Advisor edita cada parte e o documento
   inteiro, com liberdade total dentro das regras de evidência; Reviewer confere cada parágrafo citado; defeitos voltam ao
   Advisor (até 3 conferências). A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.

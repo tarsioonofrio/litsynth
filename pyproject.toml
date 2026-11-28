@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Pesquisa de estado da arte com modelos open-weight locais: Advisor → Candidate → Reviewer"
 requires-python = ">=3.11"
 dependencies = ["httpx", "pydantic>=2", "pymupdf", "sqlite-vec", "python-dotenv", "numpy", "prompt-toolkit>=3.0",
-    "playwright", "browser-use==1.0.8"]
+    "playwright", "browser-use==1.0.8", "fastembed>=0.9,<1"]
 
 [project.scripts]
 lit-review = "lit_review.cli:main"

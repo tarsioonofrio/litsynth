@@ -26,7 +26,7 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 | Candidate | `opencode:opencode-go/deepseek-v4.1-flash` | `opencode run` (assinatura Go) |
 | Reviewer | `codex:gpt-6-luna@high` | `codex exec` (login ChatGPT) |
 | Navegador | `qwen3.8-27b` | endpoint local (só local) |
-| Embeddings | `bge-m3` | `[embedding]`: `base_url`, `model` e, se hosted, `api_key_env` |
+| Embeddings | `bge-m3` no próprio programa | `[embedding]`: `model` (e `base_url`/`api_key_env` para servidor ou hosted) |
 
 Troque em `[models]` no `lit-review.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
 mantêm os modelos antigos até você editar o arquivo.
@@ -36,6 +36,12 @@ mantêm os modelos antigos até você editar o arquivo.
 - **O que sai da máquina:** a conversa com o Advisor, títulos e resumos na triagem e trechos dos PDFs na extração e na revisão.
   Confira os termos das editoras. O OpenCode Go declara ser voltado a agentes de código e monitora o tráfego.
 - `lit-review doctor` verifica se os CLIs existem; `lit-review doctor --deep` faz uma chamada real em cada modelo hosted.
+- **Embeddings (padrão):** `model = "builtin:bge-m3-int8"` roda o `bge-m3` comprimido em 8 bits dentro do programa (FastEmbed,
+  CPU), sem servidor nem chave. A primeira indexação baixa cerca de 570 MB para `~/.local/share/lit-review/models` (mude com
+  `LIT_REVIEW_MODELS`). É uma conversão de terceiros (Xenova, no Hugging Face). Num teste com 200 perguntas sobre 55 artigos, o
+  trecho certo ficou entre os 5 primeiros em 92% dos casos (completo: 91,5%; OpenAI 3-large: 87,5%). Em 4 threads de CPU, ~3
+  trechos/s (75 artigos: cerca de meia hora, uma vez); pico de cerca de 2 GB de memória no teste. Completo: `"builtin:bge-m3"` (2,3 GB).
+  Servidor próprio (ex.: Ollama ou o da workstation): `model = "bge-m3"` e `base_url = "http://localhost:11435/v1"`.
 - Embeddings da OpenAI: `model = "openai:text-embedding-3-large"` em `[embedding]` e `OPENAI_API_KEY` em `~/.config/lit-review/env`
   (chave de API; o login do Codex/ChatGPT não vale). Ao trocar de modelo, a revisão reindexa sozinha; para a extração, rode
   `lit-review run index --force`.
@@ -114,7 +120,7 @@ O fluxo antigo (`/plan`, `/run`) continua.
 - **HTML do arXiv:** para PDFs do arXiv, o `fetch` (ou a revisão, nos já baixados) salva ao lado o HTML da mesma versão
   (`arxiv_<id>.html`), que preserva tabelas e fórmulas em LaTeX; quando existe, é o texto lido. Se o arXiv não tem, fica um
   `.nohtml` (apague para tentar de novo).
-- **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings bge-m3 em `chunks` (SQLite; página 0 = HTML).
+- **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings (modelo de `[embedding]`) em `chunks` (SQLite; página 0 = HTML).
   O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF (e o HTML) e confere a
   citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
 - **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, todas as chamadas LLM em `runs`, conversa, planos),

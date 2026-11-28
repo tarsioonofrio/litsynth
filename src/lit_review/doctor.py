@@ -95,17 +95,34 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         add("broker de modelos", "fail", f"{base}: {type(e).__name__}: {e} (túnel SSH/serviço fora do ar?)")
 
     # embeddings
-    from .embed import headers
-    ebase = os.environ.get("EMBED_BASE_URL") or cfg["embedding"]["base_url"]
+    from .embed import embed, headers
     emodel = os.environ.get("EMBED_MODEL") or cfg["embedding"]["model"]
-    try:
-        t = time.time()
-        r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, headers=headers(), timeout=60)
-        dim = len(r.json()["data"][0]["embedding"]) if r.status_code == 200 else None
-        add("embeddings", "ok" if dim else "fail", f"{emodel} -> HTTP {r.status_code}, dimensão {dim}, {time.time() - t:.1f}s"
-            + ("" if dim else f"; corpo: {r.text[:200]}"))
-    except Exception as e:  # noqa: BLE001
-        add("embeddings", "fail", f"{ebase}: {type(e).__name__}: {e}")
+    if emodel.startswith("builtin"):
+        from . import embed_builtin
+        try:
+            where = embed_builtin.folder()
+            if deep:  # baixa se preciso e carrega o modelo (lento e usa memória)
+                t = time.time()
+                dim = len(embed(["teste"])[0])
+                add("embeddings", "ok", f"{emodel} (no próprio programa), dimensão {dim}, {time.time() - t:.1f}s, em {where}")
+            elif embed_builtin.downloaded(emodel):
+                add("embeddings", "ok", f"{emodel} (no próprio programa), modelo presente em {where}")
+            else:
+                add("embeddings", "warn", f"{emodel}: modelo ainda não baixado; vem na primeira indexação (ou doctor --deep) "
+                                          f"para {where}")
+        except Exception as e:  # noqa: BLE001
+            obs.error("doctor.embeddings", e, model=emodel)
+            add("embeddings", "fail", f"{type(e).__name__}: {e}")
+    else:
+        ebase = os.environ.get("EMBED_BASE_URL") or cfg["embedding"]["base_url"]
+        try:
+            t = time.time()
+            r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, headers=headers(), timeout=60)
+            dim = len(r.json()["data"][0]["embedding"]) if r.status_code == 200 else None
+            add("embeddings", "ok" if dim else "fail", f"{emodel} -> HTTP {r.status_code}, dimensão {dim}, {time.time() - t:.1f}s"
+                + ("" if dim else f"; corpo: {r.text[:200]}"))
+        except Exception as e:  # noqa: BLE001
+            add("embeddings", "fail", f"{ebase}: {type(e).__name__}: {e}")
 
     # Chrome / CDP
     cdp = os.environ.get("CHROME_CDP_URL") or cfg["browser"]["cdp_url"]
