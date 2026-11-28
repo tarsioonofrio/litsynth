@@ -4,6 +4,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from . import report_html
 from .agents import advisor
 from .verify import status_map
 
@@ -112,4 +113,5 @@ def export(con, root: Path) -> list[Path]:
         L.append("")
     (out / "report.md").write_text("\n".join(L))
     made.append(out / "report.md")
+    made.append(report_html.write(out / "report.md"))
     return made

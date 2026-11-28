@@ -18,7 +18,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field
 
-from .. import fulltext, obs
+from .. import fulltext, obs, report_html
 from ..export import bibkey, _bib
 from ..index import index_candidate, is_indexed, pdf_pages, search_all, search_chunks
 from ..llm import chat_model, chat_stream
@@ -658,6 +658,7 @@ class StudyReport:
     quality_scores: str
     quality_max: int
     note: str = ""  # ressalva obrigatória (ex.: sem verificação humana): vai no topo e orienta resumo e introdução
+    citation_graph: str = ""  # seção calculada pelo código
 
 
 def _prepare(w: Writer):
@@ -751,6 +752,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     assembled = insert_fixed(narrative, [
         ("Review methodology", how, "after-intro"),
         ("Comparative analysis", comparison, "before-discussion"),
+        *([("Citation graph", study.citation_graph, "before-discussion")] if study and study.citation_graph else []),
         ("Threats to validity" if study else "Limitations of this review", limitations, "before-conclusion")])
     status = "Approved by the independent reviewer." if not w.open_issues else \
         f"NOT fully approved: {len(w.open_issues)} paragraphs have open reviewer warnings (see review_checks.md)."
@@ -776,7 +778,9 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
         f"## {i['section']}\n\n{i['paragraph']}\n\n" + "\n".join(f"- {p}" for p in i["problems"]) for i in w.open_issues))
     (out / "review_checks.md").write_text(f"# Avisos do Reviewer\n\nEstatísticas: {w.stats}\n\nOs números entre colchetes abaixo "
                                           f"não correspondem aos do review.md; confira pelo texto.\n\n{report or 'Nenhum aviso pendente.'}\n")
-    res = {"path": str(doc), "words": len(doc.read_text().split()), "references": len(order), "sections": len(sections),
+    html_path = report_html.write(doc)
+    report_html.write(out / "review_checks.md")
+    res = {"path": str(doc), "html": str(html_path), "words": len(doc.read_text().split()), "references": len(order), "sections": len(sections),
            "open_issues": len(w.open_issues), "skipped": len(w.skipped), "editor_warning": "; ".join(w.editor_warnings),
            **counts, **w.stats}
     obs.event("survey_done", **res)

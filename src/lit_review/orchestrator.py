@@ -97,10 +97,10 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                     raise SystemExit("lit-review: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
                 from .agents.survey import write_survey
                 res = write_survey(con, root, task, cfg["models"], say=say, log=log)
-                say(f"  revisão salva em {res['path']}: {res['words']} palavras, {res['sections']} seções temáticas, "
+                say(f"  revisão salva em {res['html']}: {res['words']} palavras, {res['sections']} seções temáticas, "
                     f"{res['references']} referências")
                 if res["open_issues"] or res["skipped"]:
-                    say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (outputs/review_checks.md); "
+                    say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (outputs/review_checks.html); "
                         f"{res['skipped']} artigos não processados")
                 if res["editor_warning"]:
                     say(f"  AVISO: {res['editor_warning']}")

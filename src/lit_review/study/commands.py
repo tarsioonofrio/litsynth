@@ -2,10 +2,10 @@
 import argparse
 from pathlib import Path
 
-from . import answers, flow, mapping, protocol, screen, search, slr, snowball
+from . import answers, citations, flow, mapping, protocol, screen, search, slr, snowball
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "slr", "flow", "next")
+           "classify", "map", "quality", "extract", "slr", "flow", "graph", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -22,6 +22,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
+study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
 study next                         diz qual é o próximo passo
 Snowballing:
 study snowball [--from-title]      uma iteração (referências e citações dos incluídos); depois triar e repetir
@@ -30,11 +31,11 @@ Mapeamento:
 study facets                       keywording e proposta de facetas (outputs/<estudo>/facets.json)
 study facets approve [--reason]    congela as facetas
 study classify                     classifica cada incluído, com citação
-study map                          mapping.md, gráficos SVG, mapping.csv
+study map                          mapping.html (e .md), gráficos SVG, mapping.csv
 SLR (exige a triagem por texto completo):
 study quality                      avaliação de qualidade (dois modelos + desempate)
 study extract                      formulário de extração, conferido pelo Reviewer
-study slr                          síntese longa em slr.md
+study slr                          síntese longa em slr.html (e .md)
 Opção comum: --study NOME (padrão: main)."""
 
 
@@ -192,20 +193,23 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
     elif a.action == "classify":
         say(f"  {mapping.classify(con, a.study, p, models, say, a.workers)}")
     elif a.action == "map":
-        say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say)}")
+        say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say).with_suffix('.html')}")
     elif a.action == "quality":
         say(f"  {slr.quality(con, a.study, p, models, say, a.workers, a.force)}")
     elif a.action == "extract":
         say(f"  {slr.extract(con, a.study, p, models, say, a.workers, a.force)}")
     elif a.action == "slr":
         res = slr.report(con, root, a.study, p, cfg, say, a.force)
-        say(f"SLR salva em {res['path']}: {res['words']} palavras, {res['references']} referências")
+        say(f"SLR salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
         if res["open_issues"] or res["skipped"] or res["editor_warning"]:
-            say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.md); {res['skipped']} estudos sem ficha; "
+            say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.html); {res['skipped']} estudos sem ficha; "
                 f"{res['editor_warning']}")
+    elif a.action == "graph":
+        citations.build(con, root, a.study, p, say)
+        say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
     elif a.action == "flow":
         path = flow.write_flow(con, root, a.study, p)
         say(path.read_text())
-        say(f"Salvo em {path}")
+        say(f"Salvo em {path.with_suffix('.html')}")

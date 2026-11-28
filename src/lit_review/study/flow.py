@@ -2,6 +2,7 @@
 from collections import Counter
 from pathlib import Path
 
+from .. import report_html
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
@@ -106,4 +107,5 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
                     + f" | {why.get(r['scopus'], r['scopus'] or '—')} |" for r in expansions), ""]
     path = folder(root, study) / "flow.md"
     path.write_text("\n".join(L))
+    report_html.write(path)
     return path

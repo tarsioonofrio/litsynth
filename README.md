@@ -369,7 +369,7 @@ Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|
 Se o site do editor falha, o `fetch` procura no arXiv um preprint com o mesmo título (fica marcado nas referências). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
 
 ## A revisão (etapa `synthesize`)
-Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`), escrito com todos os artigos include/maybe com PDF:
+Documento em inglês em `outputs/review.html` (fonte em `review.md`; mais `review.bib` e `review_checks.html`), escrito com todos os artigos include/maybe com PDF:
 1. **Ficha** de cada artigo lendo o texto completo; resultados só entram com citação literal achada no PDF ou no HTML. Artigos fora do tema saem
    (listados no Apêndice A).
 2. **Sumário** por famílias de método em `outputs/outline.json`. No chat, `/outline` mostra (e `/outline <instruções>` refaz); dá para editar o
@@ -378,7 +378,7 @@ Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`
 4. O **Advisor** edita cada parte com liberdade total (aprova, acrescenta, corta ou reescreve) e, no fim, o documento inteiro,
    podendo mudar a estrutura. Se a resposta vier cortada ou fora do formato, fica a versão anterior e o `run` avisa.
 5. O **Reviewer** confere cada parágrafo citado contra as fontes (e o código confere números). Defeitos voltam ao Advisor, em até
-   3 conferências; o que sobrar vai para `review_checks.md` e o documento é marcado como não aprovado por inteiro.
+   3 conferências; o que sobrar vai para `review_checks.html` e o documento é marcado como não aprovado por inteiro.
 6. Metodologia, tabelas comparativas, limitações, referências e apêndices são montados pelo código (o Advisor não os reescreve).
 
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
@@ -420,16 +420,23 @@ Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/stu
 `study snowball` expande os incluídos por referências e citações; trie os novos e repita até não haver
 incluído por expandir. Com chave do Scopus, ele é a fonte primária (o acesso às listas depende da assinatura); Semantic Scholar e
 OpenAlex entram quando o artigo ou a lista não estão no Scopus ou o acesso é negado. Falha passageira do Scopus é repetida; se
-persistir, você escolhe entre pausar e usar as alternativas (`--force` no modo manual). Sem chave, usa só as duas. O `flow.md`
+persistir, você escolhe entre pausar e usar as alternativas (`--force` no modo manual). Sem chave, usa só as duas. O `flow.html`
 mostra a fonte de cada expansão. Por padrão exige a decisão por texto completo (`--from-title` dispensa). Incluído sem PDF não é expandido
 nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 
+**Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
+gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
+
+**Grafo de citações** entre os incluídos: entra no mapeamento e na SLR; `study graph` o (re)gera sozinho em `citations.html`, com
+`citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
+listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
+
 **Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
--> amostra `classification` -> `study map`: `mapping.md`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
+-> amostra `classification` -> `study map`: `mapping.html`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
 código; só entram em categoria respostas com citação achada no texto.
 
 **SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
-`extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.md`, com metodologia, tabelas de qualidade e
+`extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.
 
 O fluxo antigo (`/plan`, `/run`) continua.

@@ -3,6 +3,9 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Relatórios em HTML (arquivo único, figuras embutidas, sem scripts); o Markdown continua ao lado.
+- Grafo de citações entre os incluídos no mapeamento e na SLR, e `study graph`: figura, GraphML, CSV, mais citados e
+  trabalhos de fora citados por vários incluídos.
 - Snowballing com o Scopus como fonte primária (se houver chave); Semantic Scholar e OpenAlex como alternativas. O fluxo
   (`flow.md`) mostra a fonte de cada expansão.
 - O `/auto` infere do texto a coleta (bases, snowballing) e a análise (mapeamento, revisão sistemática), reconhece a sua string

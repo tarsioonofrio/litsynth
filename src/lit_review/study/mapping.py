@@ -11,10 +11,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import obs
+from .. import obs, report_html
 from ..export import _bib, bibkey
 from ..llm import chat_model
-from . import answers, charts
+from . import answers, charts, citations
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import BATCH, WORKERS, _parallel, _record, included, require_screened
 
@@ -297,6 +297,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
         L += [f"## {a} × {b}", "", f"![{a} × {b}](figures/{name}.svg)", "",
               *_table([f"{a} \\ {b}", *rb], [[x, *[cross.get((x, y), 0) for y in rb]] for x in ra])]
         data_lines.append(f"{a} x {b} (non-zero cells): {dict(cross)}")
+    graph = citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
     say(f"  respostas às perguntas ({models['C']})")
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
@@ -311,6 +312,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
         if odd:
             L += [f"> Check: the numbers {', '.join(odd)} do not appear in the computed data.", ""]
     refs = {r["id"]: r for r in papers}
+    L += ["## Citation graph", "", *graph, ""]
     L += ["## Mapped studies", "", *_table(["Key", "Year", "Title", *[f.name for f in s.facets]], [
         [bibkey(refs[i]), refs[i]["year"], refs[i]["title"], *["; ".join(sorted(v[f.name])) for f in s.facets]]
         for i, v in sorted(c["per_paper"].items())]),
@@ -326,6 +328,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
     answers.mark_report(con, study, "mapping", [r["id"] for r in papers], f"{protocol_version}:{s.version()}")
     path = out / "mapping.md"
     path.write_text("\n".join(L) + "\n")
+    report_html.write(path)
     (out / "mapping.bib").write_text("\n".join(_bib(r) for r in papers))
     with (out / "mapping.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)

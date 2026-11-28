@@ -69,7 +69,7 @@ def test_export_creates_files(tmp_path):
     con.execute("INSERT INTO evidence(candidate_id,field,value,quote,page,verified,reviewed) VALUES(1,'precisão','INT8','uses INT8 softmax',3,1,1)")
     con.commit()
     names = {p.name for p in export(con, tmp_path)}
-    assert names == {"candidates.csv", "evidence.csv", "search_log.csv", "refcheck.csv", "references.bib", "report.md"}
+    assert names == {"candidates.csv", "evidence.csv", "search_log.csv", "refcheck.csv", "references.bib", "report.md", "report.html"}
     assert "@article{souza2022_1" in (tmp_path / "outputs" / "references.bib").read_text()
     assert "INT8" in (tmp_path / "outputs" / "report.md").read_text()
 

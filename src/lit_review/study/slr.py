@@ -13,7 +13,7 @@ from ..agents.survey import StudyReport, write_survey
 from ..export import bibkey
 from ..llm import chat_model
 from ..task import Task
-from . import answers
+from . import answers, citations
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import WORKERS, _parallel, included, require_screened, unchecked
 
@@ -299,9 +299,10 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     question = p.question + " Research questions: " + " ".join(f"RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1))
     task = Task(question=question, inclusion=p.inclusion, exclusion=p.exclusion, extract_fields=p.extraction)
     write_flow(con, root, study, p)
+    graph = "\n".join(citations.build(con, root, study, p, say))
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(
         ids=[r["id"] for r in papers], out=out, research_questions=p.research_questions, methodology=method, tables=tables,
-        threats=threats, quality_scores=summary, quality_max=len(p.quality),
+        threats=threats, quality_scores=summary, quality_max=len(p.quality), citation_graph=graph,
         note="" if p.human_check else NO_HUMAN))
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "slr", [r["id"] for r in papers], str(protocol_version))

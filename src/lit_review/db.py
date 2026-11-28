@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS samples(study TEXT, phase TEXT, crit TEXT, candidate_
 CREATE TABLE IF NOT EXISTS snow_runs(id INTEGER PRIMARY KEY, study TEXT, iteration INTEGER, parent_id INTEGER, direction TEXT,
   source TEXT, found INTEGER, complete INTEGER, note TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS snow_links(run_id INTEGER, candidate_id INTEGER, PRIMARY KEY(run_id, candidate_id));
+-- referências dos incluídos buscadas só para o grafo de citações (não entram na seleção)
+CREATE TABLE IF NOT EXISTS cite_runs(id INTEGER PRIMARY KEY, study TEXT, paper_id INTEGER, source TEXT, found INTEGER,
+  complete INTEGER, note TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS cite_refs(run_id INTEGER, doi TEXT, arxiv_id TEXT, eid TEXT, title TEXT, year INTEGER);
 CREATE TABLE IF NOT EXISTS schemes(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
 -- classificação (mapeamento), qualidade e extração (SLR): uma linha por artigo, item e avaliador; version = hash do esquema

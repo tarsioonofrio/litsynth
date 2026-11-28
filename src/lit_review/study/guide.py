@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .. import obs, project
+from .. import obs, project, report_html
 from . import answers, flow, mapping, protocol, querystring, recovery, screen, search, slr, snowball, workload
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -660,7 +660,7 @@ class Guide:
             self.go(f"Vou classificar {len(screen.included(con, study, p)[0])} artigos.")
             say(f"  {mapping.classify(con, study, p, models, say)}")
         elif code == "map":
-            say(f"\nMapeamento salvo em {mapping.report(con, root, study, p, models, say)}")
+            say(f"\nMapeamento salvo em {mapping.report(con, root, study, p, models, say).with_suffix('.html')}")
         elif code in ("quality", "extract"):
             what = "avaliar a qualidade" if code == "quality" else "extrair os dados"
             self.go(f"Vou {what} de {len(screen.included(con, study, p)[0])} estudos.")
@@ -668,9 +668,9 @@ class Guide:
         elif code == "slr":
             self.go("Vou escrever o relatório. É a etapa mais demorada.")
             res = slr.report(con, root, study, p, self.cfg, say, force)
-            say(f"\nSLR salva em {res['path']}: {res['words']} palavras, {res['references']} referências")
+            say(f"\nSLR salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
             if res["open_issues"] or res["skipped"] or res["editor_warning"]:
-                say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.md); {res['skipped']} estudos sem ficha; "
+                say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.html); {res['skipped']} estudos sem ficha; "
                     f"{res['editor_warning']}")
 
     # ---- erros ----
@@ -821,7 +821,7 @@ class Guide:
             if part:
                 body = part.group(1).strip()
                 self.say(f"\n{name}:\n\n{body[:3500]}{' […]' if len(body) > 3500 else ''}")
-            self.say(f"\nRelatório completo: {report}")
+            self.say(f"\nRelatório completo: {report_html.write(report)}")
         if not p.human_check:
             self.say("Sem verificação humana: confira nos artigos o que for usar.")
         self.say(f"\nEstudo '{study}' concluído. Relatórios em {folder}")
