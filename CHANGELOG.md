@@ -3,6 +3,10 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Rastreabilidade: toda chamada a modelo fica em `record/calls.jsonl` (prompts, resposta, modelo e versões); decisões e
+  respostas apontam para ela; o que é refeito fica na tabela `history` e os relatórios anteriores em `versions/`.
+- O mapeamento repete as respostas às perguntas quando os dados não mudam (`study map --force` pede novas).
+- `study package`: zip arquivável do estudo com manifesto e SHA-256.
 - Relatórios em HTML (arquivo único, figuras embutidas, sem scripts); o Markdown continua ao lado.
 - Grafo de citações entre os incluídos no mapeamento e na SLR, e `study graph`: figura, GraphML, CSV, mais citados e
   trabalhos de fora citados por vários incluídos.

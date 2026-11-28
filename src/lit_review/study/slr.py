@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .. import obs
+from .. import obs, record
 from ..agents.review import Verdict
 from ..agents.survey import StudyReport, write_survey
 from ..export import bibkey
@@ -286,16 +286,17 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
             raise SystemExit(f"lit-review: confira a amostra (study sample {kind}, study check {kind}); --force ignora.")
     method, tables, threats, summary = sections(con, study, p, papers)
     out = folder(root, study)
+    record.snapshot(out)  # antes de sobrescrever os CSVs
     for kind in ("quality", "extraction"):
         with (out / f"{kind}.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(["id", "key", "item", "question", "value", "verified", "quote", "page", "note"])
+            w.writerow(["id", "key", "item", "question", "value", "verified", "quote", "page", "note", "model", "calls"])
             labels = p.quality if kind == "quality" else p.extraction
             data = answers.load(con, study, kind, v[kind])
             for r in papers:
                 for item, a in data.get(r["id"], {}).items():
                     w.writerow([r["id"], bibkey(r), item, labels[int(item[1:]) - 1], a["value"], a["verified"], a["quote"],
-                                a["page"], a["note"]])
+                                a["page"], a["note"], a["model"], a["calls"]])
     question = p.question + " Research questions: " + " ".join(f"RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1))
     task = Task(question=question, inclusion=p.inclusion, exclusion=p.exclusion, extract_fields=p.extraction)
     write_flow(con, root, study, p)

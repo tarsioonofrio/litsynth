@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .. import fulltext, obs
+from .. import fulltext, obs, record
 from ..agents.extract import locate_quote
 from ..agents.survey import body_text
 from ..index import pdf_pages
@@ -88,9 +88,10 @@ def eligible(con, study: str, phase: str, p: Protocol) -> list:
 
 
 def _save(con, study, phase, crit, cid, role, model, v, quote_ok=None) -> None:
-    con.execute("INSERT OR REPLACE INTO decisions(study,phase,crit,candidate_id,role,model,decision,criterion,reason,quote,quote_ok) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)", (study, phase, crit, cid, role, model, v.decision, v.criterion, v.reason,
-                                                  getattr(v, "quote", None), quote_ok))
+    calls = None if model == "acordo" else record.attached()  # acordo é regra do código, não resposta de um modelo
+    con.execute("INSERT OR REPLACE INTO decisions(study,phase,crit,candidate_id,role,model,decision,criterion,reason,quote,quote_ok,calls) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (study, phase, crit, cid, role, model, v.decision, v.criterion, v.reason,
+                                                    getattr(v, "quote", None), quote_ok, calls))
     con.commit()
 
 
@@ -107,12 +108,19 @@ def _paper(r) -> tuple[str, list[str], str | None]:
 def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
     """Roda `work(job)` em paralelo; grava no processo principal. Devolve quantos falharam."""
     errors = 0
+
+    def tracked(job):
+        with record.collect() as ids:
+            return work(job), ids
+
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(work, j): j for j in jobs}
+        futures = {pool.submit(tracked, j): j for j in jobs}
         try:
             for n, f in enumerate(as_completed(futures), 1):
                 try:
-                    store(futures[f], f.result())
+                    result, ids = f.result()
+                    with record.attach(ids):
+                        store(futures[f], result)
                 except Exception as e:  # noqa: BLE001  (um lote com falha não derruba os outros; fica pendente)
                     errors += 1
                     obs.error("study.screen", e, label=label)

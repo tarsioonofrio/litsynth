@@ -8,7 +8,7 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from . import backends, obs
+from . import backends, obs, record
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -23,6 +23,12 @@ def _chars(messages: list[dict]) -> int:
 
 
 def chat(model: str, messages: list[dict], **kw) -> str:
+    with record.call(model, messages, kw) as rec:
+        rec["response"] = _chat(model, messages, **kw)
+    return rec["response"]
+
+
+def _chat(model: str, messages: list[dict], **kw) -> str:
     provider, name, _ = backends.parse(model)
     if provider != "local":
         return backends.run(model, messages)
@@ -35,7 +41,10 @@ def chat(model: str, messages: list[dict], **kw) -> str:
     except httpx.HTTPError as e:
         obs.error("llm.chat", e, model=model, base=base, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), **_http_ctx(e))
         raise
-    choice = r.json()["choices"][0]
+    data = r.json()
+    if data.get("model"):
+        record.note(model_reported=[data["model"]])
+    choice = data["choices"][0]
     txt = choice["message"]["content"] or ""
     obs.event("llm", model=model, secs=round(time.time() - t, 2), prompt_chars=_chars(messages), resp_chars=len(txt),
               finish_reason=choice.get("finish_reason"), effort=kw.get("reasoning_effort"))
@@ -45,6 +54,14 @@ def chat(model: str, messages: list[dict], **kw) -> str:
 def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, meta: dict | None = None, **kw) -> str:
     """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando".
     Se `meta` for dado, recebe `finish_reason` ("length" = resposta cortada; os CLIs hosted não informam)."""
+    meta = {} if meta is None else meta
+    with record.call(model, messages, kw) as rec:
+        rec["response"] = _stream(model, messages, on_token, on_wait, meta, **kw)
+        rec["finish_reason"] = meta.get("finish_reason")
+    return rec["response"]
+
+
+def _stream(model: str, messages: list[dict], on_token, on_wait, meta: dict, **kw) -> str:
     provider, name, _ = backends.parse(model)
     if provider != "local":
         return backends.run(model, messages, on_token=on_token, on_wait=on_wait)
@@ -89,7 +106,10 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, 
                 waiting("pensando" if "think" in first else "aguardando o modelo")  # keep-alive do broker
                 continue
             try:
-                choice = json.loads(line[5:])["choices"][0]
+                data = json.loads(line[5:])
+                if data.get("model"):
+                    record.note(model_reported=[data["model"]])
+                choice = data["choices"][0]
                 if choice.get("finish_reason"):
                     first["finish"] = choice["finish_reason"]
                 delta = choice["delta"]

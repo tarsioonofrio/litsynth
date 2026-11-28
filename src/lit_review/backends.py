@@ -17,7 +17,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from . import obs
+from . import obs, record
 
 PROVIDERS = ("claude", "codex", "opencode")
 FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
@@ -61,6 +61,25 @@ def _codex_disable(exe: str) -> tuple[str, ...]:
     if r.returncode or "code_mode_host" not in on:
         raise BackendError("não consegui garantir o Codex sem ferramentas (`codex features list` mudou?); use outro provedor")
     return tuple(a for f in on for a in ("--disable", f))
+
+
+@lru_cache
+def cli_version(exe: str) -> str | None:
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        obs.error("llm.cli_version", e, exe=exe)
+        return None
+    lines = r.stdout.strip().splitlines()
+    return f"{Path(exe).name} {lines[0][:100]}" if r.returncode == 0 and lines else None
+
+
+def reported_model(d: dict) -> str | None:
+    """Nome exato do modelo, quando o evento do CLI o informa."""
+    event = d.get("event") if isinstance(d.get("event"), dict) else {}
+    message = event.get("message") if isinstance(event.get("message"), dict) else {}
+    name = d.get("model") or message.get("model")
+    return name if isinstance(name, str) else None
 
 
 def split_messages(messages: list[dict]) -> tuple[str, str]:
@@ -158,6 +177,9 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     t0 = time.time()
     raw: list[str] = []
     streamed, texts, final, errors = [], [], None, []
+    reported: set[str] = set()
+    if record.active():
+        record.note(effort=effort, cli=cli_version(exe))
     with tempfile.TemporaryDirectory(prefix="lit-review-llm-") as tmp:
         work = Path(tmp)
         args, extra = command(provider, exe, model, effort, system, prompt, work)
@@ -187,7 +209,10 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
                         break
                     raw.append(line)
                     try:
-                        kind, text = parse_line(provider, json.loads(line))
+                        d = json.loads(line)
+                        kind, text = parse_line(provider, d)
+                        if name := reported_model(d):
+                            reported.add(name)
                     except (json.JSONDecodeError, AttributeError):
                         continue
                     if kind == "delta" and text:
@@ -214,6 +239,8 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     out = (final if final is not None else "".join(texts) or "".join(streamed))
     out = re.sub(r"<budget:token_budget>.*?</budget:token_budget>", "", out, flags=re.S).strip()  # resíduo visto no opencode
     secs = round(time.time() - t0, 2)
+    if reported:
+        record.note(model_reported=sorted(reported))
     # o Codex emite itens de erro não fatais; só falham a chamada se não houver resposta ou o processo sair com erro
     failed = not out or p.returncode != 0 or (provider != "codex" and errors)
     if failed:

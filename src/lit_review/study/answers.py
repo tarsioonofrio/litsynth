@@ -4,7 +4,7 @@ import json
 import random
 from pathlib import Path
 
-from .. import fulltext
+from .. import fulltext, record
 from ..agents.extract import _norm, locate_quote
 from ..agents.survey import body_text
 from ..index import pdf_pages
@@ -47,10 +47,10 @@ def save(con, study: str, kind: str, version: str, cid: int, role: str, model: s
     con.execute("DELETE FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id=? AND role=?",
                 (study, kind, version, cid, role))
     con.executemany(
-        "INSERT OR REPLACE INTO answers(study,kind,version,candidate_id,item,role,value,quote,page,verified,note,model) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO answers(study,kind,version,candidate_id,item,role,value,quote,page,verified,note,model,calls) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [(study, kind, version, cid, r["item"], role, r["value"], r.get("quote"), r.get("page"), int(bool(r.get("verified"))),
-          r.get("note", ""), model) for r in rows])
+          r.get("note", ""), model, r.get("calls") or record.attached()) for r in rows])  # linha copiada mantém a origem
     con.commit()
 
 

@@ -73,7 +73,7 @@ def init(path: Path, name: str | None = None, models: dict | None = None) -> Pat
         env.write_text("ELSEVIER_API_KEY=\nUNPAYWALL_EMAIL=\nPROXY_USER=\nPROXY_PASS=\n")
         env.chmod(0o600)
     (path / "plan.md").write_text(PLAN)
-    (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\n")
+    (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\nrecord/\noutputs/packages/\n")
     connect(path / "lit-review.db").close()
     return path
 

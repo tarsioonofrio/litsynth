@@ -7,7 +7,6 @@ defeitos voltam ao Advisor (até MAX_CHECKS conferências) -> montagem (tabelas,
 No texto intermediário as citações são [@P<id>]; o código só aceita ids fornecidos ao modelo e numera no final.
 Cada chamada ao modelo fica na tabela `survey`, indexada pela entrada: repetir o comando continua de onde parou.
 """
-import hashlib
 import json
 import os
 import re
@@ -18,7 +17,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field
 
-from .. import fulltext, obs, report_html
+from .. import fulltext, obs, record, report_html
 from ..export import bibkey, _bib
 from ..index import index_candidate, is_indexed, pdf_pages, search_all, search_chunks
 from ..llm import chat_model, chat_stream
@@ -236,14 +235,7 @@ class Writer:
 
     # ---- cache das chamadas ----
     def cached(self, kind: str, inputs: list, make):
-        h = hashlib.sha256(json.dumps([kind, *inputs], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-        r = self.con.execute("SELECT output FROM survey WHERE key=?", (h,)).fetchone()
-        if r:
-            return json.loads(r[0])
-        out = make()
-        self.con.execute("INSERT OR REPLACE INTO survey(key,kind,output) VALUES(?,?,?)", (h, kind, json.dumps(out, ensure_ascii=False)))
-        self.con.commit()
-        return out
+        return record.cached(self.con, kind, inputs, make)
 
     def ask(self, kind: str, model: str, system: str, user: str, schema, effort: str = "low"):
         out = self.cached(kind, [model, system, user], lambda: chat_model(
@@ -769,6 +761,8 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     out = w.out
     out.mkdir(parents=True, exist_ok=True)
     doc = out / ("slr.md" if study else "review.md")
+    if not study:  # num estudo, quem chama guardou a versão anterior antes de mexer nos CSVs
+        record.snapshot(out)
     appendices = ["Study selection, including exclusions and full texts not retrieved: see [flow.md](flow.md).", ""] if study else [
         "## Appendix A. Excluded after full-text reading", "", *(off or ["None."]), "",
         "## Appendix B. Relevant records without full text", "", *(missing or ["None."]), ""]
@@ -780,6 +774,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
                                           f"não correspondem aos do review.md; confira pelo texto.\n\n{report or 'Nenhum aviso pendente.'}\n")
     html_path = report_html.write(doc)
     report_html.write(out / "review_checks.md")
+    record.snapshot(out)
     res = {"path": str(doc), "html": str(html_path), "words": len(doc.read_text().split()), "references": len(order), "sections": len(sections),
            "open_issues": len(w.open_issues), "skipped": len(w.skipped), "editor_warning": "; ".join(w.editor_warnings),
            **counts, **w.stats}

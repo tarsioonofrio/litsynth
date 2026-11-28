@@ -51,10 +51,35 @@ CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidat
 CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, human INTEGER,
   ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+-- cópia de tudo o que foi gravado nas tabelas abaixo (gatilhos): o que é refeito não apaga o anterior; só cresce
+CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, tbl TEXT, op TEXT, data TEXT);
+CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
+CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
 """
 
+HISTORY = ("decisions", "answers", "samples", "checks", "pdfs", "survey")
 
-MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0")]
+
+MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0"),
+              ("decisions", "calls", "TEXT"), ("answers", "calls", "TEXT"), ("survey", "calls", "TEXT")]
+
+
+def _keep_history(con: sqlite3.Connection) -> None:
+    have = dict(con.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'").fetchall())
+    for table in HISTORY:
+        cols = [r["name"] for r in con.execute(f"PRAGMA table_info({table})")]
+        row = lambda prefix: "json_object(" + ", ".join(f"'{c}', {prefix}\"{c}\"" for c in cols) + ")"  # noqa: E731
+        for op in ("INSERT", "UPDATE", "DELETE"):
+            name = f"history_{table}_{op.lower()}"
+            sql = (f"CREATE TRIGGER {name} AFTER {op} ON {table} BEGIN INSERT INTO history(tbl, op, data) "
+                   f"VALUES('{table}', '{op.lower()}', {row('OLD.' if op == 'DELETE' else 'NEW.')}); END")
+            if have.get(name) == sql:
+                continue
+            if name in have:  # a tabela ganhou colunas
+                con.execute(f"DROP TRIGGER {name}")
+            elif op == "INSERT":  # banco anterior ao histórico: guarda o estado atual
+                con.execute(f"INSERT INTO history(tbl, op, data) SELECT '{table}', 'snapshot', {row('')} FROM {table}")
+            con.execute(sql)
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -64,5 +89,6 @@ def connect(path: Path) -> sqlite3.Connection:
     for table, col, decl in MIGRATIONS:  # bancos criados por versões anteriores
         if col not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    _keep_history(con)
     con.commit()
     return con

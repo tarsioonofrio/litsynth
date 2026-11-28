@@ -431,6 +431,23 @@ gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF p
 `citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
 listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
 
+**Rastreabilidade e arquivo.**
+- `record/calls.jsonl`: cada chamada a um modelo, com prompts, resposta (ou erro), modelo pedido, o nome exato quando o
+  provedor o informa, versão do CLI e versão/commit do lit-review. Segredos são redigidos. Só cresce.
+- As decisões da triagem, as respostas (classificação, qualidade, extração) e as saídas salvas apontam para essas chamadas
+  (coluna `calls`, também em `mapping.csv`, `quality.csv` e `extraction.csv`). Acordo entre os dois avaliadores é regra do
+  código e não tem chamada própria.
+- Refazer uma etapa não apaga o anterior: a tabela `history` guarda tudo o que foi gravado, e cada versão diferente dos
+  relatórios fica em `outputs/<estudo>/versions/<data>/`.
+- `study map` com os mesmos dados repete as respostas às perguntas; `study map --force` pede respostas novas.
+- `study package` gera `outputs/packages/<estudo>-<data>.zip`: banco, chamadas, saídas, configuração, `manifest.json` (versões,
+  protocolo, esquema, modelos, hashes dos PDFs, linhas sem chamada) e `SHA256SUMS` (`sha256sum -c SHA256SUMS`). `--pdfs` inclui
+  os PDFs. Anote o SHA-256 impresso ou deposite o zip (ex.: Zenodo) para provar que não mudou. **O pacote tem o banco inteiro,
+  o chat e trechos dos artigos: confira licenças e conteúdo pessoal antes de compartilhar.**
+
+Isto torna o estudo auditável. Não o torna reprodutível: chamar os modelos de novo pode dar outras respostas, e as bases mudam.
+Estudos feitos com versões anteriores não têm as chamadas registradas.
+
 **Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
 -> amostra `classification` -> `study map`: `mapping.html`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
 código; só entram em categoria respostas com citação achada no texto.
@@ -451,11 +468,12 @@ O fluxo antigo (`/plan`, `/run`) continua.
 - **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings (modelo de `[embedding]`) em `chunks` (SQLite; página 0 = HTML).
   O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF (e o HTML) e confere a
   citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
-- **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, todas as chamadas LLM em `runs`, conversa, planos),
+- **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, conversa, planos),
   `plan.md`, `outputs/review.md`, `cache/` (respostas brutas das fontes). `lit-review export` (ou `/export`) gera em `outputs/`:
   `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
   `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
-  `cache/` e `*.db`: faça backup à parte ou ajuste-o se quiser versionar.
+  `cache/`, `*.db`, `record/` e `outputs/packages/` (projetos criados antes desta versão: acrescente os dois últimos): faça backup
+  à parte ou ajuste-o se quiser versionar.
 
 ## Diagnóstico e depuração
 Princípio: **toda falha deixa evidência suficiente para ser corrigida sem rodar o comando de novo e sem acesso ao projeto.**

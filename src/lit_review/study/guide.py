@@ -824,7 +824,8 @@ class Guide:
             self.say(f"\nRelatório completo: {report_html.write(report)}")
         if not p.human_check:
             self.say("Sem verificação humana: confira nos artigos o que for usar.")
-        self.say(f"\nEstudo '{study}' concluído. Relatórios em {folder}")
+        self.say(f"\nEstudo '{study}' concluído. Relatórios em {folder}\n"
+                 f"Para arquivar com manifesto e hashes: lit-review study package --study {study}")
 
     def run(self, name: str | None = None) -> None:
         try:

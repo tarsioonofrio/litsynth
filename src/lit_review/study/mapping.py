@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import obs, report_html
+from .. import obs, record, report_html
 from ..export import _bib, bibkey
 from ..llm import chat_model
 from . import answers, charts, citations
@@ -253,7 +253,8 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) -> Path:
+def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fresh: bool = False) -> Path:
+    """`fresh`: pede ao modelo novas respostas às perguntas, mesmo com os mesmos dados."""
     from .flow import write_flow
     s = scheme(con, study)
     papers = _papers(con, study, p)
@@ -263,6 +264,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
         raise SystemExit(f"lit-review: {len(missing)} artigos sem classificação; rode study classify.")
     c = counts(data, s, papers)
     out = folder(root, study)
+    record.snapshot(out)  # o relatório anterior fica em versions/
     figs = out / "figures"
     figs.mkdir(exist_ok=True)
     L = [f"# {'Systematic' if p.human_check else 'Automated'} mapping: {p.question}", "",
@@ -289,19 +291,21 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
               *_table(["Category", "Studies", *c["year_list"]],
                       [[x, n, *[c["by_year"][f.name].get((x, y), 0) for y in c["year_list"]]] for x, n in rows]),
               f"![{f.name} by year](figures/{name}-by-year.svg)", ""]
-        data_lines.append(f"{f.name}: {dict(rows)}; by year: {c['by_year'][f.name]}")
+        data_lines.append(f"{f.name}: {dict(rows)}; by year: {dict(sorted(c['by_year'][f.name].items()))}")
     for (a, b), cross in c["crosses"].items():
         ra, rb = [x for x, _ in c["facets"][a]], [x for x, _ in c["facets"][b]]
         name = f"{slug(a)}-x-{slug(b)}"
         (figs / f"{name}.svg").write_text(charts.bubbles(f"{a} × {b}", ra, rb, cross))
         L += [f"## {a} × {b}", "", f"![{a} × {b}](figures/{name}.svg)", "",
               *_table([f"{a} \\ {b}", *rb], [[x, *[cross.get((x, y), 0) for y in rb]] for x in ra])]
-        data_lines.append(f"{a} x {b} (non-zero cells): {dict(cross)}")
+        data_lines.append(f"{a} x {b} (non-zero cells): {dict(sorted(cross.items()))}")
     graph = citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
     say(f"  respostas às perguntas ({models['C']})")
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
-    got = chat_model(models["C"], ANSWER_SYS, f"{plan}\n\nDATA\n{text}", Answers)
+    ask = f"{plan}\n\nDATA\n{text}"
+    got = Answers.model_validate(record.cached(con, "mapping-answers", [models["C"], ANSWER_SYS, ask],
+                                               lambda: chat_model(models["C"], ANSWER_SYS, ask, Answers).model_dump(), fresh))
     known = set(re.findall(r"\d+", text + plan))
     L += ["## Answers to the research questions", ""]
     for a in got.answers:
@@ -332,9 +336,10 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
     (out / "mapping.bib").write_text("\n".join(_bib(r) for r in papers))
     with (out / "mapping.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["id", "title", "year", "facet", "category", "verified", "quote", "page"])
+        w.writerow(["id", "title", "year", "facet", "category", "verified", "quote", "page", "model", "calls"])
         for i, rows in sorted(data.items()):
             if i in refs:
-                w.writerows([i, refs[i]["title"], refs[i]["year"], item.split(":", 1)[0], a["value"], a["verified"], a["quote"], a["page"]]
-                            for item, a in rows.items())
+                w.writerows([i, refs[i]["title"], refs[i]["year"], item.split(":", 1)[0], a["value"], a["verified"], a["quote"], a["page"],
+                             a["model"], a["calls"]] for item, a in rows.items())
+    record.snapshot(out)
     return path

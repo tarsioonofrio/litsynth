@@ -32,6 +32,14 @@ def init(root: Path | None, command: str = "", verbose: bool = False) -> None:
     _S.update(root=Path(root) if root else None, command=command, verbose=verbose)
 
 
+def root() -> Path | None:
+    return _S["root"]
+
+
+def command() -> str:
+    return _S["command"]
+
+
 def register_secrets(values: dict[str, str]) -> None:
     """Valores (de .env carregados) a mascarar, independentemente do nome da variável."""
     for k, v in values.items():

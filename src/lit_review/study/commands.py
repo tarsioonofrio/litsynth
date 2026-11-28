@@ -2,10 +2,11 @@
 import argparse
 from pathlib import Path
 
-from . import answers, citations, flow, mapping, protocol, screen, search, slr, snowball
+from .. import record
+from . import answers, citations, flow, mapping, package, protocol, screen, search, slr, snowball
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "slr", "flow", "graph", "next")
+           "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -23,6 +24,7 @@ study check FASE [csv]             confere a amostra preenchida
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
+study package [--pdfs]             zip arquivável: banco, chamadas aos modelos, saídas, manifesto e SHA-256
 study next                         diz qual é o próximo passo
 Snowballing:
 study snowball [--from-title]      uma iteração (referências e citações dos incluídos); depois triar e repetir
@@ -32,6 +34,7 @@ study facets                       keywording e proposta de facetas (outputs/<es
 study facets approve [--reason]    congela as facetas
 study classify                     classifica cada incluído, com citação
 study map                          mapping.html (e .md), gráficos SVG, mapping.csv
+                                   (mesmos dados = mesmas respostas; --force pede respostas novas)
 SLR (exige a triagem por texto completo):
 study quality                      avaliação de qualidade (dois modelos + desempate)
 study extract                      formulário de extração, conferido pelo Reviewer
@@ -53,6 +56,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--reason", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--from-title", action="store_true")
+    ap.add_argument("--pdfs", action="store_true")
     ap.add_argument("--workers", type=int, default=screen.WORKERS)
     return ap
 
@@ -137,6 +141,9 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
     if a.action == "next":
         say(f"Próximo: {next_step(con, root, a.study)}")
         return
+    if a.action == "package":
+        say(f"Pacote salvo em {package.build(con, root, a.study, a.pdfs, say)}")
+        return
     p = protocol.require(con, a.study)
     m = cfg.get("models", {})
     models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
@@ -193,7 +200,7 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
     elif a.action == "classify":
         say(f"  {mapping.classify(con, a.study, p, models, say, a.workers)}")
     elif a.action == "map":
-        say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say).with_suffix('.html')}")
+        say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say, a.force).with_suffix('.html')}")
     elif a.action == "quality":
         say(f"  {slr.quality(con, a.study, p, models, say, a.workers, a.force)}")
     elif a.action == "extract":
@@ -205,7 +212,9 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
             say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.html); {res['skipped']} estudos sem ficha; "
                 f"{res['editor_warning']}")
     elif a.action == "graph":
+        record.snapshot(protocol.folder(root, a.study))
         citations.build(con, root, a.study, p, say)
+        record.snapshot(protocol.folder(root, a.study))
         say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
