@@ -13,7 +13,7 @@ QUERIES = [{"source": "scopus", "query": 'TITLE-ABS-KEY("softmax" AND "accelerat
 
 def make(**kw):
     base = dict(methods=["mapping"], question="What exists?", research_questions=["Which techniques?"], inclusion=["About softmax."],
-                exclusion=["Training only."], queries=QUERIES, sample_min=4, known_papers=["Paper 1", "10.1/nowhere"])
+                exclusion=["Training only."], queries=QUERIES, sample_min=4, known_papers=["Paper 1", "10.1/nowhere"], human_check=True)
     return protocol.Protocol(**(base | kw))
 
 

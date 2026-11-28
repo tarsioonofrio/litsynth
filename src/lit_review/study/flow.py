@@ -2,7 +2,7 @@
 from collections import Counter
 from pathlib import Path
 
-from .protocol import Protocol, folder
+from .protocol import NO_HUMAN, Protocol, folder
 from .screen import decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
 from .snowball import table
@@ -72,7 +72,8 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
         if ph["unverified_quotes"]:
             L.append(f"- Votes whose supporting quotation was not found verbatim in the paper: {ph['unverified_quotes']}.")
         s = ph["sample"]
-        L.append("- Human verification sample: not completed." if not s else
+        if p.human_check:
+            L.append("- Human verification sample: not completed." if not s else
                  f"- Human verification sample: {s['errors']} disagreements in {s['n']} records ({s['error']:.1%}; limit {p.max_error:.0%}, "
                  f"{'passed' if s['passed'] else 'FAILED'}); wrongly excluded: {len(s['false_exclusions'])}.")
         L.append("")
@@ -80,7 +81,7 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
     if found:
         L += ["## Known papers found by the search", *(f"- {'found' if ok else '**NOT FOUND**'}: {k}" for k, ok in found), ""]
     L += ["## Limitations", "- Screening was performed by language models with human verification of a random sample only; this is not "
-          "equivalent to independent screening by two human reviewers.", ""]
+          "equivalent to independent screening by two human reviewers." if p.human_check else f"- {NO_HUMAN}", ""]
     if "snowballing" in p.methods:
         rows = table(con, study, p)
         L += ["## Snowballing", "", "Sources: Semantic Scholar and OpenAlex. Iteration 0 holds the database results and the start set.", "",

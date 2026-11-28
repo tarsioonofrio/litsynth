@@ -15,7 +15,7 @@ from .. import obs
 from ..export import _bib, bibkey
 from ..llm import chat_model
 from . import answers, charts
-from .protocol import Protocol, folder
+from .protocol import NO_HUMAN, Protocol, folder
 from .screen import BATCH, WORKERS, _parallel, _record, included, require_screened
 
 NOT_REPORTED = "not reported"
@@ -265,7 +265,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
     out = folder(root, study)
     figs = out / "figures"
     figs.mkdir(exist_ok=True)
-    L = [f"# Systematic mapping: {p.question}", "", "> Machine-assisted draft. Verify the classification before using it.", "",
+    L = [f"# {'Systematic' if p.human_check else 'Automated'} mapping: {p.question}", "",
+         "> Machine-assisted draft. Verify the classification before using it." + ("" if p.human_check else f" {NO_HUMAN}"), "",
          *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
          "## Research questions", *(f"- RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1)), "",
          "## Classification scheme", "",
@@ -315,7 +316,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
         for i, v in sorted(c["per_paper"].items())]),
         "## Threats to validity",
         "- Classification was done by one language model; the quotation check confirms that the sentence exists, not that the "
-        "category is right. " + answers.describe(answers.result(con, study, "classification", s.version(), p), p),
+        "category is right. " + (answers.describe(answers.result(con, study, "classification", s.version(), p), p)
+                                 if p.human_check else NO_HUMAN),
         "- Studies without full text were classified from title and abstract only.",
         "- An empty or sparse cell is a candidate gap: it may also reflect the search, the scheme or a lack of benefit.", "",
         f"Study selection: see [flow.md](flow.md)."]

@@ -14,7 +14,7 @@ from ..export import bibkey
 from ..llm import chat_model
 from ..task import Task
 from . import answers
-from .protocol import Protocol, folder
+from .protocol import NO_HUMAN, Protocol, folder
 from .screen import WORKERS, _parallel, included, require_screened, unchecked
 
 SCORE = {"yes": 1.0, "partial": 0.5, "no": 0.0}
@@ -77,7 +77,7 @@ def studies(con, study: str, p: Protocol, force: bool = False) -> list[dict]:
     if phase != "fulltext" or not rows:
         raise SystemExit("lit-review: a SLR exige a triagem por texto completo (study fetch, study screen fulltext).")
     pending = unchecked(con, study, "fulltext", p)
-    if pending and not force:
+    if pending and p.human_check and not force:
         raise SystemExit(f"lit-review: confira a amostra do texto completo (study sample fulltext); rodadas pendentes: {pending}. "
                          "--force ignora.")
     return rows
@@ -222,7 +222,9 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
     method = [*([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
-              "This systematic literature review follows a protocol approved before study selection (Kitchenham and Charters).", "",
+              "This systematic literature review follows a protocol approved before study selection (Kitchenham and Charters)."
+              if p.human_check else "This automated review follows the steps of a systematic literature review (Kitchenham and "
+              f"Charters) with a protocol fixed before study selection. {NO_HUMAN}", "",
               "**Research questions**", "", *[f"- RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1)], "",
               "**PICOC**", "", *[f"- {k}: {x or 'not defined'}" for k, x in p.picoc.model_dump().items()], "",
               "**Inclusion criteria**", "", *[f"- I{i}: {x}" for i, x in enumerate(p.inclusion, 1)], "",
@@ -256,13 +258,14 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
         reported = sum(1 for r in papers if (a := data.get(r["id"], {}).get(f"F{i}")) and a["verified"] and a["value"] != "not reported")
         tables += ["", f"Reported and confirmed in {reported} of {len(papers)} studies.", ""]
     unconfirmed = sum(not a["verified"] for x in data.values() for a in x.values())
+    checks = ["- Selection, quality assessment, extraction and synthesis were performed by language models; only random samples "
+              "were verified by a human, which is not equivalent to independent human double review.",
+              *[f"- {name} — {answers.describe(answers.result(con, study, kind, v[kind], p), p)}"
+                for kind, name in (("quality", "Quality assessment"), ("extraction", "Data extraction"))],
+              *[f"- {name}: {'not completed' if not s else format(s['error'], '.1%') + ' disagreement in ' + str(s['n']) + ' sampled records'}."
+                for name, s in (("Title and abstract screening sample", t["sample"]), ("Full-text screening sample", f["sample"]))]]
     threats = [*(["- PILOT RUN: the search was truncated; no conclusion can be drawn."] if p.pilot else []),
-               "- Selection, quality assessment, extraction and synthesis were performed by language models; only random samples "
-               "were verified by a human, which is not equivalent to independent human double review.",
-               *[f"- {name} — {answers.describe(answers.result(con, study, kind, v[kind], p), p)}"
-                 for kind, name in (("quality", "Quality assessment"), ("extraction", "Data extraction"))],
-               *[f"- {name}: {'not completed' if not s else format(s['error'], '.1%') + ' disagreement in ' + str(s['n']) + ' sampled records'}."
-                 for name, s in (("Title and abstract screening sample", t["sample"]), ("Full-text screening sample", f["sample"]))],
+               *(checks if p.human_check else [f"- {NO_HUMAN}"]),
                f"- {f['not_retrieved']} studies selected by abstract could not be retrieved and are not covered.",
                f"- {unconfirmed} extracted values could not be confirmed and are marked as such."]
     summary = "; ".join(f"P{r['id']}={total.get(r['id'], 0):g}" for r in papers)
@@ -279,7 +282,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
         if missing:
             raise SystemExit(f"lit-review: {len(missing)} estudos sem {kind}; rode study {command}.")
         r = answers.result(con, study, kind, v[kind], p)
-        if not force and (not r or not r["passed"]):
+        if p.human_check and not force and (not r or not r["passed"]):
             raise SystemExit(f"lit-review: confira a amostra (study sample {kind}, study check {kind}); --force ignora.")
     method, tables, threats, summary = sections(con, study, p, papers)
     out = folder(root, study)
@@ -298,7 +301,8 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     write_flow(con, root, study, p)
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(
         ids=[r["id"] for r in papers], out=out, research_questions=p.research_questions, methodology=method, tables=tables,
-        threats=threats, quality_scores=summary, quality_max=len(p.quality)))
+        threats=threats, quality_scores=summary, quality_max=len(p.quality),
+        note="" if p.human_check else NO_HUMAN))
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "slr", [r["id"] for r in papers], str(protocol_version))
     return result

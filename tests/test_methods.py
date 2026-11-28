@@ -17,7 +17,8 @@ def make(**kw):
     base = dict(methods=["slr", "mapping", "snowballing"], question="Can softmax be approximated?", research_questions=["Which units?"],
                 picoc={"population": "transformers", "intervention": "approximation", "outcome": "energy"},
                 inclusion=["About softmax hardware."], exclusion=["Training only."], quality=["Is the baseline fair?", "Is energy measured?"],
-                extraction=["energy reduction", "technology node"], known_papers=["Seed paper about softmax units"], sample_min=100)
+                extraction=["energy reduction", "technology node"], known_papers=["Seed paper about softmax units"], sample_min=100,
+                human_check=True)
     return protocol.Protocol(**(base | kw))
 
 
@@ -264,6 +265,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     monkeypatch.setattr(survey, "index_candidate", lambda *a: 1)
     cfg = {"models": {"candidate": "A", "advisor": "C", "reviewer": "B"}}
     out = slr.report(con, tmp_path, "main", p, cfg, quiet, force=True)
+    assert "No human verification" not in (tmp_path / "outputs" / "main" / "slr.md").read_text()
     doc = (tmp_path / "outputs" / "main" / "slr.md").read_text()
     assert out["references"] == 2 and out["core"] == 0 and out["related"] == 2 and out["off"] == 0
     for expected in ("Answers to the research questions", "Threats to validity", "### Study quality", "1.5/2", "### F1: energy reduction",
@@ -272,6 +274,15 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     assert "Appendix B" not in doc and "included or undecided" not in doc and "flow.md" in doc
     assert "@P" not in doc and any("STUDY QUALITY" in x and "P1=1.5" in x for x in prompts)
     assert (tmp_path / "outputs" / "main" / "quality.csv").exists() and not (tmp_path / "outputs" / "review.md").exists()
+    titles = []
+    monkeypatch.setattr(survey, "chat_model", lambda name, system, user, schema, log=None, **kw: (
+        schema(title="Softmax: A Systematic Review", question="q2") if schema is survey.Frame else fake_model(name, system, user, schema)))
+    prompts.clear()
+    con.execute("DELETE FROM survey")
+    slr.report(con, tmp_path, "main", p.model_copy(update={"human_check": False}), cfg, titles.append)
+    doc = (tmp_path / "outputs" / "main" / "slr.md").read_text()
+    assert doc.startswith("# Softmax: An Automated Review")
+    assert "No human verification" in doc.split("## ")[0] and any("never call this work a systematic review" in x for x in prompts)
 
 
 def test_amostra_cobre_artigos_novos(tmp_path):

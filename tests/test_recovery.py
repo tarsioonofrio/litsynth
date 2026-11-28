@@ -10,7 +10,8 @@ BIG = '("softmax") AND (hardware)'
 
 def make(**kw):
     base = dict(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
-                queries=[{"source": "openalex", "query": BIG}, {"source": "arxiv", "query": "abs:softmax"}], max_per_query=100)
+                queries=[{"source": "openalex", "query": BIG}, {"source": "arxiv", "query": "abs:softmax"}], max_per_query=100,
+                human_check=True)
     return protocol.Protocol(**(base | kw))
 
 
@@ -44,6 +45,7 @@ def drive(con, tmp_path, replies, cfg=None):
 
     g = guide.Guide(con, tmp_path, cfg or {"models": {"advisor": "claude:sonnet"}}, ask=ask, say=said.append)
     g.sleep = lambda s: None
+    g.attended = True
     return g, said, menus
 
 

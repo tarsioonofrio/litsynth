@@ -112,7 +112,7 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
 
     monkeypatch.setattr(screen, "chat_model", broken)
     monkeypatch.setattr(recovery, "chat_model", broken)
-    replies = iter(["minha pergunta", "1 3", "Seed paper about softmax units", "", "a", "", "p"])
+    replies = iter(["minha pergunta", "", "1 3", "Seed paper about softmax units", "", "a", "", "p"])
     said: list[str] = []
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     assert seen["methods"] == ["mapping", "snowballing"] and "Known paper given by the user: Seed paper" in seen["request"]

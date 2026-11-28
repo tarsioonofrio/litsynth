@@ -131,7 +131,7 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
     """models: {"A": candidate, "B": reviewer, "C": advisor}. Retomável: só julga o que falta."""
     if len(runs(con, study, p)) < len(p.queries):
         raise SystemExit("lit-review: a busca está incompleta; rode study search até todas as consultas terminarem.")
-    if phase == "fulltext" and not force:
+    if phase == "fulltext" and p.human_check and not force:
         pending = unchecked(con, study, "title", p)
         if pending:
             raise SystemExit("lit-review: confira a amostra de título/resumo antes (study sample title, study check title); "

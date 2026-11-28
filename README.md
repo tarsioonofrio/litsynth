@@ -177,8 +177,8 @@ lit-review
 ```
 
 Num projeto novo a pesquisa já começa (é o mesmo que digitar `/auto` no chat); numa pasta sem projeto, o comando oferece criá-lo.
-O programa pergunta a questão e os métodos (mapeamento, revisão sistemática, snowballing) e conduz o resto, parando quando precisa
-de você: aprovar o protocolo, conferir amostras (`s` ou `n`) ou resolver um problema. `p` ou `Ctrl+C` pausa; `/auto` retoma.
+O programa pergunta o que você quer pesquisar, mostra o plano e, depois do seu `a`, faz o resto sozinho até o relatório.
+`Ctrl+C` pausa; `/auto` retoma.
 
 Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a
 100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em
@@ -384,12 +384,17 @@ Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das 
 ## Estudos com método (SLR, mapeamento, snowballing)
 Antes de aprovar o protocolo, o programa mostra o tamanho estimado do trabalho e oferece o **modo piloto** (`t`).
 
-O plano aparece resumido em português: aprove (`a`), veja os detalhes (`d`), ensaie com poucos artigos (`t`) ou **escreva o
-que quer mudar**. As etapas são numeradas, e `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
+**Como uma pesquisa automática:** você diz o que quer pesquisar e o que considerar, confirma o plano e recebe o relatório. O plano
+aparece resumido em português: comece (`a`), veja os detalhes (`d`), ensaie com poucos artigos (`t`) ou **escreva o que quer
+mudar**. Depois disso o programa decide sozinho (inclusive correções da busca, registradas no histórico) e só para se não houver
+saída segura.
+
+O relatório dirá que **não houve verificação humana**: serve para explorar um tema, não como revisão sistemática publicável. Para
+isso, tecle `c` no plano: o programa passa a pedir a conferência de amostras e as aprovações. As etapas são numeradas, e `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
 
 **Modo automático.** `/auto` no chat (ou `lit-review auto`) pergunta a questão e os métodos, executa as etapas em
-sequência e só para quando precisa de você: aprovar o protocolo e as facetas, conferir amostras no próprio terminal (um item por
-vez: `s`, `n` ou `p` para pausar) ou resolver um problema. Antes de etapas longas pede um Enter. `Ctrl+C` pausa; chamar de novo
+sequência. Com a conferência ligada (`c`), pede aprovações, amostras no próprio terminal (um item por vez: `s`, `n` ou `p`) e um
+Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
 **Quando algo falha**, o `/auto` repete sozinho o que é passageiro (rede, base indisponível). Para o resto, o Advisor explica e

@@ -130,4 +130,4 @@ def test_auto_alterna_piloto_e_mostra_tamanho(tmp_path, monkeypatch):
     guide.run(con, tmp_path, {"models": {}}, "main", ask=lambda p: next(replies), say=said.append)
     p = protocol.require(con, "main")
     assert p.pilot == guide.PILOT_SIZE and p.sample_min == guide.PILOT_SAMPLE
-    assert any("Seu trabalho: conferir amostras" in s for s in said) and any("MODO PILOTO" in s for s in said)
+    assert any("sem pedir conferência" in s for s in said) and any("MODO PILOTO" in s for s in said)

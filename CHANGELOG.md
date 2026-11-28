@@ -2,6 +2,10 @@
 
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
+## Não lançado
+- `/auto` funciona como uma pesquisa automática: poucas perguntas, confirma o plano e entrega o relatório, sem conferência artigo
+  por artigo; o relatório declara que não houve verificação humana. A conferência por amostra é opcional (`c` no plano).
+
 ## 0.3.0
 - Uso mais simples: `lit-review` sozinho prepara e abre tudo; plano resumido em português, ajustado escrevendo o que se quer
   mudar; etapas numeradas; `/help` mostra só o principal (`/help tudo` traz o fluxo manual).

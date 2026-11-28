@@ -15,6 +15,11 @@
 - Ao publicar uma versão: atualizar `__version__`, `version` do `pyproject.toml`, `uv lock` e o `CHANGELOG.md`; commit; tag anotada
   `vX.Y.Z` e `git push --follow-tags` (só quando o usuário pedir).
 
+## Produto
+- O `/auto` é autônomo por padrão (decisão do usuário, 28/11/2026): sem conferência artigo por artigo. Todo relatório sem
+  verificação humana tem de declarar isso (`protocol.NO_HUMAN`) e não se apresentar como revisão sistemática. A conferência por
+  amostra é opcional (`human_check`).
+
 ## Instalação
 - Para instalar para um usuário, siga a seção "Instalação" do `README.md` inteira, inclusive "Instruções para o agente". Mantenha-a em dia quando mudar
   dependências, variáveis de ambiente, modelos padrão ou o primeiro uso.

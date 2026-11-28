@@ -657,6 +657,7 @@ class StudyReport:
     threats: str
     quality_scores: str
     quality_max: int
+    note: str = ""  # ressalva obrigatória (ex.: sem verificação humana): vai no topo e orienta resumo e introdução
 
 
 def _prepare(w: Writer):
@@ -716,7 +717,13 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
               for k, v in (("core", "core"), ("related", "related"), ("off", "off_topic"))}}
     say("  discussão, lacunas, introdução, conclusão e resumo")
     extra = {"background": background}
-    extra |= w.closing(sections, frame, f"Corpus: {counts['core']} core and {counts['related']} related works read in full.")
+    corpus_note = f"Corpus: {counts['core']} core and {counts['related']} related works read in full."
+    if study and study.note:
+        corpus_note += (f" IMPORTANT: {study.note} State this in the abstract and introduction, and never call this work a "
+                        "systematic review.")
+        title = re.sub(r"(?i)\ba systematic\b", "An Automated", frame.title)
+        frame = frame.model_copy(update={"title": re.sub(r"(?i)\bsystematic\b", "Automated", title)})
+    extra |= w.closing(sections, frame, corpus_note)
     draft = [("Abstract", extra["abstract"]), ("Introduction", extra["introduction"]), ("Background", extra["background"] or ""),
              *[(s["heading"], f"{s['overview']}\n\n{s['discussion']}\n\n### Synthesis\n\n{s['synthesis']}") for s in sections],
              *([("Answers to the research questions", extra["answers"])] if study else []),
@@ -747,6 +754,8 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
         ("Threats to validity" if study else "Limitations of this review", limitations, "before-conclusion")])
     status = "Approved by the independent reviewer." if not w.open_issues else \
         f"NOT fully approved: {len(w.open_issues)} paragraphs have open reviewer warnings (see review_checks.md)."
+    if study and study.note:
+        status = f"{status} {study.note}"
     L = [f"# {frame.title}", "", f"> Machine-generated draft. {status} Verify claims against the cited papers before using them.", "",
          assembled, ""]
     body, order = number_citations(dollar_math("\n".join(L)))

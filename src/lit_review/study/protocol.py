@@ -13,6 +13,8 @@ from ..tools.search.common import norm_doi, norm_title
 
 METHODS = {"slr": "slr", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
+NO_HUMAN = ("No human verification: study selection and data were produced by language models and were not checked by a person. "
+            "The result is an automated, AI-assisted review, not a systematic review in the methodological sense.")
 NO_SCOPUS = ("há consultas ao Scopus, mas ELSEVIER_API_KEY não está definida: configure a chave em ~/.config/lit-review/env "
              "ou retire essas consultas")
 
@@ -53,6 +55,7 @@ class Protocol(BaseModel):
     max_per_query: int = 2000
     summary: str = ""  # resumo em português, escrito pelo Advisor para a aprovação
     summary_of: str = ""  # a que conteúdo o resumo se refere (não é mostrado se o protocolo mudar por fora)
+    human_check: bool = False  # True: a pessoa confere amostras (exigido para chamar o resultado de revisão sistemática)
     pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
@@ -156,7 +159,7 @@ def propose(root: Path, study: str, methods: list[str], request: str, model: str
         setattr(p, name, [re.sub(r"^\s*(?:[MR]Q|QA|[IEQF])\d+\s*[:.)-]\s*", "", t) for t in getattr(p, name)])
     p.known_papers = [k for k in p.known_papers if norm_title(k) in said or (norm_doi(k) or "") in request.lower()]
     defaults = Protocol(methods=methods, question="x")
-    for f in ("pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("human_check", "pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     p.summary_of = p.summary_key() if p.summary.strip() else ""
     path = folder(root, study) / "protocol.json"
@@ -211,7 +214,8 @@ def render(con, study: str) -> str:
     if any(p.picoc.model_dump().values()):
         L += ["## PICOC", *(f"- {k}: {v or '—'}" for k, v in p.picoc.model_dump().items()), ""]
     L += ["## Queries", *(f"- {q.source}: `{q.query}`" for q in p.queries), "",
-          f"Years: {p.year_from or '—'} to {p.year_to or '—'}. Verification sample: {p.sample_fraction:.0%} (at least {p.sample_min}); "
-          f"maximum error {p.max_error:.0%}; seed {p.seed}.", "", "## History",
+          f"Years: {p.year_from or '—'} to {p.year_to or '—'}. " + (
+              f"Human verification sample: {p.sample_fraction:.0%} (at least {p.sample_min}); maximum error {p.max_error:.0%}; "
+              f"seed {p.seed}." if p.human_check else NO_HUMAN), "", "## History",
           *(f"- v{r['version']} ({r['ts']} UTC): {r['reason']}" for r in rows), ""]
     return "\n".join(L)
