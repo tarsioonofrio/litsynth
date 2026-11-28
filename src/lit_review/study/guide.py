@@ -246,7 +246,7 @@ class Guide:
             self.show_protocol(p)
             if p.queries:
                 self.say("Consultas (resultados em cada base):")
-                for q in p.queries:
+                for q in (q for q in p.queries if q.source in protocol.available()):
                     try:
                         total = search.count(q)
                         note = f"{total}{' ACIMA DO LIMITE' if total > p.max_per_query else ''}"
@@ -258,8 +258,15 @@ class Guide:
             if p.problems():
                 self.say("Falta resolver antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
                 del options["a"]
+            if protocol.missing_key(p):
+                self.say(f"Atenção: {protocol.NO_SCOPUS}.")
+                options.pop("a", None)
+                options = {"s": "retirar as consultas do Scopus", **options}
             got = self.choose("Protocolo:", options)
-            if got == "e":
+            if got == "s":
+                kept = [q for q in p.queries if q.source != "scopus"]
+                path.write_text(p.model_copy(update={"queries": kept}).model_dump_json(indent=2))
+            elif got == "e":
                 self.edit(path)
             elif got == "r":
                 change = self.ask("O que mudar?\n> ")

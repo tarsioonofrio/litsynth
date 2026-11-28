@@ -21,13 +21,12 @@ def _find_chrome() -> str:
     for c in ("chromium", "chromium-browser", "google-chrome-stable"):
         if p := shutil.which(c):
             return p
-    roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH"), "/sim/tarsio.onofrio/etc/playwright",
-             str(Path.home() / ".cache/ms-playwright")]
+    roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH"), str(Path.home() / ".cache/ms-playwright")]
     for r in filter(None, roots):
         hits = sorted(Path(r).glob("chromium-*/chrome-linux*/chrome"))
         if hits:
             return str(hits[-1])
-    raise RuntimeError("Chromium/Chrome não encontrado (defina LIT_REVIEW_CHROME)")
+    raise RuntimeError("Chromium/Chrome não encontrado (instale com o playwright, ver Instalação no README, ou defina LIT_REVIEW_CHROME)")
 
 
 def start(port: int = 9222, profile: Path | None = None, proxy: str | None = None,

@@ -111,6 +111,9 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
             say("Pendências antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
         return
     if a.action == "approve":
+        draft = protocol.folder(root, a.study) / "protocol.json"
+        if draft.exists() and '"scopus"' in draft.read_text() and "scopus" not in protocol.available():
+            raise SystemExit(f"lit-review: {protocol.NO_SCOPUS}.")
         version, changed = protocol.approve(con, root, a.study, a.reason)
         say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
         return

@@ -56,6 +56,7 @@ def _main() -> None:
     i = sub.add_parser("init", help="inicia um projeto na pasta atual (ou em PATH)")
     i.add_argument("path", nargs="?", default=".")
     i.add_argument("--name")
+    i.add_argument("--default-models", action="store_true", help="não detecta os programas instalados: usa os três papéis padrão")
     sub.add_parser("status", help="resumo do projeto")
     f = sub.add_parser("fetch", help="baixa o PDF de um DOI/arXiv/URL")
     f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
@@ -100,11 +101,21 @@ def _main() -> None:
         a, rest = ap.parse_args(argv), []
 
     if a.cmd == "init":
+        models, notes = {}, []
+        if not a.default_models and not (Path(a.path) / "lit-review.toml").exists():
+            from . import accounts
+            print("Verificando os programas de modelos...")
+            models, notes = accounts.choose_models(accounts.detect())
         try:
-            p = project.init(Path(a.path), a.name)
+            p = project.init(Path(a.path), a.name, models)
         except FileExistsError as e:
             sys.exit(f"lit-review: {e}")
+        if models:
+            print("Modelos: " + ", ".join(f"{r} = {m}" for r, m in models.items()))
+        for note in notes:
+            print(f"  aviso: {note}")
         print(f"Projeto criado em {p}\n  lit-review.toml  .env  plan.md  lit-review.db  pdfs/ inbox/ cache/ outputs/")
+        print("Confira com: lit-review doctor --deep")
         return
 
     if a.cmd in ("doctor", "debug"):

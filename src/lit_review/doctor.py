@@ -12,6 +12,14 @@ import httpx
 from . import __version__, obs
 
 ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
+ENV_HELP = {
+    "ELSEVIER_API_KEY": "opcional: sem ela não há Scopus; chave em https://dev.elsevier.com, no arquivo ~/.config/lit-review/env",
+    "SEMANTIC_SCHOLAR_API_KEY": "opcional: reduz recusas por limite de requisições (verificação e snowballing)",
+    "PROXY_USER": "só fora da rede da instituição", "PROXY_PASS": "só fora da rede da instituição",
+    "PROXY_HOST": "só fora da rede da instituição (formato host:porta)",
+    "OPENALEX_EMAIL": "opcional",
+}
+EMBED_HELP = 'confira base_url/model/chave em [embedding], ou use model = "builtin:bge-m3-int8"'
 
 
 def git_rev() -> str:
@@ -34,18 +42,19 @@ def _ver(pkg: str) -> str:
 def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
     res: list[dict] = []
 
-    def add(name: str, status: str, detail: str = "") -> None:
-        res.append({"name": name, "status": status, "detail": detail})
+    def add(name: str, status: str, detail: str = "", fix: str = "") -> None:
+        res.append({"name": name, "status": status, "detail": detail, "fix": "" if status == "ok" else fix})
 
     add("versões", "ok", f"lit-review {__version__} git {git_rev()}; python {os.sys.version.split()[0]}; browser-use {_ver('browser-use')}; "
         f"playwright {_ver('playwright')}; httpx {_ver('httpx')}; pymupdf {_ver('pymupdf')}")
     if not root or not cfg:
-        add("projeto", "fail", "nenhum lit-review.toml encontrado a partir do diretório atual")
+        add("projeto", "fail", "nenhum lit-review.toml encontrado a partir do diretório atual",
+            "entre na pasta de um projeto ou crie um com: lit-review init")
         return res
     add("projeto", "ok", f"{cfg.get('name')} em {root}")
     for n in ENV_NAMES:
         v = os.environ.get(n)
-        add(f"env {n}", "ok" if v else "warn", f"definida ({len(v)} caracteres)" if v else "não definida")
+        add(f"env {n}", "ok" if v else "warn", f"definida ({len(v)} caracteres)" if v else "não definida", ENV_HELP.get(n, ""))
 
     # banco
     try:
@@ -56,26 +65,38 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         counts = {t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tabs}
         add("banco", "ok" if ic == "ok" else "fail", f"integrity_check={ic}; {counts}")
     except Exception as e:  # noqa: BLE001
-        add("banco", "fail", f"{type(e).__name__}: {e}")
+        add("banco", "fail", f"{type(e).__name__}: {e}", "rode lit-review debug e envie o arquivo gerado")
 
     # CLIs dos modelos hosted
-    from . import backends
+    from . import accounts, backends
+    states: dict[str, str] = {}
     for role in ("advisor", "candidate", "reviewer"):
         spec = cfg["models"].get(role) or ""
         provider, name, effort = backends.parse(spec)
         if provider == "local":
             continue
-        exe = backends.find_cli(provider)
-        add(f"modelo {role}", "ok" if exe else "fail", f"{spec} -> {exe or 'CLI não encontrado'}")
+        if provider not in states:
+            states[provider] = accounts.status(provider)
+        state, exe = states[provider], backends.find_cli(provider)
+        other = f"ou troque o papel '{role}' no lit-review.toml"
+        if state == "no-cli":
+            add(f"modelo {role}", "fail", f"{spec} -> CLI não encontrado", f"{accounts.how_to_fix(provider, state)}; {other}")
+        elif state == "no-login":
+            add(f"modelo {role}", "fail", f"{spec} -> instalado, mas sem login", f"{accounts.how_to_fix(provider, state)}; {other}")
+        else:
+            note = "login conferido" if state == "ok" else "não consegui conferir o login (use --deep)"
+            add(f"modelo {role}", "ok" if state == "ok" else "warn", f"{spec} -> {exe}; {note}", "lit-review doctor --deep")
         if exe and deep:  # consome uma chamada da assinatura
             try:
                 t = time.time()
                 r = backends.run(spec, [{"role": "user", "content": "Responda apenas: ok"}])
                 add(f"modelo {role} (chamada real)", "ok", f"{r[:40]!r} em {time.time() - t:.1f}s")
             except Exception as e:  # noqa: BLE001
-                add(f"modelo {role} (chamada real)", "fail", f"{type(e).__name__}: {str(e)[:300]}")
+                add(f"modelo {role} (chamada real)", "fail", f"{type(e).__name__}: {str(e)[:300]}",
+                    f"confira se a assinatura inclui o modelo e refaça o login: {accounts.LOGIN[provider]}")
 
-    # broker de modelos
+    # broker de modelos (só é indispensável se algum papel usa modelo local)
+    local = any(backends.parse(cfg["models"].get(r) or "")[0] == "local" for r in ("advisor", "candidate", "reviewer"))
     base = os.environ.get("LLM_BASE_URL") or cfg["models"]["base_url"]
     ids: set[str] = set()
     try:
@@ -90,9 +111,14 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         for role in ("advisor", "candidate", "reviewer", "browser"):
             provider, name, _ = backends.parse(cfg["models"].get(role) or "")
             if name and provider == "local":
-                add(f"modelo {role}", "ok" if name in ids else "warn", f"{name} {'disponível' if name in ids else 'NÃO listado no broker'}")
+                add(f"modelo {role}", "ok" if name in ids else "warn", f"{name} {'disponível' if name in ids else 'NÃO listado no broker'}",
+                    "sem modelo local o download direto continua; baixe à mão o que faltar" if role == "browser"
+                    else f"carregue o modelo no servidor ou troque '{role}' no lit-review.toml")
     except Exception as e:  # noqa: BLE001
-        add("broker de modelos", "fail", f"{base}: {type(e).__name__}: {e} (túnel SSH/serviço fora do ar?)")
+        add("broker de modelos", "fail" if local else "warn", f"{base}: {type(e).__name__}: {e} "
+            + ("(túnel SSH/serviço fora do ar?)" if local else
+               "(opcional: só o agente de navegador usa; sem ele, o download direto continua)"),
+            "suba o servidor de modelos em base_url ou use modelos hosted nos três papéis" if local else "nada a fazer")
 
     # embeddings
     from .embed import embed, headers
@@ -109,10 +135,11 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
                 add("embeddings", "ok", f"{emodel} (no próprio programa), modelo presente em {where}")
             else:
                 add("embeddings", "warn", f"{emodel}: modelo ainda não baixado; vem na primeira indexação (ou doctor --deep) "
-                                          f"para {where}")
+                                          f"para {where}", "nada a fazer agora; para baixar já: lit-review doctor --deep")
         except Exception as e:  # noqa: BLE001
             obs.error("doctor.embeddings", e, model=emodel)
-            add("embeddings", "fail", f"{type(e).__name__}: {e}")
+            add("embeddings", "fail", f"{type(e).__name__}: {e}",
+                "confira rede e espaço em disco; a pasta do modelo muda com LIT_REVIEW_MODELS")
     else:
         ebase = os.environ.get("EMBED_BASE_URL") or cfg["embedding"]["base_url"]
         try:
@@ -120,9 +147,9 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
             r = httpx.post(f"{ebase}/embeddings", json={"model": emodel, "input": ["teste"]}, headers=headers(), timeout=60)
             dim = len(r.json()["data"][0]["embedding"]) if r.status_code == 200 else None
             add("embeddings", "ok" if dim else "fail", f"{emodel} -> HTTP {r.status_code}, dimensão {dim}, {time.time() - t:.1f}s"
-                + ("" if dim else f"; corpo: {r.text[:200]}"))
+                + ("" if dim else f"; corpo: {r.text[:200]}"), EMBED_HELP)
         except Exception as e:  # noqa: BLE001
-            add("embeddings", "fail", f"{ebase}: {type(e).__name__}: {e}")
+            add("embeddings", "fail", f"{ebase}: {type(e).__name__}: {e}", EMBED_HELP)
 
     # Chrome / CDP
     cdp = os.environ.get("CHROME_CDP_URL") or cfg["browser"]["cdp_url"]
@@ -131,7 +158,13 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         pages = [t for t in httpx.get(f"{cdp}/json", timeout=3).json() if t.get("type") == "page"]
         add("Chrome (CDP)", "ok", f"{cdp}: {v.get('Browser')}; {len(pages)} aba(s)")
     except Exception as e:  # noqa: BLE001
-        add("Chrome (CDP)", "warn", f"{cdp}: {type(e).__name__} (rode `lit-review browser start --proxy host:porta`)")
+        add("Chrome (CDP)", "warn", f"{cdp}: nenhum navegador aberto ({type(e).__name__})",
+            "nada a fazer: o download de PDFs abre o navegador sozinho")
+    try:
+        from .tools.chrome import _find_chrome
+        add("navegador instalado", "ok", _find_chrome())
+    except RuntimeError as e:
+        add("navegador instalado", "fail", str(e), '"$(uv tool dir)/lit-review/bin/playwright" install chromium')
 
     # proxy institucional (via encaminhador local; não consome cota de API)
     host, u, p = os.environ.get("PROXY_HOST"), os.environ.get("PROXY_USER"), os.environ.get("PROXY_PASS")
@@ -148,12 +181,14 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
             except Exception as e:  # noqa: BLE001
                 add(f"proxy -> {target}", "fail", f"{type(e).__name__}: {e}")
     else:
-        add("proxy institucional", "warn", "PROXY_HOST/PROXY_USER/PROXY_PASS incompletos (necessário para IEEE/ACM e Scopus fora da rede da instituição)")
+        add("proxy institucional", "warn", "PROXY_HOST/PROXY_USER/PROXY_PASS incompletos (necessário para IEEE/ACM e Scopus fora da rede da instituição)",
+            "só fora da rede da instituição: preencha as três em ~/.config/lit-review/env")
 
     # disco
     du = shutil.disk_usage(root)
     pdfs = list((root / "pdfs").glob("*.pdf")) if (root / "pdfs").exists() else []
-    add("disco", "ok" if du.free > 2e9 else "warn", f"{du.free / 1e9:.1f} GB livres; {len(pdfs)} PDFs ({sum(f.stat().st_size for f in pdfs) / 1e6:.0f} MB)")
+    add("disco", "ok" if du.free > 2e9 else "warn", f"{du.free / 1e9:.1f} GB livres; {len(pdfs)} PDFs ({sum(f.stat().st_size for f in pdfs) / 1e6:.0f} MB)",
+        "libere espaço antes de baixar PDFs e modelos")
 
     if deep:  # consome 1 requisição de cada API
         from .tools.search import scopus, semanticscholar
@@ -167,11 +202,14 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
 
     # falhas recentes
     errs = [e for e in obs.read_events(500) if e.get("kind") == "error"]
-    add("erros recentes", "ok" if not errs else "warn", f"{len(errs)} evento(s) de erro nos últimos registros"
+    add("erros recentes", "ok" if not errs else "warn", fix="se algo falhou, rode lit-review debug", detail=f"{len(errs)} evento(s) de erro nos últimos registros"
         + (f"; mais recente: {errs[-1].get('where')} {errs[-1].get('type')}: {str(errs[-1].get('message'))[:120]}" if errs else ""))
     return res
 
 
 def render(res: list[dict]) -> str:
     icon = {"ok": "OK  ", "warn": "AVISO", "fail": "FALHA"}
-    return "\n".join(f"[{icon[r['status']]}] {r['name']}: {r['detail']}" for r in res)
+    lines = [f"[{icon[r['status']]}] {r['name']}: {r['detail']}" + (f"\n        -> {r['fix']}" if r.get("fix") else "") for r in res]
+    bad = sum(r["status"] == "fail" for r in res)
+    lines.append(f"\n{bad} item(ns) com FALHA: siga as indicações em '->' e rode de novo." if bad else "\nNenhuma falha.")
+    return "\n".join(lines)

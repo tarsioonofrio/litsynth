@@ -1,5 +1,6 @@
 """Um projeto é uma pasta com lit-review.toml. `lit-review init` cria a estrutura."""
 import os
+import re
 import shutil
 import tomllib
 from pathlib import Path
@@ -51,13 +52,16 @@ def find_root(start: Path | None = None) -> Path | None:
     return None
 
 
-def init(path: Path, name: str | None = None) -> Path:
+def init(path: Path, name: str | None = None, models: dict | None = None) -> Path:
     path = path.resolve()
     path.mkdir(parents=True, exist_ok=True)
     cfg = path / "lit-review.toml"
     if cfg.exists():
         raise FileExistsError(f"{cfg} já existe")
-    cfg.write_text(CONFIG.format(name=name or path.name))
+    text = CONFIG.format(name=name or path.name)
+    for role, spec in (models or {}).items():  # papéis conforme os programas disponíveis nesta máquina
+        text = re.sub(rf'(?m)^{role} = "[^"]*"', f'{role} = "{spec}"', text)
+    cfg.write_text(text)
     for d in ("pdfs", "inbox", "cache", "outputs"):
         (path / d).mkdir(exist_ok=True)
     env = path / ".env"
@@ -83,7 +87,10 @@ def embedding_settings(e: dict) -> tuple[str, str, str]:
 
 
 def load(root: Path) -> dict:
+    blank = {k for k, v in dotenv_values(root / ".env").items() if not v and k not in os.environ}
     load_dotenv(root / ".env")
+    for k in blank:  # linha vazia do modelo de .env não pode esconder o valor do arquivo global
+        os.environ.pop(k, None)
     obs.register_secrets({k: v for k, v in dotenv_values(root / ".env").items() if v})
     cfg = tomllib.loads((root / "lit-review.toml").read_text())
     for f in cfg.get("env", {}).get("files", []):

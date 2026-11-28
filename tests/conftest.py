@@ -1,7 +1,7 @@
 """Isola os testes da máquina: sem credenciais globais e sem baixar ou carregar modelos de embeddings."""
 import pytest
 
-from lit_review import embed_builtin
+from lit_review import accounts, embed_builtin
 
 
 @pytest.fixture(autouse=True)
@@ -15,3 +15,9 @@ def _isolado(monkeypatch, tmp_path):
         raise AssertionError(f"teste tentou carregar o modelo embutido {name}")
 
     monkeypatch.setattr(embed_builtin, "_load", blocked)
+    monkeypatch.setenv("ELSEVIER_API_KEY", "chave-de-teste")  # a rede é simulada; testes sem Scopus removem a variável
+
+    def no_cli(args):
+        raise OSError("testes não consultam os programas da máquina")
+
+    monkeypatch.setattr(accounts, "_run", no_cli)

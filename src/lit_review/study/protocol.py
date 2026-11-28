@@ -1,6 +1,7 @@
 """Protocolo de um estudo: o Advisor propõe, o usuário edita e aprova; aprovado, só muda com versão nova e motivo."""
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Literal
@@ -12,6 +13,17 @@ from ..tools.search.common import norm_doi, norm_title
 
 METHODS = {"slr": "slr", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
+NO_SCOPUS = ("há consultas ao Scopus, mas ELSEVIER_API_KEY não está definida: configure a chave em ~/.config/lit-review/env "
+             "ou retire essas consultas")
+
+
+def available() -> tuple[str, ...]:
+    """Bases utilizáveis nesta máquina (o Scopus exige chave)."""
+    return tuple(d for d in DATABASES if d != "scopus" or os.environ.get("ELSEVIER_API_KEY"))
+
+
+def missing_key(p: "Protocol") -> bool:
+    return "scopus" not in available() and any(q.source == "scopus" for q in p.queries)
 
 
 class Query(BaseModel):
@@ -123,8 +135,10 @@ def require(con, study: str) -> Protocol:
 
 def propose(root: Path, study: str, methods: list[str], request: str, model: str, log=None) -> Path:
     """Rascunho do Advisor em outputs/<estudo>/protocol.json (não aprova nada)."""
-    p = chat_model(model, SYSTEM, f"Methods chosen by the user: {methods}\n\nUser request and conversation:\n{request}",
-                   Protocol, log=log)
+    bases = available()
+    p = chat_model(model, SYSTEM, f"Methods chosen by the user: {methods}\nDatabases available (write queries ONLY for these): "
+                   f"{', '.join(bases)}\n\nUser request and conversation:\n{request}", Protocol, log=log)
+    p.queries = [q for q in p.queries if q.source in bases]
     said = norm_title(request)
     p.methods = methods
     p.year_from, p.year_to = p.year_from or None, p.year_to or None

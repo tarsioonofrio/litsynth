@@ -11,6 +11,10 @@
   sempre sem ferramentas e sem configuração pessoal; nunca dar ao CLI acesso a arquivos, shell ou web.
 - Registrar queries, candidatos, inclusões, exclusões e itens não resolvidos (tabelas no SQLite).
 
+## Instalação
+- Para instalar para um usuário, siga a seção "Instalação" do `README.md` inteira, inclusive "Instruções para o agente". Mantenha-a em dia quando mudar
+  dependências, variáveis de ambiente, modelos padrão ou o primeiro uso.
+
 ## Depuração (para agentes que mantêm este código)
 - Ao receber um relato de falha, peça/leia o pacote de `lit-review debug` (ou `debug/bundle-*.md`); NÃO peça para reexecutar o comando nem
   acesso ao projeto do usuário. A causa raiz costuma estar no `where` do primeiro evento de erro e nos artefatos.
