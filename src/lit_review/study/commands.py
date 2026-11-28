@@ -9,7 +9,7 @@ ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
-HELP = """Uso normal: lit-review continue (ou /continue no chat). Etapa por etapa:
+HELP = """Uso normal: lit-review auto (ou /auto no chat). Etapa por etapa:
 study new --methods slr,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
 study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
 study show                         protocolo aprovado e histórico

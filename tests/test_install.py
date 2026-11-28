@@ -63,7 +63,7 @@ def test_sem_chave_o_scopus_nao_entra(tmp_path, monkeypatch):
     monkeypatch.setattr(protocol, "chat_model", model)
     p = protocol.Protocol.model_validate_json(protocol.propose(tmp_path, "main", ["mapping"], "pergunta", "m").read_text())
     assert [q.source for q in p.queries] == ["arxiv"] and "ONLY for these): openalex, arxiv" in seen["user"]
-    # protocolo escrito à mão com Scopus: o /continue não deixa aprovar sem a chave e oferece retirar
+    # protocolo escrito à mão com Scopus: o /auto não deixa aprovar sem a chave e oferece retirar
     (protocol.folder(tmp_path, "main") / "protocol.json").write_text(draft.model_dump_json())
     monkeypatch.setattr(search, "count", lambda q: 1)
     con = connect(tmp_path / "x.db")

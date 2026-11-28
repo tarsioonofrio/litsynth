@@ -211,14 +211,16 @@ lit-review chat
 No chat, converse sobre o tema se quiser e digite:
 
 ```
-/continue
+/auto
 ```
 
 O programa pergunta a questão e os métodos (mapeamento, revisão sistemática, snowballing) e conduz o resto, parando quando precisa
-de você: aprovar o protocolo, conferir amostras (`s` ou `n`) ou resolver um problema. `p` ou `Ctrl+C` pausa; `/continue` retoma.
+de você: aprovar o protocolo, conferir amostras (`s` ou `n`) ou resolver um problema. `p` ou `Ctrl+C` pausa; `/auto` retoma.
 
 Para o primeiro teste, escolha **só o mapeamento** e, na tela do protocolo, peça consultas estreitas (opção `r`), algo como 50 a
-100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em [Uso](#uso).
+100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em
+[Estudos com método](#estudos-com-método-slr-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
+(`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
 
 ### Atualizar
 
@@ -248,7 +250,7 @@ Os projetos (`~/revisoes`) e as credenciais (`~/.config/lit-review`) permanecem.
 | `CLI não encontrado` no `doctor` | abra um novo terminal; se estiver instalado fora do `PATH`, defina `LIT_REVIEW_CLAUDE_BIN`, `LIT_REVIEW_CODEX_BIN` ou `LIT_REVIEW_OPENCODE_BIN` no arquivo de credenciais |
 | `chamada real` falha | refaça o login daquele programa e confira se a assinatura inclui o modelo |
 | busca no Scopus recusada (401/403) | confira a chave; os resumos exigem acesso institucional |
-| PDFs que não baixam | baixe no seu navegador, salve como `<número>.pdf` em `inbox/` do projeto e rode `/continue` |
+| PDFs que não baixam | baixe no seu navegador, salve como `<número>.pdf` em `inbox/` do projeto e rode `/auto` |
 | `Chromium/Chrome não encontrado` | refaça o passo 3 |
 | embeddings falham no download | confira rede e espaço; a pasta pode ser mudada com `LIT_REVIEW_MODELS` |
 
@@ -274,7 +276,7 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
   espere.
 - **Instaladores** `curl | bash` e qualquer comando com `sudo`: explique o que faz e peça autorização antes de executar.
 - Não altere configurações de outras ferramentas, não faça commit nem push no repositório.
-- Não rode `/continue` nem `lit-review continue` por conta própria: as decisões e as conferências são da pessoa, e respondê-las
+- Não rode `/auto` nem `lit-review auto` por conta própria: as decisões e as conferências são da pessoa, e respondê-las
   invalida a revisão.
 
 **Critério de cada etapa**
@@ -282,7 +284,7 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
 | Passo | Comando de verificação | Sucesso |
 |---|---|---|
 | 1 | `uv --version` | mostra a versão |
-| 2 | `lit-review --help` | lista os comandos, incluindo `continue` |
+| 2 | `lit-review --help` | lista os comandos, incluindo `auto` |
 | 3 | `ls ~/.cache/ms-playwright` | há uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
 | 4 | `stat -c %a ~/.config/lit-review/env` | `600` |
 | 5 | `claude auth status`, `codex login status`, `opencode auth list` | cada um indica conta conectada |
@@ -375,10 +377,10 @@ Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
 ## Estudos com método (SLR, mapeamento, snowballing)
-**Uso normal: um comando.** `/continue` no chat (ou `lit-review continue`) pergunta a questão e os métodos, executa as etapas em
+**Modo automático.** `/auto` no chat (ou `lit-review auto`) pergunta a questão e os métodos, executa as etapas em
 sequência e só para quando precisa de você: aprovar o protocolo e as facetas, conferir amostras no próprio terminal (um item por
 vez: `s`, `n` ou `p` para pausar) ou resolver um problema. Antes de etapas longas pede um Enter. `Ctrl+C` pausa; chamar de novo
-retoma. Cada estudo (`/continue NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
+retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
 Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/study`), descrito a seguir.
 

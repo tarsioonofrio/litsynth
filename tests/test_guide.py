@@ -1,4 +1,4 @@
-"""/continue: um comando conduz o estudo inteiro, pausa, retoma e pede só as decisões."""
+"""/auto: um comando conduz o estudo inteiro, pausa, retoma e pede só as decisões."""
 import json
 
 from lit_review.study import answers, guide, mapping, protocol, screen, search, slr, snowball

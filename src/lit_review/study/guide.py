@@ -1,4 +1,4 @@
-"""`/continue` (e `lit-review continue`): faz o próximo passo do estudo, em sequência, e só para quando precisa do usuário.
+"""`/auto` (e `lit-review auto`): faz o próximo passo do estudo, em sequência, e só para quando precisa do usuário.
 
 Decisões do usuário: aprovar o protocolo e as facetas, conferir amostras (um item por vez, no terminal) e resolver problemas.
 Tudo é salvo a cada resposta: interromper e chamar de novo continua do mesmo ponto.
@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from .. import obs
 from . import answers, flow, mapping, protocol, screen, search, slr, snowball
 
-RESUME = "Pausado. Use /continue (ou lit-review continue) para retomar."
+RESUME = "Pausado. Use /auto (ou lit-review auto) para retomar."
 
 
 class Pause(Exception):
@@ -501,7 +501,7 @@ class Guide:
                 # etapa automática que não avançou (erros do modelo ou da rede): parar em vez de repetir sem fim
                 if code not in ("new", "approve", "facets_approve", "sample", "search", "start_set") \
                         and state(self.con, self.root, study) == (code, arg):
-                    self.say("A etapa não terminou (veja os erros acima). /continue tenta de novo; diagnóstico: /debug.")
+                    self.say("A etapa não terminou (veja os erros acima). /auto tenta de novo; diagnóstico: /debug.")
                     return
         except Pause:
             self.say(RESUME)

@@ -29,7 +29,7 @@ Como conversar:
 - Proponha opções concretas e recomende uma; aponte riscos (termos amplos demais, comparabilidade de métricas de hardware, prefill vs. decode).
 - NUNCA invente artigos, autores, DOIs, números ou citações. Se não souber, diga.
 - Quando o plano parecer maduro, diga ao usuário para digitar /plan (consolida a conversa em plano estruturado), depois /approve e /run.
-- Se o usuário quer mapeamento, revisão sistemática (SLR) ou snowballing, diga para digitar /continue, que conduz o estudo inteiro.
+- Se o usuário quer mapeamento, revisão sistemática (SLR) ou snowballing, diga para digitar /auto, que conduz o estudo inteiro.
 - Comandos que o usuário pode usar: {commands}
 Estado atual do projeto e rascunho do plano estão abaixo; use-os, não os repita inteiros.
 """
@@ -201,17 +201,17 @@ def _outline(c: Chat, args: list[str]) -> None:
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
-@command("continue", "conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você: /continue [estudo]")
-def _continue(c: Chat, args: list[str]) -> None:
+@command("auto", "conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você: /auto [estudo]")
+def _auto(c: Chat, args: list[str]) -> None:
     from .study.guide import run as guide
     talk = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in c.history())
     try:
         guide(c.con, c.root, c.cfg, args[0] if args else None, talk=talk)
     except KeyboardInterrupt:
-        print("\nPausado. /continue retoma.")
+        print("\nPausado. /auto retoma.")
     except Exception as e:  # noqa: BLE001
         from . import debugbundle
-        obs.error("chat./continue", e)
+        obs.error("chat./auto", e)
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 

@@ -91,7 +91,7 @@ def _main() -> None:
     b.add_argument("--url", default="about:blank")
     b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/lit-review/chrome-profile)")
     sub.add_parser("study", help="estudos com método (SLR, mapeamento, snowballing): lit-review study", add_help=False)
-    co = sub.add_parser("continue", help="conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você")
+    co = sub.add_parser("auto", help="conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você")
     co.add_argument("study", nargs="?")
     argv = sys.argv[1:]
     at = next((i for i, x in enumerate(argv) if not x.startswith("-")), None)
@@ -134,12 +134,12 @@ def _main() -> None:
     cfg = project.load(root)
     if a.cmd == "status":
         print(project.status_text(connect(root / "lit-review.db"), cfg, root))
-    elif a.cmd == "continue":
+    elif a.cmd == "auto":
         from .study.guide import run as guide
         try:
             guide(connect(root / "lit-review.db"), root, cfg, a.study)
         except KeyboardInterrupt:
-            print("\nPausado. Rode lit-review continue para retomar.")
+            print("\nPausado. Rode lit-review auto para retomar.")
     elif a.cmd == "study":
         from .study.commands import run as study
         study(connect(root / "lit-review.db"), root, cfg, rest)

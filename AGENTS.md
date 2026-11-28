@@ -38,7 +38,7 @@
 - Estudos com método (`study/`): decisões do usuário — SLR, mapeamento e snowballing à escolha; operadores
   booleanos nas três bases; o usuário confere só amostras. Implementados: base comum, snowballing, mapeamento (gráficos SVG
   próprios, sem matplotlib) e SLR (a síntese é `agents/survey.py` com `StudyReport`). Decisão do usuário: a interface
-  principal é um só comando, `/continue` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`) continua.
+  principal é um só comando, `/auto` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`), manual, o usuário gosta e deve ser mantido.
 - Ideias oferecidas e ainda não aprovadas: fichas em paralelo.
 
 ## Git e máquinas
