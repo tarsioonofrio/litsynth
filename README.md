@@ -173,19 +173,14 @@ o Scopus e o Semantic Scholar. Como ler:
 
 ```bash
 cd ~/revisoes/piloto
-lit-review chat
+lit-review
 ```
 
-No chat, converse sobre o tema se quiser e digite:
-
-```
-/auto
-```
-
+Num projeto novo a pesquisa já começa (é o mesmo que digitar `/auto` no chat); numa pasta sem projeto, o comando oferece criá-lo.
 O programa pergunta a questão e os métodos (mapeamento, revisão sistemática, snowballing) e conduz o resto, parando quando precisa
 de você: aprovar o protocolo, conferir amostras (`s` ou `n`) ou resolver um problema. `p` ou `Ctrl+C` pausa; `/auto` retoma.
 
-Para o primeiro teste, escolha **só o mapeamento** e, na tela do protocolo, peça consultas estreitas (opção `r`), algo como 50 a
+Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a
 100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em
 [Estudos com método](#estudos-com-método-slr-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
 (`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
@@ -196,7 +191,7 @@ Serve para descobrir onde a instalação ou o uso travam, antes de uma revisão 
 
 1. `lit-review init` numa pasta nova e `lit-review chat`; digite `/auto`.
 2. Escolha **só o mapeamento** (`1`) e uma pergunta que você conheça.
-3. Na tela do protocolo, tecle `t` (**modo piloto**: poucos resultados por consulta) e confira o tamanho do trabalho estimado.
+3. Na tela do plano, tecle `t` (**ensaio**: poucos resultados por consulta) e confira o tamanho do trabalho estimado.
 4. Aprove e siga até o relatório, conferindo as amostras de verdade.
 5. Anote e envie a quem mantém a ferramenta: `lit-review --version`; onde parou ou ficou em dúvida; quanto tempo levou; erros
    (arquivo de `lit-review debug`, depois de olhar o conteúdo); e o que no relatório pareceu errado.
@@ -312,6 +307,15 @@ Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, O
 - Cada valor extraído precisa de citação literal encontrada no texto do PDF; senão, `null`.
 - Download autenticado só com acesso institucional do usuário, em ritmo humano.
 
+**Para usar** (depois de instalado), numa pasta para o seu tema:
+
+```bash
+lit-review
+```
+
+Ele prepara o que faltar, cria o projeto, abre o chat e pergunta o que você quer pesquisar. Nas próximas vezes, o mesmo comando
+reabre de onde parou; `/auto` continua a pesquisa.
+
 **Para instalar:** veja [Instalação](#instalação) (para pessoas e para agentes).
 
 Ver `AGENTS.md` e `docs/DESIGN.md`.
@@ -380,10 +384,18 @@ Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das 
 ## Estudos com método (SLR, mapeamento, snowballing)
 Antes de aprovar o protocolo, o programa mostra o tamanho estimado do trabalho e oferece o **modo piloto** (`t`).
 
+O plano aparece resumido em português: aprove (`a`), veja os detalhes (`d`), ensaie com poucos artigos (`t`) ou **escreva o
+que quer mudar**. As etapas são numeradas, e `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
+
 **Modo automático.** `/auto` no chat (ou `lit-review auto`) pergunta a questão e os métodos, executa as etapas em
 sequência e só para quando precisa de você: aprovar o protocolo e as facetas, conferir amostras no próprio terminal (um item por
 vez: `s`, `n` ou `p` para pausar) ou resolver um problema. Antes de etapas longas pede um Enter. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
+
+**Quando algo falha**, o `/auto` repete sozinho o que é passageiro (rede, base indisponível). Para o resto, o Advisor explica e
+oferece correções numeradas: na busca, uma consulta restrita (já com a contagem de resultados), aumentar o limite, modo piloto ou
+retirar a consulta ou a base; nas outras etapas, tentar de novo ou trocar o modelo. Nada muda sem a sua escolha, e mudanças no
+protocolo ficam no histórico com o motivo.
 
 Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/study`), descrito a seguir.
 
@@ -455,10 +467,27 @@ quase exatamente; nunca sobrescreve. O resultado vai para a tabela `refcheck`, `
 de cada base). Isso confere que a referência existe e os metadados batem; não confere se o conteúdo do artigo sustenta a afirmação.
 
 ## Chat com o Advisor
-Texto colado com vários parágrafos vira uma única mensagem (Enter envia; Ctrl+J quebra a linha; Ctrl+C interrompe e, duas vezes seguidas, sai).
-Digitar `/` mostra os comandos; Tab completa comandos, etapas do `/run` e opções.
 
-`lit-review chat` abre uma conversa (com streaming; o histórico fica no SQLite e é retomado). Texto livre vai para o Advisor, que
+`lit-review chat` abre em tela cheia, com o Markdown do Advisor formatado e a conversa salva do projeto (as 100 últimas; `Ctrl+O`
+traz todas).
+
+| Tecla | Faz |
+|---|---|
+| `Enter` / `Ctrl+J` | envia / quebra a linha (colar vários parágrafos não envia) |
+| `Tab` | completa comandos, opções e caminhos do `/read`; repita para alternar |
+| `PgUp` / `PgDn` ou mouse | rolam a conversa |
+| `Ctrl+F`, `Enter`, `Esc` | busca (da mais recente para a mais antiga) |
+| selecionar com o mouse | copia o trecho (no `tmux`, para o buffer dele: cole com `prefixo ]`) |
+| `Ctrl+Y` | copia a última resposta inteira |
+| `Ctrl+C` | interrompe a resposta ou o comando; ocioso, duas vezes sai |
+
+As perguntas dos comandos (`/run`, `/auto`...) aparecem na própria tela; responda na caixa de baixo. No `/auto`, a opção de editar um
+arquivo pede que você o edite em outro terminal. `lit-review chat --plain` usa o modo antigo, em texto simples.
+
+Para a cópia chegar à área de transferência do seu computador por SSH, o terminal precisa aceitar a sequência OSC 52; dentro do
+`tmux`, isso também exige `set -s set-clipboard on`. Segurar `Shift` ao selecionar usa a seleção do próprio terminal.
+
+Digitar `/` mostra os comandos. Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
 `/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
 `COMMANDS` em `src/lit_review/chat.py` com o decorador `@command`.

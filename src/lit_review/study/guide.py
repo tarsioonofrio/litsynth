@@ -8,12 +8,14 @@ import shlex
 import subprocess
 import sys
 import textwrap
+import time
+from collections import deque
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from .. import obs
-from . import answers, flow, mapping, protocol, screen, search, slr, snowball, workload
+from .. import obs, project
+from . import answers, flow, mapping, protocol, recovery, screen, search, slr, snowball, workload
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
 RESUME = "Pausado. Use /auto (ou lit-review auto) para retomar."
@@ -138,8 +140,19 @@ def command_for(code: str, arg: str | None) -> str:
 # ---------------------------------------------------------------- conversa
 
 class Guide:
-    def __init__(self, con, root: Path, cfg: dict, ask=input, say=print, talk: str = ""):
-        self.con, self.root, self.cfg, self.ask_, self.say, self.talk = con, root, cfg, ask, say, talk
+    def __init__(self, con, root: Path, cfg: dict, ask=input, say=print, talk: str = "", edit_in_terminal: bool = True):
+        self.changes: list[str] = []  # pedidos de mudança desde a última aprovação (viram o motivo no histórico)
+        self.recent: deque[str] = deque(maxlen=40)  # últimas linhas mostradas: insumo do diagnóstico de um erro
+        self.con, self.root, self.cfg, self.ask_, self.talk = con, root, cfg, ask, talk
+
+        def tell(text) -> None:
+            self.recent.append(str(text))
+            say(text)
+
+        self.say = tell
+        self.sleep = time.sleep
+        self.auto_confirm = False
+        self.edit_in_terminal = edit_in_terminal
         m = cfg.get("models", {})
         self.models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
 
@@ -161,12 +174,15 @@ class Guide:
 
     def go(self, what: str) -> None:
         """Confirmação antes de uma etapa longa ou que gasta cota."""
+        if self.auto_confirm:
+            self.auto_confirm = False
+            return
         if self.ask(f"\n{what}\n  Enter para continuar, p para pausar > ").lower().startswith("p"):
             raise Pause
 
     def edit(self, path: Path) -> None:
         editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if editor and sys.stdin.isatty():
+        if editor and self.edit_in_terminal and sys.stdin.isatty():
             try:
                 subprocess.run([*shlex.split(editor), str(path)], check=False)
                 return
@@ -236,8 +252,88 @@ class Guide:
             self.say(f"Anos: {p.year_from or '…'} a {p.year_to or '…'}")
         self.say(f"Amostra que você confere: {p.sample_fraction:.0%}, no mínimo {p.sample_min} por rodada; erro máximo {p.max_error:.0%}")
 
+    def count(self, p) -> tuple[int, list[tuple]]:
+        """(total de resultados, [(consulta, total ou texto de erro)])."""
+        total, rows = 0, []
+        for q in (q for q in p.queries if q.source in protocol.available()):
+            try:
+                n = search.count(q)
+                total += n
+                rows.append((q, f"{n}{' ACIMA DO LIMITE' if n > p.max_per_query else ''}"))
+            except Exception as e:  # noqa: BLE001  (a contagem é só informativa)
+                obs.error("study.guide.count", e, source=q.source, query=q.query)
+                rows.append((q, f"erro ({type(e).__name__})"))
+        return total, rows
+
+    def show_summary(self, p, records: int, rows: list) -> None:
+        """O que a pessoa precisa para decidir; o resto fica em "ver detalhes"."""
+        names = {"mapping": "mapeamento", "slr": "revisão sistemática", "snowballing": "snowballing"}
+        self.say(f"\nPlano da pesquisa — {', '.join(names[m] for m in p.methods)}")
+        if p.summary and p.summary_of == p.summary_key():
+            self.say(p.summary.strip())
+        else:  # protocolo editado à mão ou antigo: mostra os próprios campos
+            self.say(textwrap.fill(p.question, 110))
+            for title, items in (("Entra", p.inclusion), ("Fica de fora", p.exclusion)):
+                self.say(f"{title}:")
+                for item in items:
+                    self.say(textwrap.fill(item, 110, initial_indent="  - ", subsequent_indent="    "))
+        sources = ", ".join(dict.fromkeys(q.source for q, _ in rows)) or "só pelas citações dos artigos conhecidos"
+        over = any("ACIMA" in n for _, n in rows)
+        errors = any(n.startswith("erro") for _, n in rows)
+        years = ", antes de aplicar o filtro de anos" if p.year_from or p.year_to else ""
+        self.say(f"Onde busca: {sources}" + (f" — cerca de {records} resultados, com repetidos{years}" if records else "")
+                 + (" (há consulta grande demais: ajusto na busca)" if over else "")
+                 + (" (alguma base não respondeu à contagem)" if errors else ""))
+        estimate = workload.estimate(p, records)
+        if hours := next((line for line in estimate if "tempo seu" in line), ""):
+            items = next(line for line in estimate if "título e resumo" in line).split(": ")[-1]
+            total = hours.split(" (")[0].replace("  tempo seu: cerca de ", "")
+            self.say(f"Seu trabalho: conferir amostras (a primeira, de {items} artigos); ao todo, cerca de {total.replace('.', ',')}, "
+                     "numa estimativa grosseira.")
+        if p.pilot:
+            self.say(f"MODO PILOTO: só os primeiros {p.pilot} resultados de cada consulta; serve para ensaiar, não vale como revisão.")
+
+    def show_details(self, p, records: int, rows: list) -> None:
+        self.show_protocol(p)
+        if rows:
+            self.say("Consultas (resultados em cada base):")
+            for q, n in rows:
+                self.say(f"  [{n}] {q.source}: {q.query}")
+        self.say("\n" + "\n".join(workload.estimate(p, records)))
+        self.say(f"Arquivo: {self.root / 'outputs'}")
+
+    def request(self, prompt: str, options: dict[str, str]) -> tuple[str, str]:
+        """Uma das opções, ou um pedido de mudança escrito em linguagem comum: ("mudar", texto)."""
+        menu = "  ".join(f"[{k}] {v}" for k, v in options.items())
+        while True:
+            got = self.ask(f"{prompt}\n  {menu}\n  (ou escreva o que quer mudar)\n> ")
+            if got.lower() in (*options, "e"):  # "e" (editar o arquivo) continua aceito, sem ocupar o menu
+                if got.lower() == "p":
+                    raise Pause
+                return got.lower(), ""
+            if len(got) >= 6:
+                return "mudar", got
+            self.say(f"Responda com uma das letras ({', '.join(options)}) ou escreva a mudança que quer.")
+
+    def revise(self, study: str, p, change: str) -> None:
+        """O Advisor reescreve o rascunho a partir de um pedido em linguagem comum."""
+        self.say("O Advisor está ajustando o plano...")
+        pilot = {"pilot": p.pilot, "sample_min": p.sample_min}
+        path = protocol.propose(self.root, study, p.methods, f"Current protocol:\n{p.model_dump_json()}\n\nRequested change: "
+                                f"{change}\n" + "\n".join(p.known_papers), self.models["C"])
+        new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=pilot)
+        path.write_text(new.model_dump_json(indent=2))
+        self.changes.append(change)
+
+    def ask_change(self, study: str, why: str) -> None:
+        change = self.ask(f"{why}\n> ")
+        if not change:
+            raise Pause
+        self.revise(study, protocol.require(self.con, study), change)
+
     def approve(self, study: str) -> None:
         path = protocol.folder(self.root, study) / "protocol.json"
+        counted: tuple | None = None
         while True:
             try:
                 p = protocol.Protocol.model_validate_json(path.read_text())
@@ -246,22 +342,13 @@ class Guide:
                 self.choose("O que fazer?", {"e": "editar", "p": "pausar"})
                 self.edit(path)
                 continue
-            self.show_protocol(p)
-            records = 0
-            if p.queries:
-                self.say("Consultas (resultados em cada base):")
-                for q in (q for q in p.queries if q.source in protocol.available()):
-                    try:
-                        total = search.count(q)
-                        records += total
-                        note = f"{total}{' ACIMA DO LIMITE' if total > p.max_per_query else ''}"
-                    except Exception as e:  # noqa: BLE001  (a contagem é só informativa)
-                        obs.error("study.guide.count", e, source=q.source, query=q.query)
-                        note = f"erro ({type(e).__name__})"
-                    self.say(f"  [{note}] {q.source}: {q.query}")
-            self.say("\n" + "\n".join(workload.estimate(p, records)))
-            options = {"a": "aprovar", "e": "editar", "r": "pedir mudanças ao Advisor",
-                       "t": "sair do modo piloto" if p.pilot else "modo piloto (poucos artigos, para ensaiar)", "p": "pausar"}
+            key = (p.summary_key(), p.max_per_query)
+            if not counted or counted[0] != key:
+                counted = (key, *self.count(p))
+            records, rows = counted[1], counted[2]
+            self.show_summary(p, records, rows)
+            options = {"a": "aprovar", "d": "ver detalhes",
+                       "t": "sair do modo piloto" if p.pilot else "só ensaiar (poucos artigos)", "p": "pausar"}
             if p.problems():
                 self.say("Falta resolver antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
                 del options["a"]
@@ -269,31 +356,30 @@ class Guide:
                 self.say(f"Atenção: {protocol.NO_SCOPUS}.")
                 options.pop("a", None)
                 options = {"s": "retirar as consultas do Scopus", **options}
-            got = self.choose("Protocolo:", options)
-            if got == "t":
+            got, change = self.request("O que faço com este plano?", options)
+            if got == "mudar":
+                self.revise(study, p, change)
+            elif got == "d":
+                self.show_details(p, records, rows)
+            elif got == "t":
                 default = protocol.Protocol(methods=p.methods, question="x").sample_min
-                change = {"pilot": 0, "sample_min": default} if p.pilot else {"pilot": PILOT_SIZE, "sample_min": min(p.sample_min, PILOT_SAMPLE)}
-                path.write_text(p.model_copy(update=change).model_dump_json(indent=2))
+                new = {"pilot": 0, "sample_min": default} if p.pilot else {"pilot": PILOT_SIZE, "sample_min": min(p.sample_min, PILOT_SAMPLE)}
+                path.write_text(p.model_copy(update=new).model_dump_json(indent=2))
             elif got == "s":
                 kept = [q for q in p.queries if q.source != "scopus"]
                 path.write_text(p.model_copy(update={"queries": kept}).model_dump_json(indent=2))
             elif got == "e":
                 self.edit(path)
-            elif got == "r":
-                change = self.ask("O que mudar?\n> ")
-                if change:
-                    self.say("O Advisor está revisando o protocolo...")
-                    protocol.propose(self.root, study, p.methods, f"Current protocol:\n{p.model_dump_json()}\n\nRequested change: "
-                                     f"{change}\n" + "\n".join(p.known_papers), self.models["C"])
             else:
                 old = protocol.latest(self.con, study)
                 reason = ""
-                if old and old[1] != p:
-                    reason = self.ask("Por que o protocolo mudou? (fica no histórico)\n> ")
+                if old and old[1] != p:  # o que a pessoa pediu já explica a mudança
+                    reason = "; ".join(self.changes) or self.ask("Por que o plano mudou? (fica no histórico)\n> ")
                     if not reason:
                         continue
                 version, _ = protocol.approve(self.con, self.root, study, reason)
-                self.say(f"Protocolo v{version} aprovado.")
+                self.changes.clear()
+                self.say(f"Plano aprovado (versão {version}).")
                 return
 
     def facets_approve(self, study: str) -> None:
@@ -305,24 +391,27 @@ class Guide:
             except ValidationError as e:
                 s, problems = None, [str(e)[:400]]
             if s:
-                self.say("\nFacetas do mapeamento:")
+                self.say("\nComo vou classificar os artigos:")
                 for f in s.facets:
-                    self.say(textwrap.fill(f"{f.name}: {', '.join(f.categories)}", 110, initial_indent="  ", subsequent_indent="      "))
-            options = {"a": "aprovar", "e": "editar", "r": "propor de novo", "p": "pausar"}
+                    self.say(textwrap.fill(f"{f.name}: {', '.join(f.categories)}", 110, initial_indent="  - ", subsequent_indent="      "))
+            options = {"a": "aprovar", "r": "propor de novo", "p": "pausar"}
             if problems:
                 self.say("Falta resolver:\n  - " + "\n  - ".join(problems))
                 del options["a"]
-            got = self.choose("Facetas:", options)
+            got, change = self.request("O que faço com esta classificação?", options)
             if got == "e":
                 self.edit(path)
-            elif got == "r":
-                mapping.propose(self.con, self.root, study, protocol.require(self.con, study), self.models, self.say)
+            elif got in ("r", "mudar"):
+                if got == "mudar":
+                    self.changes.append(change)
+                mapping.propose(self.con, self.root, study, protocol.require(self.con, study), self.models, self.say, change)
             else:
                 had = self.con.execute("SELECT 1 FROM schemes WHERE study=?", (study,)).fetchone()
-                reason = self.ask("Por que as facetas mudaram?\n> ") if had else ""
+                reason = ("; ".join(self.changes) or self.ask("Por que a classificação mudou?\n> ")) if had else ""
                 if had and not reason:
                     continue
-                self.say(f"Facetas v{mapping.approve(self.con, self.root, study, reason)[0]} aprovadas.")
+                self.say(f"Classificação aprovada (versão {mapping.approve(self.con, self.root, study, reason)[0]}).")
+                self.changes.clear()
                 return
 
     # ---- amostras ----
@@ -363,7 +452,7 @@ class Guide:
         got = self.choose("O que fazer?", {"e": "ajustar os critérios (refaz a triagem)", "c": "continuar assim mesmo (fica no relatório)",
                                            "p": "pausar"})
         if got == "e":
-            self.edit(protocol.folder(self.root, study) / "protocol.json")
+            self.ask_change(study, "O que mudar nos critérios? (ex.: o que deveria ter entrado ou saído; Enter pausa)")
         else:
             self.waive(study, phase, crit, batch)
 
@@ -412,9 +501,13 @@ class Guide:
         if got == "c":
             self.waive(study, kind, version)
         elif kind == "classification":
-            self.edit(mapping.draft_path(self.root, study))
+            if change := self.ask("O que mudar na classificação? (Enter pausa)\n> "):
+                self.changes.append(change)
+                mapping.propose(self.con, self.root, study, p, self.models, self.say, change)
+            else:
+                raise Pause
         else:
-            self.edit(protocol.folder(self.root, study) / "protocol.json")
+            self.ask_change(study, "O que mudar nas perguntas de qualidade ou nos campos extraídos? (Enter pausa)")
 
     def waive(self, study: str, *parts) -> None:
         self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (_waive_key(study, *parts),))
@@ -431,17 +524,11 @@ class Guide:
         p = protocol.require(con, study)
         force = forced(con, study)
         if code == "search":
-            say("\nBuscando nas bases...")
-            say(f"  {search.run_queries(con, root / 'cache', study, p, say)}")
-            for k, ok in search.known_found(con, study, p):
-                say(f"  artigo conhecido {'achado' if ok else 'NÃO ACHADO'}: {k}")
-            if len(search.runs(con, study, p)) < len(p.queries):
-                if self.choose("A busca ficou incompleta.", {"e": "editar o protocolo", "p": "pausar e tentar depois"}) == "e":
-                    self.edit(protocol.folder(root, study) / "protocol.json")
+            self.search(study, p)
         elif code == "start_set":
             if snowball.start_set(con, study, p, say):
-                self.choose("Há artigos do conjunto inicial que não achei.", {"e": "editar known_papers", "p": "pausar"})
-                self.edit(protocol.folder(root, study) / "protocol.json")
+                self.ask_change(study, "Há artigos do conjunto inicial que não achei. Escreva o título correto ou o DOI, "
+                                       "ou diga para retirá-los (Enter pausa).")
         elif code == "screen":
             if arg == "title":
                 rows = search.records(con, study, p)
@@ -494,9 +581,122 @@ class Guide:
                 say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.md); {res['skipped']} estudos sem ficha; "
                     f"{res['editor_warning']}")
 
+    # ---- erros ----
+    def wait(self, seconds: int) -> None:
+        for left in range(seconds, 0, -1):
+            if left == seconds or left % 15 == 0:
+                self.say(f"  tentando de novo em {left}s... (Ctrl+C pausa)")
+            self.sleep(1)
+
+    def search(self, study: str, p) -> None:
+        self.say("\nBuscando nas bases...")
+        for wait in (*recovery.RETRY_WAITS, None):
+            failures: list[dict] = []
+            self.say(f"  {search.run_queries(self.con, self.root / 'cache', study, p, self.say, failures)}")
+            if wait is None or not failures or any(f["kind"] not in recovery.TRANSIENT for f in failures):
+                break
+            self.wait(wait)  # só falhas passageiras: repete sozinho (as consultas completas não são refeitas)
+        for k, ok in search.known_found(self.con, study, p):
+            self.say(f"  artigo conhecido {'achado' if ok else 'NÃO ACHADO'}: {k}")
+        if failures:
+            self.fix_search(study, p, failures[0], len(failures))
+
+    def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
+        """Mostra o problema de uma consulta e aplica a correção escolhida (as demais voltam na rodada seguinte)."""
+        source, query, kind = failure["source"], failure["query"], failure["kind"]
+        self.say(f"\nProblema na busca ({pending} consulta{'s' if pending > 1 else ''}) — {source}: {recovery.LABELS[kind]}"
+                 + (f" ({failure['total']} resultados; limite {p.max_per_query})" if kind == "too_many" else ""))
+        self.say(textwrap.fill(query, 110, initial_indent="  consulta: ", subsequent_indent="    "))
+        if kind != "too_many":
+            self.say(f"  erro: {failure['message'][:300]}")
+        self.say("O Advisor está analisando...")
+        diagnosis, better, total = recovery.suggestion(p, failure, self.models["C"], search.count, self.say)
+        if diagnosis:
+            self.say(textwrap.fill(diagnosis, 110, initial_indent="Advisor: ", subsequent_indent="  "))
+        if kind == "auth":
+            self.say("  Para corrigir o acesso: lit-review setup (num terminal) ou conecte-se à rede da instituição.")
+
+        options: list[tuple[str, dict | None]] = []
+        others = [q for q in p.queries if (q.source, q.query) != (source, query)]
+        if better:
+            self.say(textwrap.fill(better, 110, initial_indent=f"  sugestão ({total} resultados): ", subsequent_indent="    "))
+            queries = [q.model_copy(update={"query": better}) if (q.source, q.query) == (source, query) else q for q in p.queries]
+            options.append((f"usar a consulta sugerida ({total} resultados)", {"queries": queries}))
+        if kind in (*recovery.TRANSIENT, "quota", "other"):
+            options.append(("tentar de novo agora", {}))
+        if kind == "too_many":
+            options.append((f"baixar todos: aumentar o limite para {failure['total']} (mais artigos para triar)",
+                            {"max_per_query": failure["total"]}))
+        if not p.pilot:
+            options.append((f"modo piloto: só {PILOT_SIZE} resultados por consulta (ensaio, não vale como revisão)",
+                            {"pilot": PILOT_SIZE, "sample_min": min(p.sample_min, PILOT_SAMPLE)}))
+        if others:
+            options.append(("retirar esta consulta", {"queries": others}))
+            if kind in ("auth", "quota") and (rest := [q for q in p.queries if q.source != source]) and len(rest) < len(others):
+                options.append((f"seguir sem a base {source} (retira todas as consultas dela)", {"queries": rest}))
+        menu = {str(i): label for i, (label, _) in enumerate(options, 1)} | {"p": "pausar"}
+        got, change = self.request("Como corrigir?" + (" (1 é a recomendada)" if better else ""), menu)
+        if got == "mudar":
+            return self.revise(study, p, change)  # o plano alterado volta para aprovação
+        if got == "e":
+            return self.edit(protocol.folder(self.root, study) / "protocol.json")
+        label, change = options[int(got) - 1]
+        if not change:
+            return None
+        self.change_protocol(study, p.model_copy(update=change), f"correção da busca ({source}, {recovery.LABELS[kind]}): {label}; "
+                             f"consulta anterior: {query}")
+        return None
+
+    def change_protocol(self, study: str, new, reason: str) -> None:
+        """A escolha do usuário é a aprovação: grava nova versão com o motivo no histórico."""
+        path = protocol.folder(self.root, study) / "protocol.json"
+        path.write_text(new.model_dump_json(indent=2))
+        version, _ = protocol.approve(self.con, self.root, study, reason)
+        self.say(f"Protocolo v{version} gravado ({reason[:90]}...).")
+
+    def troubleshoot(self, step: str, problem: str) -> None:
+        """Uma etapa falhou: o Advisor explica; o usuário repete, troca o modelo envolvido ou pausa."""
+        output = "\n".join([*self.recent, problem])
+        self.say(f"\nA etapa '{LABELS.get(step, step)}' não terminou: {problem[:300]}")
+        self.say("O Advisor está analisando...")
+        if text := recovery.explain(step, output, self.models["C"]):
+            self.say(textwrap.fill(text, 110, initial_indent="Advisor: ", subsequent_indent="  "))
+        switches = recovery.model_alternatives(self.cfg.get("models", {}), output)
+        menu = {"1": "tentar de novo"}
+        menu |= {str(i): f"usar {model} como {role} neste projeto e tentar de novo" for i, (role, model) in enumerate(switches, 2)}
+        got = self.choose("Como continuar? (diagnóstico completo: /debug)", menu | {"p": "pausar"})
+        if got != "1":
+            role, model = switches[int(got) - 2]
+            path = self.root / "lit-review.toml"
+            path.write_text(project.set_models(path.read_text(), {role: model}))
+            self.cfg["models"][role] = model
+            os.environ[f"{role.upper()}_MODEL"] = model
+            self.models = {"A": self.cfg["models"].get("candidate"), "B": self.cfg["models"].get("reviewer"),
+                           "C": self.cfg["models"].get("advisor")}
+            obs.event("study_model_switched", role=role, model=model, step=step)
+            self.say(f"{role} agora é {model}.")
+
+    def progress(self, study: str, code: str, arg: str | None) -> str:
+        """"Etapa 3 de 6 — Triagem por resumo (...)": onde se está no caminho inteiro."""
+        cur = protocol.latest(self.con, study)
+        methods = cur[1].methods if cur else []
+        stages = ["Plano", "Busca", "Triagem por resumo", "Triagem por texto completo",
+                  *(["Snowballing"] if "snowballing" in methods else []), *(["Mapeamento"] if "mapping" in methods else []),
+                  *(["Revisão sistemática"] if "slr" in methods else [])]
+        stage = {"new": "Plano", "approve": "Plano", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
+                 "snowball": "Snowballing", "facets": "Mapeamento", "facets_approve": "Mapeamento", "classify": "Mapeamento",
+                 "map": "Mapeamento", "quality": "Revisão sistemática", "extract": "Revisão sistemática", "slr": "Revisão sistemática"}.get(code)
+        if code in ("screen", "sample"):
+            stage = {"title": "Triagem por resumo", "fulltext": "Triagem por texto completo", "classification": "Mapeamento",
+                     "quality": "Revisão sistemática", "extraction": "Revisão sistemática"}[arg]
+        what = LABELS[code] + (f" ({PHASE_LABELS[arg]})" if arg in PHASE_LABELS and arg not in ("title", "fulltext") else "")
+        where = f"Etapa {stages.index(stage) + 1} de {len(stages)} — {stage}" if cur and stage in stages else "Etapa 1 — Plano"
+        return f"=== {where}: {what}"
+
     def run(self, name: str | None = None) -> None:
         try:
             study = self.pick(name)
+            retried: tuple | None = None
             while True:
                 if any((self.root / "inbox").glob("*.pdf")):
                     from ..inbox import import_inbox
@@ -507,13 +707,29 @@ class Guide:
                     flow.write_flow(self.con, self.root, study, p)
                     self.say(f"\nEstudo '{study}' concluído. Relatórios em {self.root / 'outputs' / study}")
                     return
-                self.say(f"\n[{study}] {LABELS[code]}{' — ' + PHASE_LABELS[arg] if arg in PHASE_LABELS else ''}")
-                self.step(study, code, arg)
-                # etapa automática que não avançou (erros do modelo ou da rede): parar em vez de repetir sem fim
+                self.say("\n" + self.progress(study, code, arg))
+                self.recent.clear()
+                try:
+                    self.step(study, code, arg)
+                except SystemExit as e:
+                    self.troubleshoot(code, str(e))
+                    continue
+                except Pause:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    obs.error("study.guide.step", e, study=study, step=code)
+                    self.troubleshoot(code, f"{type(e).__name__}: {e}")
+                    continue
+                # etapa automática que não avançou (erros do modelo ou da rede): repete uma vez sozinha, depois pergunta
                 if code not in ("new", "approve", "facets_approve", "sample", "search", "start_set") \
                         and state(self.con, self.root, study) == (code, arg):
-                    self.say("A etapa não terminou (veja os erros acima). /auto tenta de novo; diagnóstico: /debug.")
-                    return
+                    if retried != (code, arg):
+                        retried = (code, arg)
+                        self.say("A etapa não terminou; tentando de novo uma vez.")
+                        self.auto_confirm = True  # já foi confirmada
+                        continue
+                    self.troubleshoot(code, "houve falhas em parte dos itens (veja as linhas acima)")
+                    retried = None
         except Pause:
             self.say(RESUME)
         except SystemExit as e:
@@ -528,5 +744,6 @@ PHASE_LABELS = {"title": "título e resumo", "fulltext": "texto completo", "clas
                 "quality": "qualidade", "extraction": "extração", "changed": "o arquivo mudou"}
 
 
-def run(con, root: Path, cfg: dict, study: str | None = None, ask=input, say=print, talk: str = "") -> None:
-    Guide(con, root, cfg, ask, say, talk).run(study)
+def run(con, root: Path, cfg: dict, study: str | None = None, ask=input, say=print, talk: str = "",
+        edit_in_terminal: bool = True) -> None:
+    Guide(con, root, cfg, ask, say, talk, edit_in_terminal).run(study)

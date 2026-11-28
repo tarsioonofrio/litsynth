@@ -1,7 +1,7 @@
 """/auto: um comando conduz o estudo inteiro, pausa, retoma e pede só as decisões."""
 import json
 
-from lit_review.study import answers, guide, mapping, protocol, screen, search, slr, snowball
+from lit_review.study import answers, guide, mapping, protocol, recovery, screen, search, slr, snowball
 
 from test_methods import SENT, add_pdfs, make, screening, setup
 
@@ -13,6 +13,7 @@ class User:
         self.asked, self.stop_at, self.wrong, self.samples = [], stop_at, wrong, 0
 
     def __call__(self, prompt):
+        assert len(self.asked) < 200, "o guia está repetindo a mesma pergunta"
         self.asked.append(prompt)
         if "deve ser incluído" in prompt or "resposta está correta" in prompt:
             self.samples += 1
@@ -21,7 +22,7 @@ class User:
             return "n" if self.wrong else "s"
         if "REPROVADA" in prompt or "O que fazer" in prompt:
             return "c"
-        if prompt.startswith(("Protocolo:", "Facetas:")):
+        if prompt.startswith(("O que faço com este plano", "O que faço com esta classificação")):
             return "a"
         if "PDFs não vieram" in prompt:
             return "c"
@@ -110,11 +111,13 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
         raise RuntimeError("modelo fora do ar")
 
     monkeypatch.setattr(screen, "chat_model", broken)
-    replies = iter(["minha pergunta", "1 3", "Seed paper about softmax units", "", "a", ""])
+    monkeypatch.setattr(recovery, "chat_model", broken)
+    replies = iter(["minha pergunta", "1 3", "Seed paper about softmax units", "", "a", "", "p"])
     said: list[str] = []
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     assert seen["methods"] == ["mapping", "snowballing"] and "Known paper given by the user: Seed paper" in seen["request"]
-    assert "A etapa não terminou" in said[-1]
+    text = "\n".join(said)
+    assert "tentando de novo uma vez" in text and "não terminou" in text and said[-1] == guide.RESUME
 
 
 def test_mudanca_no_protocolo_pede_motivo(tmp_path, monkeypatch):

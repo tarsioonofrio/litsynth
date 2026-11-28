@@ -43,11 +43,27 @@ def main() -> None:
         sys.exit(1)
 
 
+def _chat(root: Path, cfg: dict, message: str | None, plain: bool) -> None:
+    screen = not plain and sys.stdin.isatty() and sys.stdout.isatty()
+    if screen:
+        try:
+            from .tui import run as tui
+        except ImportError as e:  # instalação antiga, sem a dependência
+            obs.error("cli.tui_import", e)
+            print(f"lit-review: tela cheia indisponível ({e}); usando o modo simples. Rode: lit-review update", file=sys.stderr)
+            screen = False
+    if screen:
+        tui(root, cfg, message)
+    else:
+        from .chat import repl
+        repl(root, cfg, message)
+
+
 def _main() -> None:
     ap = argparse.ArgumentParser(prog="lit-review", description="Pesquisa de estado da arte com modelos locais")
     ap.add_argument("-v", "--verbose", action="store_true", help="imprime os eventos de diagnóstico no stderr")
     ap.add_argument("--version", action="store_true", help="mostra a versão e o commit instalados")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")  # sem subcomando: prepara a pasta e abre o chat
     sub.add_parser("setup", help="prepara a máquina: credenciais, navegador, modelos e diagnóstico")
     up = sub.add_parser("update", help="atualiza o lit-review pelo git e reinstala se as dependências mudaram")
     up.add_argument("--check", action="store_true", help="só mostra o que há de novo")
@@ -72,6 +88,7 @@ def _main() -> None:
     sub.add_parser("export", help="gera outputs/: candidates.csv, evidence.csv, search_log.csv, references.bib, report.md")
     ch = sub.add_parser("chat", help="conversa com o Advisor para montar o plano; aprova e roda")
     ch.add_argument("message", nargs="?", help="primeira mensagem (opcional)")
+    ch.add_argument("--plain", action="store_true", help="chat em texto simples, sem a tela cheia")
     rn = sub.add_parser("run", help="executa o pipeline aprovado (retomável)")
     rn.add_argument("--only", help="etapas separadas por vírgula")
     rn.add_argument("--force", action="store_true")
@@ -107,6 +124,22 @@ def _main() -> None:
         a, rest = ap.parse_args(argv[:at + 1]), argv[at + 1:]
     else:
         a, rest = ap.parse_args(argv), []
+
+    if a.cmd is None:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            ap.print_help()
+            sys.exit(2)
+        from .quickstart import prepare
+        try:
+            got = prepare(Path.cwd())
+        except (KeyboardInterrupt, EOFError):
+            sys.exit("\nInterrompido. Rode lit-review para continuar.")
+        if not got:
+            return
+        root, first = got
+        obs.init(root, "chat")
+        _chat(root, project.load(root), first, plain=False)
+        return
 
     if a.cmd == "setup":
         from . import setup_cmd
@@ -175,8 +208,7 @@ def _main() -> None:
         for p in export(connect(root / "lit-review.db"), root):
             print(p)
     elif a.cmd == "chat":
-        from .chat import repl
-        repl(root, cfg, a.message)
+        _chat(root, cfg, a.message, a.plain)
     elif a.cmd == "run":
         from .orchestrator import run
         run(root, cfg, a.only.split(",") if a.only else None, a.force)

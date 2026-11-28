@@ -51,6 +51,8 @@ class Protocol(BaseModel):
     year_to: int | None = None
     known_papers: list[str] = Field(default_factory=list)  # DOI ou título que a busca deveria achar (informados pelo usuário)
     max_per_query: int = 2000
+    summary: str = ""  # resumo em português, escrito pelo Advisor para a aprovação
+    summary_of: str = ""  # a que conteúdo o resumo se refere (não é mostrado se o protocolo mudar por fora)
     pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
@@ -63,6 +65,10 @@ class Protocol(BaseModel):
     def criteria_hash(self) -> str:
         """Muda quando muda o que a triagem julga; decisões antigas deixam de valer."""
         data = [self.question, self.research_questions, self.inclusion, self.exclusion]
+        return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
+
+    def summary_key(self) -> str:
+        data = [self.criteria_hash(), [q.model_dump() for q in self.queries], self.year_from, self.year_to, self.methods]
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def problems(self) -> list[str]:
@@ -104,6 +110,9 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (co
 - When slr is chosen: `quality` = 5 to 8 questions answerable with yes/partial/no about the reliability of one study
   (comparison fairness, measurement method, reporting, reproducibility); `extraction` = the data fields needed to answer the
   research questions, each a short name with units and conditions to record. Otherwise leave both empty.
+- `summary`: in Brazilian Portuguese, plain language, 4 to 7 short lines starting with "- ": what will be researched, what
+  enters the review, what stays out, years if any. No acronyms without explanation, no query syntax. It must say the same as the
+  English fields, adding nothing. Leave `summary_of` empty.
 - Do not prefix items with numbers or labels (the tool numbers them).
 - Do not add criteria about full-text availability or duplicates: the tool counts those separately.
 - Leave the numeric sampling settings at their defaults. Set years only if the user asked; otherwise null."""
@@ -149,6 +158,7 @@ def propose(root: Path, study: str, methods: list[str], request: str, model: str
     defaults = Protocol(methods=methods, question="x")
     for f in ("pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
+    p.summary_of = p.summary_key() if p.summary.strip() else ""
     path = folder(root, study) / "protocol.json"
     if path.exists():
         path.replace(path.with_suffix(".json.bak"))

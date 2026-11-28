@@ -2,6 +2,13 @@
 
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
+## 0.3.0
+- Uso mais simples: `lit-review` sozinho prepara e abre tudo; plano resumido em português, ajustado escrevendo o que se quer
+  mudar; etapas numeradas; `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
+- Chat em tela cheia: Markdown formatado (negrito, tabelas, código), histórico com rolagem e busca, cópia da última resposta.
+  O chat em texto simples continua em `lit-review chat --plain`. Selecionar com o mouse copia.
+- `/auto`: falhas passageiras são repetidas sozinhas; para as demais, o Advisor propõe correções que você só escolhe.
+
 ## 0.2.0
 - Estudos com método (mapeamento, revisão sistemática, snowballing), conduzidos por `/auto`; fluxo manual mantido.
 - Revisão longa em inglês com três papéis; modelos hosted por papel; HTML do arXiv.

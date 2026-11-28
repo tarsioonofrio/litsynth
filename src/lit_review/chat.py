@@ -51,6 +51,8 @@ class Chat:
         self.model = os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
         os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
         os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+        self.ask = input  # a tela cheia (tui.py) troca pela própria pergunta
+        self.can_edit = True  # se um comando pode abrir o editor no terminal
 
     # ---- histórico ----
     def history(self) -> list[dict]:
@@ -125,10 +127,19 @@ def command(name: str, help_: str):
     return deco
 
 
-@command("help", "lista os comandos")
+ESSENTIAL = ("auto", "read", "status", "help", "doctor", "debug", "quit")  # o que aparece sem pedir a ajuda completa
+
+
+@command("help", "mostra os comandos principais; /help tudo mostra também o fluxo manual")
 def _help(c: Chat, args: list[str]) -> None:
-    for k, (_, h) in COMMANDS.items():
-        print(f"  /{k:<9} {h}")
+    if args[:1] in (["tudo"], ["all"]):
+        for k, (_, h) in COMMANDS.items():
+            print(f"  /{k:<9} {h}")
+    else:
+        print("  Para pesquisar, digite /auto: ele conduz tudo e só para quando precisa de você.")
+        for k in ESSENTIAL:
+            print(f"  /{k:<9} {COMMANDS[k][1]}")
+        print("  Fluxo manual (/plan, /run...) e etapas isoladas: /help tudo")
     print("  (texto sem / vai para o Advisor)")
 
 
@@ -154,9 +165,9 @@ def _approve(c: Chat, args: list[str]) -> None:
     print(f"Plano #{cur[0]} aprovado. Use /run para executar (ou /run search,screen para etapas específicas).")
 
 
-def _confirm(msg: str) -> bool:
+def _confirm(c: "Chat", msg: str) -> bool:
     try:
-        return input(f"{msg} [s/N] ").strip().lower() in ("s", "sim", "y", "yes")
+        return c.ask(f"{msg} [s/N] ").strip().lower() in ("s", "sim", "y", "yes")
     except EOFError:
         return False
 
@@ -175,7 +186,7 @@ def _run(c: Chat, args: list[str]) -> None:
         print(f"Etapas desconhecidas: {bad}. Válidas: {ORDER}")
         return
     todo = only or [s for s in ORDER if s in cur[1].stages]
-    if not yes and not _confirm(f"Executar {', '.join(todo)}{' (forçando refazer)' if force else ''}? Isso usa o Scopus, a GPU e o navegador."):
+    if not yes and not _confirm(c, f"Executar {', '.join(todo)}{' (forçando refazer)' if force else ''}? Isso usa o Scopus, a GPU e o navegador."):
         print("Cancelado.")
         return
     try:
@@ -208,7 +219,7 @@ def _auto(c: Chat, args: list[str]) -> None:
     from .study.guide import run as guide
     talk = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in c.history())
     try:
-        guide(c.con, c.root, c.cfg, args[0] if args else None, talk=talk)
+        guide(c.con, c.root, c.cfg, args[0] if args else None, ask=c.ask, talk=talk, edit_in_terminal=c.can_edit)
     except KeyboardInterrupt:
         print("\nPausado. /auto retoma.")
     except Exception as e:  # noqa: BLE001
@@ -290,7 +301,7 @@ def _debug(c: Chat, args: list[str]) -> None:
 
 @command("clear", "apaga o histórico da conversa (mantém o plano)")
 def _clear(c: Chat, args: list[str]) -> None:
-    if _confirm("Apagar o histórico da conversa?"):
+    if _confirm(c, "Apagar o histórico da conversa?"):
         c.con.execute("DELETE FROM chat")
         c.con.commit()
         print("Histórico apagado.")
@@ -310,7 +321,8 @@ def suggestions(text: str) -> list[tuple[str, int, str]]:
         return []
     name, space, rest = text[1:].partition(" ")
     if not space:
-        return [(k, len(name), h) for k, (_, h) in COMMANDS.items() if k.startswith(name)]
+        order = sorted(COMMANDS, key=lambda k: ESSENTIAL.index(k) if k in ESSENTIAL else len(ESSENTIAL))
+        return [(k, len(name), COMMANDS[k][1]) for k in order if k.startswith(name)]
     words = rest.split(" ")
     word, done = words[-1], words[:-1]
     out = []
@@ -363,7 +375,7 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
     print(f"{'Retomando conversa (%d mensagens). ' % n if n else ''}Digite /help para os comandos; converse livremente com o Advisor.")
     print("Colar texto com parágrafos funciona (Enter envia; Ctrl+J quebra a linha; Ctrl+C duas vezes sai; Tab completa os comandos).\n")
     if first:
-        c.say_advisor(first)
+        _handle(c, first)
     interrupted = False  # um Ctrl+C interrompe; o segundo seguido sai
     while True:
         try:

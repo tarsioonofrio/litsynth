@@ -24,3 +24,9 @@ def _isolado(monkeypatch, tmp_path):
         raise OSError("testes não consultam os programas da máquina")
 
     monkeypatch.setattr(accounts, "_run", no_cli)
+
+    def no_network(*a, **k):
+        raise AssertionError("teste tentou acessar a rede")
+
+    from lit_review.tools.search import common
+    monkeypatch.setattr(common.httpx, "request", no_network)

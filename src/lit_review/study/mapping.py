@@ -108,12 +108,17 @@ def draft_path(root: Path, study: str) -> Path:
     return folder(root, study) / "facets.json"
 
 
-def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print) -> Path:
+def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print, change: str = "") -> Path:
     if "mapping" not in p.methods:
         raise SystemExit("lit-review: o protocolo não inclui mapeamento.")
     papers = _papers(con, study, p)
     jobs = [papers[i:i + BATCH] for i in range(0, len(papers), BATCH)]
     found: dict[int, list[str]] = {}
+    saved = folder(root, study) / "keywords.json"
+    if change and saved.exists():  # ajuste pedido pela pessoa: aproveita o keywording feito para os mesmos artigos
+        old = {int(k): v for k, v in json.loads(saved.read_text()).items()}
+        if set(old) >= {r["id"] for r in papers}:
+            found, jobs = {r["id"]: old[r["id"]] for r in papers}, []
 
     def work(batch):
         return chat_model(models["A"], KEYWORD_SYS, "PAPERS\n" + "\n\n".join(map(_record, batch)), KeywordBatch).papers
@@ -122,12 +127,15 @@ def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print) -
         wanted = {r["id"] for r in batch}
         found.update({k.id: k.keywords for k in result if k.id in wanted})
 
-    say(f"  keywording de {len(papers)} artigos ({models['A']})")
-    if _parallel(jobs, work, store, say, "keywording", WORKERS):
+    if jobs:
+        say(f"  lendo os resumos de {len(papers)} artigos ({models['A']})")
+    if jobs and _parallel(jobs, work, store, say, "keywording", WORKERS):
         raise SystemExit("lit-review: o keywording teve falhas; rode study facets de novo.")
     listing = "\n".join(f"{i}: {', '.join(k)}" for i, k in sorted(found.items()))
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
-    scheme = chat_model(models["C"], SCHEME_SYS, f"Question: {p.question}\n{plan}\n\nKEYWORDS PER PAPER\n{listing}", Scheme)
+    scheme = chat_model(models["C"], SCHEME_SYS, f"Question: {p.question}\n{plan}\n\nKEYWORDS PER PAPER\n{listing}"
+                        + (f"\n\nThe user asked for this change to the previous scheme: {change}\nPrevious scheme: "
+                           f"{draft_path(root, study).read_text()}" if change and draft_path(root, study).exists() else ""), Scheme)
     (folder(root, study) / "keywords.json").write_text(json.dumps(found, indent=1, ensure_ascii=False))
     path = draft_path(root, study)
     if path.exists():

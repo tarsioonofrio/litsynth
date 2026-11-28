@@ -8,6 +8,7 @@ from .. import obs
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title, throttle
 from .protocol import Protocol, Query
+from .recovery import classify
 
 OPENALEX = "https://api.openalex.org/works"
 ARXIV = "https://export.arxiv.org/api/query"
@@ -97,7 +98,9 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
     return items, total
 
 
-def run_queries(con, cache_dir, study: str, p: Protocol, say=print) -> dict:
+def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: list | None = None) -> dict:
+    """`failures` (se dado) recebe um registro por consulta que não terminou: fonte, consulta, tipo, total e mensagem."""
+    failures = [] if failures is None else failures
     done = failed = 0
     for q in p.queries:
         if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=?",
@@ -109,11 +112,13 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print) -> dict:
         except TooMany as e:
             failed += 1
             say(f"  {q.source}: {e.total} resultados > {p.max_per_query}; refine a consulta ou aumente max_per_query: {q.query}")
+            failures.append({"source": q.source, "query": q.query, "kind": "too_many", "total": e.total, "message": str(e)})
             continue
         except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
             failed += 1
             obs.error("study.search", e, source=q.source, query=q.query)
             say(f"  {q.source}: ERRO {type(e).__name__}: {str(e)[:200]}")
+            failures.append({"source": q.source, "query": q.query, "kind": classify(e), "message": f"{type(e).__name__}: {e}"[:600]})
             continue
         ids: list[int] = []
         new, _ = add_candidates(con, items, ids)
@@ -125,6 +130,9 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print) -> dict:
         done += complete
         failed += not complete
         say(f"  {q.source}: {len(items)}/{total} resultados, {new} novos{'' if complete else ' (INCOMPLETA: rode de novo)'}")
+        if not complete:
+            failures.append({"source": q.source, "query": q.query, "kind": "incomplete", "total": total,
+                             "message": f"{len(items)} de {total}"})
     return {"consultas_completas": done, "com_problema": failed}
 
 

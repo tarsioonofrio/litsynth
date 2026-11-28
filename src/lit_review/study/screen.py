@@ -117,8 +117,9 @@ def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
                     errors += 1
                     obs.error("study.screen", e, label=label)
                     say(f"  {label}: ERRO {type(e).__name__}: {str(e)[:160]}")
-                if n % 10 == 0 or n == len(jobs):
-                    say(f"  {label}: {n}/{len(jobs)} chamadas")
+                step = max(1, len(jobs) // 10)  # cerca de dez avisos, qualquer que seja o tamanho
+                if n % step == 0 or n == len(jobs):
+                    say(f"  {label}: {n} de {len(jobs)} ({n * 100 // len(jobs)}%)")
         except KeyboardInterrupt:
             for f in futures:
                 f.cancel()
