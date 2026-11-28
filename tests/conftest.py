@@ -20,6 +20,10 @@ def _isolado(monkeypatch, tmp_path):
     monkeypatch.setattr(embed_builtin, "_load", blocked)
     monkeypatch.setenv("ELSEVIER_API_KEY", "chave-de-teste")  # a rede é simulada; testes sem Scopus removem a variável
 
+    from lit_review.study import snowball
+    monkeypatch.setattr(snowball, "PRIMARY", {})  # os testes do Scopus no snowballing o religam com dados falsos
+    monkeypatch.setattr(snowball, "RETRY_WAITS", ())
+
     def no_cli(args):
         raise OSError("testes não consultam os programas da máquina")
 

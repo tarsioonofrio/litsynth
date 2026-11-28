@@ -82,7 +82,8 @@ def add_candidates(con: sqlite3.Connection, items: list[dict], ids: list[int] | 
             if val and not row:
                 row = con.execute(f"SELECT id FROM candidates WHERE {col}=?", (val,)).fetchone()
         if not row:
-            for r in con.execute("SELECT id, title FROM candidates WHERE year IS ? OR year IS NULL", (it.get("year"),)):
+            year = it.get("year")  # sem ano (comum em listas de referências), o título decide sozinho
+            for r in con.execute("SELECT id, title FROM candidates WHERE ? IS NULL OR year IS ? OR year IS NULL", (year, year)):
                 if norm_title(r["title"]) == nt:
                     row = r
                     break

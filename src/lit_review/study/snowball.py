@@ -1,17 +1,20 @@
 """Snowballing (Wohlin): conjunto inicial, referências (backward) e citações (forward) dos incluídos, até saturar.
 
-Fontes: Semantic Scholar e OpenAlex. Cada consulta fica em `snow_runs` (quantos achou, completa ou não), para o relato.
+Fonte primária: Scopus (se houver chave). Semantic Scholar e OpenAlex entram só quando o artigo não está no Scopus, a lista
+não vem, a assinatura não dá acesso, ou uma falha é aceita explicitamente. Falha passageira é repetida, não substituída.
+Cada consulta fica em `snow_runs` (fonte, quantos achou, completa ou não e por quê), para o relato.
 """
 import json
+import time
 import urllib.parse
 from difflib import SequenceMatcher
 
 import httpx
 
 from .. import obs
-from ..tools.search import openalex, semanticscholar
+from ..tools.search import openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, norm_doi, norm_title
-from .protocol import Protocol, arxiv_ref
+from .protocol import Protocol, arxiv_ref, available
 from .screen import decisions, eligible, included
 from .search import _openalex_get, records
 
@@ -19,14 +22,125 @@ DIRECTIONS = ("backward", "forward")
 FIELDS = "title,abstract,year,venue,authors,externalIds"
 ERRORS = (httpx.HTTPError, RuntimeError, KeyError, ValueError)
 UNAVAILABLE = "artigo ou lista indisponível"
+NO_ACCESS = "sem acesso (chave ou assinatura)"
+ACCEPTED = "falha aceita pelo usuário"
+RETRY_WAITS = (5, 30)  # Scopus: novas tentativas antes de registrar a falha
 
 
 class TooMany(RuntimeError):
     pass
 
 
+class NoAccess(RuntimeError):
+    pass
+
+
 def _same(a: str, b: str) -> bool:
     return SequenceMatcher(None, norm_title(a), norm_title(b)).ratio() >= 0.95
+
+
+# ---------------------------------------------------------------- Scopus
+
+def _checked(r) -> dict:
+    if r.status_code in (401, 403):
+        raise NoAccess(f"Scopus: HTTP {r.status_code}; confira a chave, a assinatura e o proxy institucional")
+    r.raise_for_status()
+    return r.json()
+
+
+def _scopus_search(query: str, view: str = "STANDARD", cursor: str | None = None) -> tuple[list[dict], int, str | None]:
+    params = {"query": query, "view": view, "count": 25} | ({"cursor": cursor} if cursor else {})
+    res = _checked(scopus.request(params))["search-results"]
+    entries = [e for e in res.get("entry", []) if "error" not in e]
+    return entries, int(res.get("opensearch:totalResults", 0)), (res.get("cursor") or {}).get("@next") if entries else None
+
+
+def _scopus_find(c: dict, view: str = "STANDARD") -> dict | None:
+    """Registro do artigo no Scopus, por EID, DOI ou título."""
+    if c.get("eid") and view == "STANDARD":
+        return {"eid": c["eid"]}
+    for field, value in (("EID", c.get("eid")), ("DOI", c.get("doi"))):
+        if value and '"' not in value:
+            if entries := _scopus_search(f'{field}("{value}")', view)[0]:
+                return entries[0]
+    words = " ".join(norm_title(c.get("title") or "").split()[:20])
+    if not words:
+        return None
+    return next((e for e in _scopus_search(f'TITLE("{words}")', view)[0] if _same(c["title"], e.get("dc:title") or "")), None)
+
+
+def _scopus_reference(x: dict) -> dict:
+    """Item a partir da própria lista; nas referências não resolvidas o título vem no campo do veículo."""
+    authors = ((x.get("author-list") or {}).get("author")) or []
+    date = x.get("prism:coverDate") or ""
+    return {"title": x.get("title") or x.get("sourcetitle") or "", "abstract": "", "year": int(date[:4]) if date[:4].isdigit() else None,
+            "venue": x.get("sourcetitle", "") if x.get("title") else "", "doi": x.get("ce:doi"), "arxiv_id": None,
+            "eid": x.get("scopus-eid"), "authors": "; ".join(a.get("ce:indexed-name", "") for a in authors[:12]), "source": "scopus"}
+
+
+def _scopus_backward(eid: str, limit: int) -> list[dict] | None:
+    refs, total = [], None
+    while total is None or len(refs) < total:
+        r = scopus.references(eid, len(refs) + 1)
+        if r.status_code == 404:
+            return None
+        got = (_checked(r).get("abstracts-retrieval-response") or {}).get("references") or {}
+        page = got.get("reference") or []
+        page = [page] if isinstance(page, dict) else page
+        total = int(got.get("@total-references") or 0)
+        if total > limit:
+            raise TooMany(f"{total} referências")
+        if not total:
+            return None
+        if not page:
+            raise RuntimeError(f"Scopus: lista de referências incompleta ({len(refs)} de {total})")
+        refs += page
+    # metadados e resumo vêm da busca por EID; só as referências resolvidas têm registro próprio
+    eids = [x["scopus-eid"] for x in refs if x.get("title") and x.get("scopus-eid")]
+    full = {}
+    for i in range(0, len(eids), 25):
+        entries = _scopus_search(" OR ".join(f"EID({e})" for e in eids[i:i + 25]), "COMPLETE")[0]
+        full |= {e.get("eid"): scopus.item(e) for e in entries}
+    return [full.get(x.get("scopus-eid")) or _scopus_reference(x) for x in refs]
+
+
+def _scopus_forward(eid: str, limit: int) -> list[dict]:
+    out, cursor, total = [], "*", 0
+    while cursor:
+        entries, total, cursor = _scopus_search(f"REF({eid})", "COMPLETE", cursor)
+        if total > limit:
+            raise TooMany(f"{total} citações")
+        out += [scopus.item(e) for e in entries]
+        if len(out) >= total:
+            break
+    if len(out) < total:
+        raise RuntimeError(f"Scopus: lista de citações incompleta ({len(out)} de {total})")
+    return out
+
+
+def scopus_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
+    """None se o artigo não está no Scopus ou não há lista de referências."""
+    found = _scopus_find(c)
+    if not found or not found.get("eid"):
+        return None
+    return (_scopus_backward if direction == "backward" else _scopus_forward)(found["eid"], limit)
+
+
+def complete_records(items: list[dict], say=print) -> None:
+    """Referências que vieram só com o título: ano, DOI e resumo pelo OpenAlex, quando houver. A lista não muda."""
+    for it in items:
+        if it.get("abstract") or it.get("doi") or not it.get("title"):
+            continue
+        try:
+            work = _oa_find({"title": it["title"]})
+        except ERRORS as e:
+            obs.error("study.snowball.complete", e, title=it["title"])
+            say("  OpenAlex indisponível: algumas referências ficam sem resumo")
+            return
+        if work:
+            for key, value in openalex.item(work).items():
+                if key in ("abstract", "doi", "year", "venue", "authors", "arxiv_id") and value and not it.get(key):
+                    it[key] = value
 
 
 # ---------------------------------------------------------------- Semantic Scholar
@@ -131,7 +245,25 @@ def oa_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
     return out
 
 
-SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}
+PRIMARY = {"scopus": scopus_neighbours}
+SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # alternativas (as duas são consultadas)
+
+
+def primary() -> dict:
+    return {name: fn for name, fn in PRIMARY.items() if name in available()}
+
+
+def _retrying(fn, *args):
+    for wait in (*RETRY_WAITS, None):
+        try:
+            return fn(*args)
+        except (TooMany, NoAccess):
+            raise
+        except ERRORS as e:
+            if wait is None:
+                raise
+            obs.event("study_snowball_retry", wait=wait, error=f"{type(e).__name__}: {e}"[:300])
+            time.sleep(wait)
 
 
 # ---------------------------------------------------------------- conjunto inicial
@@ -145,7 +277,8 @@ def resolve(con, ref: str) -> int | None:
                 or norm_title(r["title"]) == nt:
             return r["id"]
     c = {"doi": doi if doi and doi.startswith("10.") and not aid else None, "arxiv_id": aid, "title": "" if aid else ref}
-    for name, find, item in (("semanticscholar", _s2_find, _s2_item), ("openalex", _oa_find, openalex.item)):
+    scopus_first = [("scopus", lambda c: _scopus_find(c, "COMPLETE"), scopus.item)] if primary() else []
+    for name, find, item in (*scopus_first, ("semanticscholar", _s2_find, _s2_item), ("openalex", _oa_find, openalex.item)):
         try:
             found = find(c)
         except ERRORS as e:
@@ -191,10 +324,12 @@ def start_set(con, study: str, p: Protocol, say=print) -> int:
 # ---------------------------------------------------------------- iteração
 
 def expanded(con, study: str) -> set[tuple[int, str]]:
-    """(artigo, direção) respondidos por todas as fontes (uma falha de rede fica pendente e é repetida)."""
+    """(artigo, direção) respondidos pelo Scopus ou por todas as alternativas (falha de rede fica pendente e é repetida)."""
+    marks = ",".join("?" * len(SOURCES))
     return {(r[0], r[1]) for r in con.execute(
         "SELECT parent_id, direction FROM snow_runs WHERE study=? AND complete=1 AND parent_id IS NOT NULL "
-        "GROUP BY parent_id, direction HAVING count(DISTINCT source)>=?", (study, len(SOURCES)))}
+        "GROUP BY parent_id, direction HAVING max(source='scopus' AND note='')=1 "
+        f"OR count(DISTINCT CASE WHEN source IN ({marks}) THEN source END)>=?", (study, *SOURCES, len(SOURCES)))}
 
 
 def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dict]:
@@ -243,29 +378,55 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
         con.commit()
     iteration = state["iteration"]
     before = {r["id"] for r in records(con, study, p) if r["batch"] < iteration}
-    unavailable, failed = [], []
+    unavailable, failed, warned = [], [], False
+    scopus_failed = 0  # falhas passageiras do Scopus (repetidas sem sucesso): quem chama decide se usa as alternativas
     for n, c in enumerate(todo, 1):
         for direction in DIRECTIONS:
-            answered = {r[0] for r in con.execute("SELECT source FROM snow_runs WHERE study=? AND parent_id=? AND direction=? "
-                                                  "AND complete=1", (study, c["id"], direction))}
-            for name, fn in SOURCES.items():
-                if name in answered:
-                    continue
+            answered = dict(con.execute("SELECT source, note FROM snow_runs WHERE study=? AND parent_id=? AND direction=? "
+                                        "AND complete=1", (study, c["id"], direction)).fetchall())
+
+            def ask(name, fn):
+                """True se a fonte deu a lista. Registra o resultado; falha deixa a consulta pendente."""
                 try:
-                    items = fn(c, direction, p.max_per_paper)
+                    items = _retrying(fn, c, direction, p.max_per_paper) if name == "scopus" else fn(c, direction, p.max_per_paper)
+                except NoAccess as e:
+                    nonlocal warned
+                    obs.error("study.snowball", e, source=name, direction=direction, candidate_id=c["id"])
+                    _record(con, study, iteration, c["id"], direction, name, [], True, NO_ACCESS)
+                    if not warned:
+                        say(f"  {e}; sigo com Semantic Scholar e OpenAlex (fica registrado)")
+                        warned = True
+                    return False
                 except TooMany as e:
                     _record(con, study, iteration, c["id"], direction, name, [], False, str(e))
                     failed.append((c["id"], direction, name))
                     say(f"  #{c['id']} {direction} {name}: {e}; aumente max_per_paper (study approve --reason) para expandir")
-                    continue
+                    return None
                 except ERRORS as e:
+                    nonlocal scopus_failed
                     obs.error("study.snowball", e, source=name, direction=direction, candidate_id=c["id"])
                     _record(con, study, iteration, c["id"], direction, name, [], False, f"{type(e).__name__}: {str(e)[:200]}")
                     failed.append((c["id"], direction, name))
+                    scopus_failed += name == "scopus"
                     say(f"  #{c['id']} {direction} {name}: ERRO {type(e).__name__}: {str(e)[:120]}")
-                    continue
+                    return None
+                if name == "scopus" and items:
+                    complete_records(items, say)
                 _record(con, study, iteration, c["id"], direction, name, items or [], True,
                         "" if items is not None else UNAVAILABLE)
+                return items is not None
+
+            if answered.get("scopus") != "":
+                skip = False
+                for name, fn in primary().items():
+                    if name not in answered:
+                        got = ask(name, fn)
+                        # com lista, não consulta as alternativas; com falha, só depois de aceita
+                        skip = got is True or (got is None and not accept_failures)
+                if not skip:
+                    for name, fn in SOURCES.items():
+                        if name not in answered:
+                            ask(name, fn)
             got = con.execute("SELECT 1 FROM snow_runs WHERE study=? AND parent_id=? AND direction=? AND complete=1 AND note=''",
                               (study, c["id"], direction)).fetchone()
             if not got:
@@ -274,13 +435,27 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
     new = len({r["id"] for r in records(con, study, p)} - before)
     out = {"iteracao": iteration, "expandidos": len(todo), "artigos_novos": new, "sem_lista_em_nenhuma_fonte": unavailable}
     if failed and not accept_failures:
-        return out | {"falhas": failed, "proximo": "rode study snowball de novo para completar esta iteração "
+        return out | {"falhas": failed, "scopus_falhou": scopus_failed, "proximo": "rode study snowball de novo para completar esta iteração "
                                                    "(--force aceita a falha e a registra como lacuna)"}
     for cid, direction, name in failed:  # lacuna aceita pelo usuário: deixa de bloquear e continua no registro
-        _record(con, study, iteration, cid, direction, name, [], True, "falha aceita pelo usuário")
+        _record(con, study, iteration, cid, direction, name, [], True, ACCEPTED)
     con.execute("DELETE FROM meta WHERE key=?", (key,))
     con.commit()
     return out | {"proximo": "study screen title" if new else "nenhum artigo novo: a busca por citações saturou"}
+
+
+def served(con, study: str) -> list[dict]:
+    """Por expansão (artigo e direção): quais fontes deram a lista, quantos registros e por que o Scopus não atendeu."""
+    out: dict[tuple, dict] = {}
+    for r in con.execute("SELECT * FROM snow_runs WHERE study=? AND parent_id IS NOT NULL AND complete=1 ORDER BY iteration, "
+                         "parent_id, direction, id", (study,)):
+        row = out.setdefault((r["parent_id"], r["direction"]), {"iteration": r["iteration"], "parent": r["parent_id"],
+                                                               "direction": r["direction"], "sources": {}, "scopus": None})
+        if not r["note"]:
+            row["sources"][r["source"]] = r["found"]
+        elif r["source"] == "scopus":
+            row["scopus"] = r["note"]
+    return list(out.values())
 
 
 def _last(con, study: str) -> int:

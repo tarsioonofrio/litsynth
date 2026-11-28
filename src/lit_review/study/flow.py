@@ -5,7 +5,7 @@ from pathlib import Path
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
-from .snowball import table
+from .snowball import ACCEPTED, NO_ACCESS, UNAVAILABLE, served, table
 
 
 def _db_duplicates(con, done: list) -> int:
@@ -84,12 +84,26 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
           "equivalent to independent screening by two human reviewers." if p.human_check else f"- {NO_HUMAN}", ""]
     if "snowballing" in p.methods:
         rows = table(con, study, p)
-        L += ["## Snowballing", "", "Sources: Semantic Scholar and OpenAlex. Iteration 0 holds the database results and the start set.", "",
+        expansions = served(con, study)
+        used_scopus = any("scopus" in r["sources"] or r["scopus"] for r in expansions)
+        source = ("Primary source: Scopus. Semantic Scholar and OpenAlex were queried only when the paper or its list was not available "
+                  "in Scopus, access was denied, or a failure was accepted; references listed by Scopus with a title only were completed "
+                  "through OpenAlex when possible." if used_scopus else "Sources: Semantic Scholar and OpenAlex.")
+        L += ["## Snowballing", "", f"{source} Iteration 0 holds the database results and the start set.", "",
               "| Iteration | Papers expanded | References returned | Citations returned | New records | Included | Lists unavailable |",
               "|---|---|---|---|---|---|---|",
               *("| " + " | ".join(str(r[k]) for k in ("iteration", "expanded", "backward", "forward", "new", "included", "unanswered"))
                 + " |" for r in rows), "",
               "Snowballing can miss communities that neither cite the start set nor are cited by it.", ""]
+        if expansions:
+            why = {UNAVAILABLE: "paper or list not available", NO_ACCESS: "access denied", ACCEPTED: "failure accepted"}
+            titles = dict(con.execute("SELECT id, title FROM candidates").fetchall())
+            names = {"scopus": "Scopus", "semanticscholar": "Semantic Scholar", "openalex": "OpenAlex"}
+            L += ["### Source of each expansion", "", "| Iteration | Paper | Direction | Lists (records) | Scopus not used because |",
+                  "|---|---|---|---|---|",
+                  *(f"| {r['iteration']} | {' '.join((titles.get(r['parent']) or '').split())[:80].replace('|', '/')} | {r['direction']} | "
+                    + ("; ".join(f"{names.get(s, s)} ({n})" for s, n in r["sources"].items()) or "none")
+                    + f" | {why.get(r['scopus'], r['scopus'] or '—')} |" for r in expansions), ""]
     path = folder(root, study) / "flow.md"
     path.write_text("\n".join(L))
     return path

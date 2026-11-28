@@ -8,6 +8,7 @@ from ... import obs
 from .common import cache_get, cache_put, http, throttle
 
 URL = "https://api.elsevier.com/content/search/scopus"
+ABSTRACT_URL = "https://api.elsevier.com/content/abstract/eid/"
 
 
 def _proxy() -> str | None:
@@ -17,19 +18,24 @@ def _proxy() -> str | None:
     return None
 
 
-def request(params: dict) -> httpx.Response:
-    """Uma chamada à Search API, repetindo em 429."""
+def request(params: dict, url: str = URL) -> httpx.Response:
+    """Uma chamada à API do Scopus (por padrão, a Search API), repetindo em 429."""
     key = os.environ.get("ELSEVIER_API_KEY", "")
     if not key:
         raise RuntimeError("ELSEVIER_API_KEY não configurada (.env do projeto)")
     for attempt in range(4):
         throttle("scopus", 0.5)  # ≤ 2 req/s
         with httpx.Client(proxy=_proxy(), timeout=60) as c:
-            r = http("scopus", "GET", URL, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
+            r = http("scopus", "GET", url, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
         if r.status_code != 429:
             break
         throttle("scopus-backoff", 2.0 ** (attempt + 1))
     return r
+
+
+def references(eid: str, start: int = 1) -> httpx.Response:
+    """Uma página (até 40) da lista de referências de um artigo (Abstract Retrieval API; exige direito à visão REF)."""
+    return request({"view": "REF"} | ({"startref": start} if start > 1 else {}), f"{ABSTRACT_URL}{urllib.parse.quote(eid)}")
 
 
 def item(e: dict) -> dict:

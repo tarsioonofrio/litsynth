@@ -639,7 +639,12 @@ class Guide:
             self.go("Vou buscar referências e citações dos artigos incluídos (snowballing).")
             res = snowball.iterate(con, study, p, say=say)
             say(f"  {res}")
-            if res.get("falhas") and not self.attended:
+            if res.get("scopus_falhou"):  # não troca de fonte sem avisar: o resultado não deve depender de uma queda
+                self.choose(f"O Scopus falhou em {res['scopus_falhou']} listas, mesmo repetindo.",
+                            {"a": "usar Semantic Scholar e OpenAlex nesses artigos (fica registrado)",
+                             "p": "pausar e tentar o Scopus depois"})
+                say(f"  {snowball.iterate(con, study, p, say=say, accept_failures=True)}")
+            elif res.get("falhas") and not self.attended:
                 say("  algumas fontes de citação falharam; registro a lacuna e sigo")
                 say(f"  {snowball.iterate(con, study, p, say=say, accept_failures=True)}")
             elif res.get("falhas"):

@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Snowballing com o Scopus como fonte primária (se houver chave); Semantic Scholar e OpenAlex como alternativas. O fluxo
+  (`flow.md`) mostra a fonte de cada expansão.
 - O `/auto` infere do texto a coleta (bases, snowballing) e a análise (mapeamento, revisão sistemática), reconhece a sua string
   de busca e mostra tudo, marcando o que você pediu e o que é sugestão, para confirmação.
 - `/auto` pede um texto só: artigos citados nele (título, DOI ou arXiv) são reconhecidos e entram na triagem em qualquer método.

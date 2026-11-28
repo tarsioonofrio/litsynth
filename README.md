@@ -20,7 +20,7 @@ funcionar. **macOS e Windows não foram testados**, e não esperamos que funcion
 | Acesso ao repositório (privado) | sim | baixar o código; peça ao dono para adicionar sua conta do GitHub |
 | Alguns GB livres em disco | sim | programa, navegador (~300 MB) e modelo de embeddings (~570 MB) |
 | Assinaturas de modelos: Claude, ChatGPT e OpenCode Go | sim, no padrão | os três papéis (com um ou dois também funciona, ver passo 3) |
-| Chave da API da Elsevier (Scopus) | recomendado | busca no Scopus |
+| Chave da API da Elsevier (Scopus) | recomendado | busca e snowballing no Scopus |
 | Acesso institucional (rede da instituição ou proxy) | recomendado | resumos do Scopus e PDFs de editoras (IEEE, ACM) |
 | Chaves do Semantic Scholar e do OpenAlex | opcional | menos recusas por limite de requisições |
 | GPU, servidor de modelos | não | os embeddings rodam no próprio programa, na CPU |
@@ -136,7 +136,7 @@ embeddings e, dentro de um projeto, roda o diagnóstico. Pode ser repetido: o qu
 
 | Sem | Consequência |
 |---|---|
-| chave da Elsevier ([dev.elsevier.com](https://dev.elsevier.com)) | não há busca no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
+| chave da Elsevier ([dev.elsevier.com](https://dev.elsevier.com)) | não há busca nem snowballing no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
 | acesso institucional (rede ou proxy) | o Scopus pode negar os resumos, e muitos PDFs de editoras não baixam (dá para baixar à mão) |
 | chave do Semantic Scholar | recusas frequentes no snowballing |
 | chave do OpenAlex | cota diária pequena no OpenAlex |
@@ -417,8 +417,11 @@ Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/stu
 4. `study flow`: números do fluxo, concordância (kappa), amostras, iterações do snowballing e limitações.
 
 **Snowballing** (Wohlin): o conjunto inicial são os `known_papers` do protocolo (também triados) e/ou os incluídos das bases.
-`study snowball` expande os incluídos por referências e citações (Semantic Scholar e OpenAlex); trie os novos e repita até não haver
-incluído por expandir. Por padrão exige a decisão por texto completo (`--from-title` dispensa). Incluído sem PDF não é expandido
+`study snowball` expande os incluídos por referências e citações; trie os novos e repita até não haver
+incluído por expandir. Com chave do Scopus, ele é a fonte primária (o acesso às listas depende da assinatura); Semantic Scholar e
+OpenAlex entram quando o artigo ou a lista não estão no Scopus ou o acesso é negado. Falha passageira do Scopus é repetida; se
+persistir, você escolhe entre pausar e usar as alternativas (`--force` no modo manual). Sem chave, usa só as duas. O `flow.md`
+mostra a fonte de cada expansão. Por padrão exige a decisão por texto completo (`--from-title` dispensa). Incluído sem PDF não é expandido
 nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 
 **Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
