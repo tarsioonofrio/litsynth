@@ -8,8 +8,11 @@ from lit_review import accounts, embed_builtin
 def _isolado(monkeypatch, tmp_path):
     monkeypatch.setenv("LIT_REVIEW_ENV", str(tmp_path / "sem-env-global"))
     monkeypatch.setenv("LIT_REVIEW_MODELS", str(tmp_path / "modelos"))
-    for name in ("EMBED_MODEL", "EMBED_BASE_URL", "EMBED_API_KEY_ENV"):
-        monkeypatch.delenv(name, raising=False)  # project.load usa setdefault: um teste não deve herdar o de outro
+    for name in ("EMBED_MODEL", "EMBED_BASE_URL", "EMBED_API_KEY_ENV", "ADVISOR_MODEL", "CANDIDATE_MODEL", "REVIEWER_MODEL",
+                 "BROWSER_MODEL", "BROWSER_VISION", "LLM_BASE_URL"):
+        # o programa usa setdefault nessas variáveis: um teste não deve herdar o que outro definiu
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
 
     def blocked(name):
         raise AssertionError(f"teste tentou carregar o modelo embutido {name}")

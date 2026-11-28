@@ -221,7 +221,8 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
     total = scores(con, study, p)
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
-    method = ["This systematic literature review follows a protocol approved before study selection (Kitchenham and Charters).", "",
+    method = [*([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
+              "This systematic literature review follows a protocol approved before study selection (Kitchenham and Charters).", "",
               "**Research questions**", "", *[f"- RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1)], "",
               "**PICOC**", "", *[f"- {k}: {x or 'not defined'}" for k, x in p.picoc.model_dump().items()], "",
               "**Inclusion criteria**", "", *[f"- I{i}: {x}" for i, x in enumerate(p.inclusion, 1)], "",
@@ -255,7 +256,8 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
         reported = sum(1 for r in papers if (a := data.get(r["id"], {}).get(f"F{i}")) and a["verified"] and a["value"] != "not reported")
         tables += ["", f"Reported and confirmed in {reported} of {len(papers)} studies.", ""]
     unconfirmed = sum(not a["verified"] for x in data.values() for a in x.values())
-    threats = ["- Selection, quality assessment, extraction and synthesis were performed by language models; only random samples "
+    threats = [*(["- PILOT RUN: the search was truncated; no conclusion can be drawn."] if p.pilot else []),
+               "- Selection, quality assessment, extraction and synthesis were performed by language models; only random samples "
                "were verified by a human, which is not equivalent to independent human double review.",
                *[f"- {name} — {answers.describe(answers.result(con, study, kind, v[kind], p), p)}"
                  for kind, name in (("quality", "Quality assessment"), ("extraction", "Data extraction"))],

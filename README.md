@@ -19,7 +19,7 @@ funcionar. **macOS e Windows não foram testados**, e não esperamos que funcion
 | Linux, `git`, `curl` | sim | instalar e rodar |
 | Acesso ao repositório (privado) | sim | baixar o código; peça ao dono para adicionar sua conta do GitHub |
 | Alguns GB livres em disco | sim | programa, navegador (~300 MB) e modelo de embeddings (~570 MB) |
-| Assinaturas de modelos: Claude, ChatGPT e OpenCode Go | sim, no padrão | os três papéis (dá para trocar, ver passo 5) |
+| Assinaturas de modelos: Claude, ChatGPT e OpenCode Go | sim, no padrão | os três papéis (com um ou dois também funciona, ver passo 3) |
 | Chave da API da Elsevier (Scopus) | recomendado | busca no Scopus |
 | Acesso institucional (rede da instituição ou proxy) | recomendado | resumos do Scopus e PDFs de editoras (IEEE, ACM) |
 | Chaves do Semantic Scholar e do OpenAlex | opcional | menos recusas por limite de requisições |
@@ -62,62 +62,10 @@ A instalação é *editável*: o comando usa o código desta pasta. Não a apagu
 > **Home em disco de rede (NFS):** se o `uv` falhar com erro de entrada/saída, aponte o cache para um disco local antes de
 > instalar: `export UV_CACHE_DIR=/caminho/local/uv-cache UV_LINK_MODE=copy`.
 
-### 3. Instalar o navegador (para baixar PDFs de editoras)
+### 3. Instalar e autenticar os modelos
 
-```bash
-"$(uv tool dir)/lit-review/bin/playwright" install chromium
-```
-
-Se o navegador não abrir por falta de bibliotecas do sistema, o Playwright pode instalá-las (pede senha de administrador; em
-distribuições que ele não suporta, instale as bibliotecas indicadas no erro pelo gerenciador de pacotes):
-
-```bash
-sudo "$(uv tool dir)/lit-review/bin/playwright" install-deps chromium
-```
-
-Em servidor sem tela, o programa usa o `xvfb-run` se existir; senão, roda o navegador sem janela. Você não precisa abrir o navegador:
-o `lit-review` faz isso quando necessário.
-
-### 4. Criar o arquivo de credenciais
-
-Um arquivo por usuário, usado em todos os projetos:
-
-```bash
-mkdir -p ~/.config/lit-review
-touch ~/.config/lit-review/env
-chmod 600 ~/.config/lit-review/env
-nano ~/.config/lit-review/env     # ou o editor de sua preferência
-```
-
-Preencha **só o que você tiver** (uma variável por linha, sem aspas):
-
-```bash
-# Scopus: chave criada em https://dev.elsevier.com
-ELSEVIER_API_KEY=
-# Opcionais
-SEMANTIC_SCHOLAR_API_KEY=
-OPENALEX_API_KEY=
-# Proxy institucional, só se você estiver fora da rede da instituição
-# (exemplo de formato do host: proxy.suauniversidade.br:3128)
-PROXY_HOST=
-PROXY_USER=
-PROXY_PASS=
-# Só se o seu home estiver em disco de rede: pasta local para o modelo de embeddings
-# LIT_REVIEW_MODELS=/caminho/local/lit-review-models
-```
-
-O que acontece sem cada uma:
-
-| Sem | Consequência |
-|---|---|
-| `ELSEVIER_API_KEY` | não há busca no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
-| acesso institucional | o Scopus pode negar os resumos, e muitos PDFs de editoras não baixam (dá para baixar à mão) |
-| `SEMANTIC_SCHOLAR_API_KEY` | recusas frequentes no snowballing |
-| `OPENALEX_API_KEY` | cota diária pequena no OpenAlex |
-
-### 5. Instalar e autenticar os modelos
-
-No padrão, cada papel usa um programa oficial, com a sua assinatura. Instale os três e entre em cada um.
+Cada papel usa um programa oficial, com a sua assinatura. Instale os que você assina e entre em cada um. Com os três fica o
+padrão; com um ou dois também funciona.
 
 #### Claude Code (papel Advisor)
 
@@ -156,8 +104,8 @@ Confira que `opencode --version` mostra `2.x`.
 
 #### Não tenho as três assinaturas
 
-Não precisa fazer nada: o `lit-review init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
-entre eles. Entre em ao menos um **antes** de criar o projeto. Para mudar depois, edite o `lit-review.toml`. O formato é
+Não precisa fazer nada: o `lit-review init` (passo 5) verifica quais programas estão instalados e logados e distribui os papéis
+entre eles. Entre em ao menos um **antes** do passo 4. Para mudar depois, edite o `lit-review.toml`. O formato é
 `provedor:modelo[@esforço]`, com provedores `claude`, `codex` e `opencode`. Com só o Claude, por exemplo, fica assim:
 
 ```toml
@@ -176,7 +124,27 @@ download direto continua funcionando, e o que não vier você baixa à mão.
 > **Privacidade:** a conversa, títulos, resumos e trechos (ou o texto inteiro) dos artigos são enviados aos provedores escolhidos.
 > Confira os termos das editoras antes.
 
-### 6. Criar um projeto e conferir
+### 4. Preparar a máquina
+
+```bash
+lit-review setup
+```
+
+O comando pergunta as chaves (elas **não aparecem na tela**; Enter pula a que você não tiver), grava-as em
+`~/.config/lit-review/env` com permissão 600, confere os logins dos modelos, oferece instalar o navegador e baixar o modelo de
+embeddings e, dentro de um projeto, roda o diagnóstico. Pode ser repetido: o que já existe é mantido. Rode-o **num terminal seu**.
+
+| Sem | Consequência |
+|---|---|
+| chave da Elsevier ([dev.elsevier.com](https://dev.elsevier.com)) | não há busca no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
+| acesso institucional (rede ou proxy) | o Scopus pode negar os resumos, e muitos PDFs de editoras não baixam (dá para baixar à mão) |
+| chave do Semantic Scholar | recusas frequentes no snowballing |
+| chave do OpenAlex | cota diária pequena no OpenAlex |
+
+> **Home em disco de rede (NFS):** acrescente a `~/.config/lit-review/env` uma pasta local para o modelo,
+> `LIT_REVIEW_MODELS=/caminho/local/lit-review-models`, antes de rodar o `setup`.
+
+### 5. Criar um projeto e conferir
 
 Um projeto é uma pasta por tema de revisão:
 
@@ -201,7 +169,7 @@ o Scopus e o Semantic Scholar. Como ler:
 | `Chrome (CDP)` | não: o navegador sobe sozinho quando necessário |
 | `env ...`, `proxy institucional`, consultas reais | só para o que você configurou no passo 4 |
 
-### 7. Primeiro uso
+### 6. Primeiro uso
 
 ```bash
 cd ~/revisoes/piloto
@@ -222,16 +190,30 @@ Para o primeiro teste, escolha **só o mapeamento** e, na tela do protocolo, pe�
 [Estudos com método](#estudos-com-método-slr-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
 (`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
 
+### Roteiro do primeiro teste (piloto)
+
+Serve para descobrir onde a instalação ou o uso travam, antes de uma revisão de verdade. Uns 30 a 60 minutos.
+
+1. `lit-review init` numa pasta nova e `lit-review chat`; digite `/auto`.
+2. Escolha **só o mapeamento** (`1`) e uma pergunta que você conheça.
+3. Na tela do protocolo, tecle `t` (**modo piloto**: poucos resultados por consulta) e confira o tamanho do trabalho estimado.
+4. Aprove e siga até o relatório, conferindo as amostras de verdade.
+5. Anote e envie a quem mantém a ferramenta: `lit-review --version`; onde parou ou ficou em dúvida; quanto tempo levou; erros
+   (arquivo de `lit-review debug`, depois de olhar o conteúdo); e o que no relatório pareceu errado.
+
+O resultado do modo piloto **não vale como revisão**: a busca é cortada, e os relatórios dizem isso.
+
 ### Atualizar
 
 ```bash
-cd ~/repos/lit-review
-git status                     # não deve haver mudanças suas
-git pull --ff-only
-uv tool install --editable --reinstall .
+lit-review update            # --check só mostra o que há de novo
+lit-review --version
 ```
 
-Feche e reabra qualquer `lit-review chat` aberto.
+Só avança o código sem conflitos, não mexe se houver mudanças locais e reinstala quando as dependências mudam. Feche e reabra
+qualquer `lit-review chat` aberto. Na primeira vez, vindo de uma versão sem esse comando:
+`cd ~/repos/lit-review && git pull --ff-only && uv tool install --editable --reinstall .`. As mudanças de cada versão estão no
+[CHANGELOG](CHANGELOG.md).
 
 ### Remover
 
@@ -251,12 +233,33 @@ Os projetos (`~/revisoes`) e as credenciais (`~/.config/lit-review`) permanecem.
 | `chamada real` falha | refaça o login daquele programa e confira se a assinatura inclui o modelo |
 | busca no Scopus recusada (401/403) | confira a chave; os resumos exigem acesso institucional |
 | PDFs que não baixam | baixe no seu navegador, salve como `<número>.pdf` em `inbox/` do projeto e rode `/auto` |
-| `Chromium/Chrome não encontrado` | refaça o passo 3 |
+| `Chromium/Chrome não encontrado` | rode `lit-review setup` de novo (ou veja [Detalhes](#detalhes-navegador-e-credenciais-à-mão)) |
 | embeddings falham no download | confira rede e espaço; a pasta pode ser mudada com `LIT_REVIEW_MODELS` |
 
 **Pedindo ajuda:** na pasta do projeto, rode `lit-review debug` e envie o arquivo gerado em `debug/`. Ele reúne o diagnóstico com os
 segredos mascarados; dê uma olhada antes de enviar, porque contém dados do seu projeto.
 
+
+### Detalhes: navegador e credenciais à mão
+
+O `setup` faz isto por você; use só se precisar.
+
+```bash
+"$(uv tool dir)/lit-review/bin/playwright" install chromium
+```
+
+Se o navegador não abrir por falta de bibliotecas do sistema (pede senha de administrador; em distribuições não suportadas pelo
+Playwright, instale pelo gerenciador de pacotes o que o erro indicar):
+
+```bash
+sudo "$(uv tool dir)/lit-review/bin/playwright" install-deps chromium
+```
+
+Em servidor sem tela, o programa usa o `xvfb-run` se existir; senão, roda o navegador sem janela. Ele abre o navegador sozinho.
+
+O arquivo de credenciais vale para todos os projetos (`~/.config/lit-review/env`, permissão 600), uma variável por linha:
+`ELSEVIER_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`; fora da rede da instituição, `PROXY_HOST` (formato
+`host:porta`), `PROXY_USER` e `PROXY_PASS`; opcional, `LIT_REVIEW_MODELS`.
 
 ### Instruções para o agente
 
@@ -269,9 +272,8 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
 - Se o sistema não for Linux, avise que não é suportado e pergunte se a pessoa quer continuar.
 
 **Limites**
-- **Segredos:** nunca peça chaves ou senhas no chat, não as leia, não as exiba e não as copie de outro usuário ou máquina. Crie o
-  arquivo do passo 4 com os nomes vazios (somente se ele não existir), ajuste a permissão para 600 e peça à pessoa que preencha no
-  editor dela.
+- **Segredos:** nunca peça chaves ou senhas no chat, não as leia, não as exiba e não as copie de outro usuário ou máquina.
+- **`lit-review setup`** faz perguntas e recebe chaves: peça à pessoa que o rode no terminal dela. Não o execute você.
 - **Logins** (`claude auth login`, `codex login`, `/connect` do OpenCode) são interativos e feitos pela pessoa. Mostre o comando e
   espere.
 - **Instaladores** `curl | bash` e qualquer comando com `sudo`: explique o que faz e peça autorização antes de executar.
@@ -284,11 +286,10 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
 | Passo | Comando de verificação | Sucesso |
 |---|---|---|
 | 1 | `uv --version` | mostra a versão |
-| 2 | `lit-review --help` | lista os comandos, incluindo `auto` |
-| 3 | `ls ~/.cache/ms-playwright` | há uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
-| 4 | `stat -c %a ~/.config/lit-review/env` | `600` |
-| 5 | `claude auth status`, `codex login status`, `opencode auth list` | cada um indica conta conectada |
-| 6 | `lit-review doctor --deep` na pasta do projeto | linhas obrigatórias do passo 6 em `OK` |
+| 2 | `lit-review --version` | mostra versão e commit |
+| 3 | `claude auth status`, `codex login status`, `opencode auth list` | conta conectada nos programas que a pessoa usa |
+| 4 | `stat -c %a ~/.config/lit-review/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
+| 5 | `lit-review doctor --deep` na pasta do projeto | linhas obrigatórias do passo 5 em `OK` |
 
 O `doctor` termina com código 1 se houver qualquer `FALHA`; leia as linhas. `--deep` consome uma chamada em cada assinatura: avise
 antes e não repita sem motivo.
@@ -297,7 +298,7 @@ antes e não repita sem motivo.
 rode `lit-review debug` na pasta do projeto e entregue à pessoa o caminho do arquivo, com um resumo do que tentou. Não contorne
 verificações nem declare a instalação concluída com linhas obrigatórias em `FALHA`.
 
-**Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 7).
+**Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 6).
 
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
@@ -377,6 +378,8 @@ Documento em inglês em `outputs/review.md` (+ `review.bib` e `review_checks.md`
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
 ## Estudos com método (SLR, mapeamento, snowballing)
+Antes de aprovar o protocolo, o programa mostra o tamanho estimado do trabalho e oferece o **modo piloto** (`t`).
+
 **Modo automático.** `/auto` no chat (ou `lit-review auto`) pergunta a questão e os métodos, executa as etapas em
 sequência e só para quando precisa de você: aprovar o protocolo e as facetas, conferir amostras no próprio terminal (um item por
 vez: `s`, `n` ou `p` para pausar) ou resolver um problema. Antes de etapas longas pede um Enter. `Ctrl+C` pausa; chamar de novo
@@ -459,6 +462,10 @@ Digitar `/` mostra os comandos; Tab completa comandos, etapas do `/run` e opçõ
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
 `/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
 `COMMANDS` em `src/lit_review/chat.py` com o decorador `@command`.
+
+**Arquivos:** o Advisor não acessa o disco (recebe texto não confiável, então os modelos rodam sem ferramentas). Para mostrar um
+arquivo, use `/read <arquivo> [pergunta]`: texto, Markdown, código ou PDF, até 60 mil caracteres por arquivo; o conteúdo fica na
+conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial são recusados, mas confira o que vai enviar.
 
 ## Credenciais
 Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `lit-review.toml` (carregados sem copiar

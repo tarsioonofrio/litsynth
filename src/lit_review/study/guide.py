@@ -13,8 +13,9 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import obs
-from . import answers, flow, mapping, protocol, screen, search, slr, snowball
+from . import answers, flow, mapping, protocol, screen, search, slr, snowball, workload
 
+PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
 RESUME = "Pausado. Use /auto (ou lit-review auto) para retomar."
 
 
@@ -229,6 +230,8 @@ class Guide:
         block("Qualidade", p.quality, "QA")
         block("Extração", p.extraction, "F")
         block("Artigos conhecidos", p.known_papers, "K")
+        if p.pilot:
+            self.say(f"MODO PILOTO: só os primeiros {p.pilot} resultados de cada consulta; serve para ensaiar, não vale como revisão.")
         if p.year_from or p.year_to:
             self.say(f"Anos: {p.year_from or '…'} a {p.year_to or '…'}")
         self.say(f"Amostra que você confere: {p.sample_fraction:.0%}, no mínimo {p.sample_min} por rodada; erro máximo {p.max_error:.0%}")
@@ -244,17 +247,21 @@ class Guide:
                 self.edit(path)
                 continue
             self.show_protocol(p)
+            records = 0
             if p.queries:
                 self.say("Consultas (resultados em cada base):")
                 for q in (q for q in p.queries if q.source in protocol.available()):
                     try:
                         total = search.count(q)
+                        records += total
                         note = f"{total}{' ACIMA DO LIMITE' if total > p.max_per_query else ''}"
                     except Exception as e:  # noqa: BLE001  (a contagem é só informativa)
                         obs.error("study.guide.count", e, source=q.source, query=q.query)
                         note = f"erro ({type(e).__name__})"
                     self.say(f"  [{note}] {q.source}: {q.query}")
-            options = {"a": "aprovar", "e": "editar", "r": "pedir mudanças ao Advisor", "p": "pausar"}
+            self.say("\n" + "\n".join(workload.estimate(p, records)))
+            options = {"a": "aprovar", "e": "editar", "r": "pedir mudanças ao Advisor",
+                       "t": "sair do modo piloto" if p.pilot else "modo piloto (poucos artigos, para ensaiar)", "p": "pausar"}
             if p.problems():
                 self.say("Falta resolver antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
                 del options["a"]
@@ -263,7 +270,11 @@ class Guide:
                 options.pop("a", None)
                 options = {"s": "retirar as consultas do Scopus", **options}
             got = self.choose("Protocolo:", options)
-            if got == "s":
+            if got == "t":
+                default = protocol.Protocol(methods=p.methods, question="x").sample_min
+                change = {"pilot": 0, "sample_min": default} if p.pilot else {"pilot": PILOT_SIZE, "sample_min": min(p.sample_min, PILOT_SAMPLE)}
+                path.write_text(p.model_copy(update=change).model_dump_json(indent=2))
+            elif got == "s":
                 kept = [q for q in p.queries if q.source != "scopus"]
                 path.write_text(p.model_copy(update={"queries": kept}).model_dump_json(indent=2))
             elif got == "e":

@@ -11,6 +11,10 @@
   sempre sem ferramentas e sem configuração pessoal; nunca dar ao CLI acesso a arquivos, shell ou web.
 - Registrar queries, candidatos, inclusões, exclusões e itens não resolvidos (tabelas no SQLite).
 
+## Versões
+- Ao publicar uma versão: atualizar `__version__`, `version` do `pyproject.toml`, `uv lock` e o `CHANGELOG.md`; commit; tag anotada
+  `vX.Y.Z` e `git push --follow-tags` (só quando o usuário pedir).
+
 ## Instalação
 - Para instalar para um usuário, siga a seção "Instalação" do `README.md` inteira, inclusive "Instruções para o agente". Mantenha-a em dia quando mudar
   dependências, variáveis de ambiente, modelos padrão ou o primeiro uso.

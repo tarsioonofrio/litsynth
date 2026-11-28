@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_
 CREATE TABLE IF NOT EXISTS protocols(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS query_runs(id INTEGER PRIMARY KEY, study TEXT, source TEXT, query TEXT, total INTEGER, retrieved INTEGER,
-  complete INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+  complete INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP, pilot INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS hits(run_id INTEGER, candidate_id INTEGER, PRIMARY KEY(run_id, candidate_id));
 CREATE TABLE IF NOT EXISTS decisions(study TEXT, phase TEXT, crit TEXT, candidate_id INTEGER, role TEXT, model TEXT, decision TEXT,
   criterion TEXT, reason TEXT, quote TEXT, quote_ok INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, 
 """
 
 
-MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0")]
+MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0")]
 
 
 def connect(path: Path) -> sqlite3.Connection:

@@ -52,7 +52,7 @@ def numbers(con, study: str, p: Protocol) -> dict:
 def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
-    L = [f"# Study selection: {study}", "", "| Step | Records |", "|---|---|",
+    L = [f"# Study selection: {study}", "", *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []), "| Step | Records |", "|---|---|",
          *(f"| Retrieved from {s} (all queries) | {v} |" for s, v in sorted(n["identified"].items())),
          f"| Duplicates removed | {n['duplicates']} |", f"| Unique records | {n['unique']} |",
          f"| Outside the year range | {n['outside_years']} |", f"| Screened by title and abstract | {t['decided']} of {t['eligible']} |",

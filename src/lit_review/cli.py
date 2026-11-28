@@ -46,7 +46,11 @@ def main() -> None:
 def _main() -> None:
     ap = argparse.ArgumentParser(prog="lit-review", description="Pesquisa de estado da arte com modelos locais")
     ap.add_argument("-v", "--verbose", action="store_true", help="imprime os eventos de diagnóstico no stderr")
+    ap.add_argument("--version", action="store_true", help="mostra a versão e o commit instalados")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("setup", help="prepara a máquina: credenciais, navegador, modelos e diagnóstico")
+    up = sub.add_parser("update", help="atualiza o lit-review pelo git e reinstala se as dependências mudaram")
+    up.add_argument("--check", action="store_true", help="só mostra o que há de novo")
     sub.add_parser("doctor", help="diagnostica ambiente, banco, modelos, embeddings, Chrome e proxy").add_argument(
         "--deep", action="store_true", help="inclui consultas reais ao Scopus e Semantic Scholar (gasta 1 requisição de cada)")
     db_ = sub.add_parser("debug", help="gera um pacote de diagnóstico autossuficiente (sem segredos) para corrigir problemas")
@@ -94,11 +98,28 @@ def _main() -> None:
     co = sub.add_parser("auto", help="conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você")
     co.add_argument("study", nargs="?")
     argv = sys.argv[1:]
+    if "--version" in argv[:2]:
+        from .update import version
+        print(f"lit-review {version()}")
+        return
     at = next((i for i, x in enumerate(argv) if not x.startswith("-")), None)
     if at is not None and argv[at] == "study":  # as opções de `study` têm o próprio parser
         a, rest = ap.parse_args(argv[:at + 1]), argv[at + 1:]
     else:
         a, rest = ap.parse_args(argv), []
+
+    if a.cmd == "setup":
+        from . import setup_cmd
+        if not sys.stdin.isatty():
+            sys.exit("lit-review: o setup faz perguntas (inclusive chaves); rode-o você mesmo, num terminal.")
+        try:
+            sys.exit(setup_cmd.run(project.find_root()))
+        except (KeyboardInterrupt, EOFError):
+            sys.exit("\nPreparação interrompida; o que já foi gravado fica. Rode lit-review setup para continuar.")
+
+    if a.cmd == "update":
+        from .update import update
+        sys.exit(update(a.check))
 
     if a.cmd == "init":
         models, notes = {}, []

@@ -1,0 +1,133 @@
+"""setup, update, versão, tamanho do trabalho e modo piloto."""
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+from lit_review import __version__, accounts, project, setup_cmd, update
+from lit_review.db import connect
+from lit_review.study import flow, guide, protocol, search, workload
+
+
+def make(**kw):
+    base = dict(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
+                queries=[{"source": "openalex", "query": "a"}])
+    return protocol.Protocol(**(base | kw))
+
+
+def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
+    env = tmp_path / "real.env"
+    env.write_text("# meu arquivo\nSCOPUS=ja-tenho\nELSEVIER_API_KEY=\n")
+    link = tmp_path / "env"
+    link.symlink_to(env)
+    monkeypatch.setenv("LIT_REVIEW_ENV", str(link))
+    monkeypatch.delenv("ELSEVIER_API_KEY", raising=False)
+    monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-cli", "opencode": "no-login"})
+    monkeypatch.setattr(accounts, "status", lambda p: "ok" if p == "claude" else "no-cli")
+    monkeypatch.setattr(setup_cmd, "browser", lambda *a: None)
+    root = project.init(tmp_path / "p")
+    said, asked = [], []
+
+    def ask(prompt):
+        asked.append(prompt)
+        if "PROXY_" in prompt:
+            return "proxy.x:3128" if "PROXY_HOST" in prompt else "joao" if "PROXY_USER" in prompt else ""
+        return "s" if "proxy" in prompt else ""
+
+    secrets = {"SEMANTIC_SCHOLAR_API_KEY": "s2-segredo", "PROXY_PASS": "se nha'#\\x"}
+    monkeypatch.setattr(setup_cmd.doctor, "run", lambda r, c: [])
+    code = setup_cmd.run(root, ask=ask, ask_secret=lambda p: next((v for k, v in secrets.items() if k in p), ""), say=said.append)
+    values = dotenv_values(env)
+    assert code == 0 and link.is_symlink() and env.stat().st_mode & 0o777 == 0o600 and env.read_text().startswith("# meu arquivo")
+    assert values["SCOPUS"] == "ja-tenho" and values["SEMANTIC_SCHOLAR_API_KEY"] == "s2-segredo" and values["PROXY_PASS"] == "se nha'#\\x"
+    assert values["PROXY_USER"] == "joao" and not any("Elsevier" in a for a in asked)
+    assert not any("s2-segredo" in line or "se nha" in line for line in said)
+    models = tomllib.loads((root / "lit-review.toml").read_text())["models"]
+    assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:sonnet" and models["browser"] == "qwen3.8-27b"
+
+
+def test_setup_instala_navegador_quando_falta(monkeypatch):
+    from lit_review.tools import chrome
+
+    def missing():
+        raise RuntimeError("sem chrome")
+
+    monkeypatch.setattr(chrome, "_find_chrome", missing)
+    calls = []
+    setup_cmd.browser(lambda p: "", lambda s: None, run=lambda args, check: calls.append(args) or subprocess.CompletedProcess(args, 0))
+    assert calls[0][-3:] == ["playwright", "install", "chromium"]
+    setup_cmd.browser(lambda p: "n", lambda s: None, run=lambda *a, **k: 1 / 0)
+
+
+def git(d, *args):
+    subprocess.run(["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+
+
+def test_update(tmp_path, monkeypatch):
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "a.txt").write_text("1")
+    (origin / "pyproject.toml").write_text("v1")
+    git(origin, "add", ".")
+    git(origin, "commit", "-qm", "um")
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+    monkeypatch.setattr(update, "repo", lambda: clone)
+    said, ran = [], []
+    ok = lambda args, env, check: ran.append(args) or subprocess.CompletedProcess(args, 0)  # noqa: E731
+    assert update.update(say=said.append, run=ok) == 0 and "Já está atualizado." in said
+    (origin / "a.txt").write_text("2")
+    git(origin, "commit", "-qam", "dois")
+    assert update.update(check_only=True, say=said.append, run=ok) == 0 and (clone / "a.txt").read_text() == "1"
+    (clone / "a.txt").write_text("local")
+    assert update.update(say=said.append, run=ok) == 1 and (clone / "a.txt").read_text() == "local"
+    git(clone, "checkout", "-q", "a.txt")
+    assert update.update(say=said.append, run=ok) == 0 and (clone / "a.txt").read_text() == "2" and not ran
+    (origin / "pyproject.toml").write_text("v2")
+    git(origin, "commit", "-qam", "deps")
+    git(origin, "tag", "v9.9.9")
+    assert update.update(say=said.append, run=ok) == 0 and ran[0][1:4] == ["tool", "install", "--editable"]
+    assert "v9.9.9" in update.version()
+
+
+def test_versao_igual_no_pacote_e_no_changelog():
+    root = Path(__file__).resolve().parents[1]
+    assert tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"] == __version__
+    assert re.search(rf"^## {re.escape(__version__)}\b", (root / "CHANGELOG.md").read_text(), re.M)
+
+
+def test_tamanho_do_trabalho():
+    text = "\n".join(workload.estimate(make(methods=["slr"], quality=["a"] * 5, extraction=["b"] * 4), 1000))
+    assert "triagem por título e resumo: 100" in text and "texto completo: 30 a 30" not in text and "notas de qualidade: 50 a 150" in text
+    assert "até 25 registros" in "\n".join(workload.estimate(make(pilot=25), 1000))
+    assert "não dá para estimar" in workload.estimate(make(), 0)[0]
+
+
+def test_piloto_corta_declara_e_nao_vale_como_busca_completa(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+
+    def page(query, pos):
+        n = pos or 0
+        return [{"title": f"Paper {i}", "year": 2024, "source": "openalex"} for i in range(n, n + 10)], 5000, n + 10
+
+    monkeypatch.setattr(search, "PAGES", {"openalex": page})
+    pilot = make(pilot=15, max_per_query=100)
+    assert search.run_queries(con, tmp_path / "c", "main", pilot, lambda s: None)["consultas_completas"] == 1
+    assert len(search.records(con, "main", pilot)) == 15
+    assert "PILOT RUN" in flow.write_flow(con, tmp_path, "main", pilot).read_text()
+    full = make(max_per_query=100)
+    assert not search.runs(con, "main", full) and not search.records(con, "main", full)
+    assert search.run_queries(con, tmp_path / "c", "main", full, lambda s: None)["com_problema"] == 1  # acima do limite
+
+
+def test_auto_alterna_piloto_e_mostra_tamanho(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    (protocol.folder(tmp_path, "main") / "protocol.json").write_text(make().model_dump_json())
+    monkeypatch.setattr(search, "count", lambda q: 800)
+    replies, said = iter(["t", "a", "p"]), []
+    guide.run(con, tmp_path, {"models": {}}, "main", ask=lambda p: next(replies), say=said.append)
+    p = protocol.require(con, "main")
+    assert p.pilot == guide.PILOT_SIZE and p.sample_min == guide.PILOT_SAMPLE
+    assert any("Itens que VOCÊ vai conferir" in s for s in said) and any("MODO PILOTO" in s for s in said)

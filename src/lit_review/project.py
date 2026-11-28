@@ -52,16 +52,20 @@ def find_root(start: Path | None = None) -> Path | None:
     return None
 
 
+def set_models(toml: str, models: dict) -> str:
+    """Troca os papéis na seção [models], preservando comentários e o resto do arquivo."""
+    for role, spec in models.items():
+        toml = re.sub(rf'(?m)^{role} = "[^"]*"', f'{role} = "{spec}"', toml, count=1)
+    return toml
+
+
 def init(path: Path, name: str | None = None, models: dict | None = None) -> Path:
     path = path.resolve()
     path.mkdir(parents=True, exist_ok=True)
     cfg = path / "lit-review.toml"
     if cfg.exists():
         raise FileExistsError(f"{cfg} já existe")
-    text = CONFIG.format(name=name or path.name)
-    for role, spec in (models or {}).items():  # papéis conforme os programas disponíveis nesta máquina
-        text = re.sub(rf'(?m)^{role} = "[^"]*"', f'{role} = "{spec}"', text)
-    cfg.write_text(text)
+    cfg.write_text(set_models(CONFIG.format(name=name or path.name), models or {}))
     for d in ("pdfs", "inbox", "cache", "outputs"):
         (path / d).mkdir(exist_ok=True)
     env = path / ".env"

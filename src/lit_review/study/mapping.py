@@ -258,6 +258,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print) ->
     figs = out / "figures"
     figs.mkdir(exist_ok=True)
     L = [f"# Systematic mapping: {p.question}", "", "> Machine-assisted draft. Verify the classification before using it.", "",
+         *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
          "## Research questions", *(f"- RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1)), "",
          "## Classification scheme", "",
          *_table(["Facet", "Meaning", "Categories"], [[f.name, f.description, ", ".join(f.categories)] for f in s.facets]),

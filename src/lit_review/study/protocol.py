@@ -51,6 +51,7 @@ class Protocol(BaseModel):
     year_to: int | None = None
     known_papers: list[str] = Field(default_factory=list)  # DOI ou título que a busca deveria achar (informados pelo usuário)
     max_per_query: int = 2000
+    pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # SLR: campos do formulário de extração
@@ -146,7 +147,7 @@ def propose(root: Path, study: str, methods: list[str], request: str, model: str
         setattr(p, name, [re.sub(r"^\s*(?:[MR]Q|QA|[IEQF])\d+\s*[:.)-]\s*", "", t) for t in getattr(p, name)])
     p.known_papers = [k for k in p.known_papers if norm_title(k) in said or (norm_doi(k) or "") in request.lower()]
     defaults = Protocol(methods=methods, question="x")
-    for f in ("max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     path = folder(root, study) / "protocol.json"
     if path.exists():
@@ -188,7 +189,9 @@ def render(con, study: str) -> str:
     if not rows:
         return "Nenhuma versão aprovada."
     p = Protocol.model_validate_json(rows[-1]["json"])
-    L = [f"# Protocol: {study} (version {rows[-1]['version']})", "", f"**Methods:** {', '.join(p.methods)}",
+    L = [f"# Protocol: {study} (version {rows[-1]['version']})", "",
+         *([f"> **PILOT RUN:** only the first {p.pilot} results of each query. Not a valid review.", ""] if p.pilot else []),
+         f"**Methods:** {', '.join(p.methods)}",
          f"**Question:** {p.question}", ""]
     for title, items, prefix in (("Research questions", p.research_questions, "RQ"), ("Inclusion criteria", p.inclusion, "I"),
                                  ("Exclusion criteria", p.exclusion, "E"), ("Known papers (snowballing start set)", p.known_papers, "K"),

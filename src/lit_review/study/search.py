@@ -76,21 +76,23 @@ def count(q: Query) -> int:
     return PAGES[q.source](q.query, None)[1]
 
 
-def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7) -> tuple[list[dict], int]:
-    """Todos os resultados; `TooMany` em vez de cortar em silêncio."""
-    key = {"full": q.query}
+def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0) -> tuple[list[dict], int]:
+    """Todos os resultados; `TooMany` em vez de cortar em silêncio. No piloto, só os primeiros `pilot` (declarado no relatório)."""
+    key = {"full": q.query} | ({"pilot": pilot} if pilot else {})
     hit = cache_get(cache_dir, f"{q.source}-full", key, ttl_days)
     if hit is not None:
         return hit["items"], hit["total"]
     items, pos, total = [], None, None
     while True:
         page, total, pos = PAGES[q.source](q.query, pos)
-        if total > limit:
+        if total > limit and not pilot:
             raise TooMany(total)
         items += page
-        if pos is None or len(items) >= total:
+        if pos is None or len(items) >= (min(total, pilot) if pilot else total):
             break
-    if len(items) >= total:
+    if pilot:
+        items = items[:pilot]
+    if len(items) >= (min(total, pilot) if pilot else total):
         cache_put(cache_dir, f"{q.source}-full", key, {"items": items, "total": total})
     return items, total
 
@@ -98,12 +100,12 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7) -> tuple[list
 def run_queries(con, cache_dir, study: str, p: Protocol, say=print) -> dict:
     done = failed = 0
     for q in p.queries:
-        if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1",
-                       (study, q.source, q.query)).fetchone():
+        if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=?",
+                       (study, q.source, q.query, p.pilot)).fetchone():
             done += 1
             continue
         try:
-            items, total = retrieve(q, cache_dir, p.max_per_query)
+            items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
         except TooMany as e:
             failed += 1
             say(f"  {q.source}: {e.total} resultados > {p.max_per_query}; refine a consulta ou aumente max_per_query: {q.query}")
@@ -115,9 +117,9 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print) -> dict:
             continue
         ids: list[int] = []
         new, _ = add_candidates(con, items, ids)
-        complete = len(items) >= total
-        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete) VALUES(?,?,?,?,?,?)",
-                          (study, q.source, q.query, total, len(items), int(complete))).lastrowid
+        complete = len(items) >= (min(total, p.pilot) if p.pilot else total)
+        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot) VALUES(?,?,?,?,?,?,?)",
+                          (study, q.source, q.query, total, len(items), int(complete), p.pilot)).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete
@@ -130,8 +132,8 @@ def runs(con, study: str, p: Protocol) -> list:
     """Última execução completa de cada consulta do protocolo atual."""
     out = []
     for q in p.queries:
-        r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 ORDER BY id DESC LIMIT 1",
-                        (study, q.source, q.query)).fetchone()
+        r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=? "
+                        "ORDER BY id DESC LIMIT 1", (study, q.source, q.query, p.pilot)).fetchone()
         if r:
             out.append(r)
     return out
