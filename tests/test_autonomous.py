@@ -62,13 +62,14 @@ def test_correcoes_automaticas_so_as_seguras():
 def test_poucas_informacoes_no_inicio(tmp_path, monkeypatch):
     seen = {}
 
-    def propose(root, study, methods, request, model, log=None):
+    def propose(root, study, methods, request, model, log=None, previous=None):
         seen.update(methods=methods, request=request)
 
     monkeypatch.setattr(protocol, "propose", propose)
-    replies = iter(["softmax em hardware", "só de 2024 em diante", ""])
+    replies = iter(["softmax em hardware, só de 2024 em diante"])
     guide.Guide(None, tmp_path, CFG, ask=lambda p: next(replies), say=lambda s: None).new("main")
-    assert seen["methods"] == ["slr"] and "só de 2024 em diante" in seen["request"]
+    assert seen["methods"] is None and "só de 2024 em diante" in seen["request"]
+    assert (tmp_path / "outputs" / "main" / "request.txt").read_text().startswith("USER: softmax")
 
 
 def test_slr_sem_conferencia_declara_e_nao_se_diz_sistematica(tmp_path, monkeypatch):
@@ -80,3 +81,29 @@ def test_slr_sem_conferencia_declara_e_nao_se_diz_sistematica(tmp_path, monkeypa
     method, tables, threats, _ = slr.sections(con, "main", changed, slr.studies(con, "main", changed))
     assert "This automated review follows the steps" in method and "systematic literature review follows a protocol" not in method
     assert "No human verification" in threats and "random samples" not in threats
+
+
+def test_sementes_saem_do_texto_e_nada_e_inventado(tmp_path, monkeypatch):
+    text = ("USER: softmax em hardware. Não podem faltar:\n- Efficient Attention: Attention with Linear Complex-\nities (2021)\n"
+            "- https://arxiv.org/abs/2009.14794v4\n- doi 10.1145/ABC.123\nASSISTANT: talvez Paper Que O Advisor Sugeriu Sozinho")
+    wanted = ["Efficient Attention: Attention with Linear Complexities", "arXiv:2009.14794", "10.1145/abc.123"]
+    invented = ["Paper Que O Advisor Sugeriu Sozinho", "arXiv:1706.03762", "10.9999/nada", "attention"]
+    monkeypatch.setattr(protocol, "chat_model", lambda *a, **k: make(methods=["mapping"], known_papers=wanted + invented))
+    path = protocol.propose(tmp_path, "main", ["mapping"], text, "m")
+    assert protocol.Protocol.model_validate_json(path.read_text()).known_papers == wanted
+
+
+def test_sementes_entram_mesmo_sem_snowballing(tmp_path, monkeypatch):
+    p = make(methods=["mapping"], human_check=False, known_papers=["arXiv:2009.14794"],
+             queries=[{"source": "arxiv", "query": "abs:softmax"}])
+    con = setup(tmp_path, p)
+    con.execute("INSERT INTO candidates(id,title,arxiv_id,year) VALUES(7,'Rethinking Attention with Performers','2009.14794v4',2020)")
+    monkeypatch.setattr(search, "PAGES", {"arxiv": lambda q, pos: ([{"title": "Other", "year": 2024, "source": "arxiv"}], 1, None)})
+    search.run_queries(con, tmp_path / "c", "main", p, lambda s: None)
+    assert guide.state(con, tmp_path, "main") == ("start_set", None)
+    assert snowball.start_set(con, "main", p, lambda s: None) == 0
+    assert 7 in [r["id"] for r in search.records(con, "main", p)] and guide.state(con, tmp_path, "main") == ("screen", "title")
+    assert search.known_found(con, "main", p) == [("arXiv:2009.14794", False)]  # a consulta não achou, e isso é dito
+    con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) VALUES('main',1,7,'forward','x',1,1,'')")
+    con.execute("INSERT INTO snow_links VALUES(last_insert_rowid(), 99)")
+    assert 99 not in [r["id"] for r in search.records(con, "main", p)]

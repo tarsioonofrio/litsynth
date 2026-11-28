@@ -99,7 +99,7 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
     (tmp_path / "outputs" / "main" / "protocol.json").unlink()
     seen = {}
 
-    def propose(root, study, methods, request, model, log=None):
+    def propose(root, study, methods, request, model, log=None, previous=None):
         seen.update(methods=methods, request=request)
         path = protocol.folder(root, study) / "protocol.json"
         path.write_text(p.model_dump_json())
@@ -112,10 +112,10 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
 
     monkeypatch.setattr(screen, "chat_model", broken)
     monkeypatch.setattr(recovery, "chat_model", broken)
-    replies = iter(["minha pergunta", "", "1 3", "Seed paper about softmax units", "", "a", "", "p"])
+    replies = iter(["minha pergunta; não pode faltar: Seed paper about softmax units", "a", "", "p"])
     said: list[str] = []
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
-    assert seen["methods"] == ["mapping", "snowballing"] and "Known paper given by the user: Seed paper" in seen["request"]
+    assert seen["methods"] is None and "não pode faltar: Seed paper" in seen["request"]
     text = "\n".join(said)
     assert "tentando de novo uma vez" in text and "não terminou" in text and said[-1] == guide.RESUME
 

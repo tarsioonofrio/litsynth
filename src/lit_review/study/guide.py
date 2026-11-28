@@ -16,9 +16,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import obs, project
-from . import answers, flow, mapping, protocol, recovery, screen, search, slr, snowball, workload
+from . import answers, flow, mapping, protocol, querystring, recovery, screen, search, slr, snowball, workload
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
+# o texto do usuário menciona cada escolha? (só para dizer "você pediu" ou "sugestão minha")
+_ASKED = {"databases": r"scopus|openalex|arxiv|\bbases?\b|database|string de busca",
+          "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
+          "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
+          "slr": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
 RESUME = "Pausado. Use /auto (ou lit-review auto) para retomar."
 
 
@@ -67,7 +72,7 @@ def state(con, root: Path, study: str) -> tuple[str, str | None]:
         return "approve", "changed"
     if len(search.runs(con, study, p)) < len(p.queries):
         return "search", None
-    if "snowballing" in p.methods:
+    if p.known_papers:
         registered = {r[0] for r in con.execute("SELECT note FROM snow_runs WHERE study=? AND direction='start' AND complete=1", (study,))}
         if set(p.known_papers) - registered:
             return "start_set", None
@@ -154,6 +159,7 @@ class Guide:
         self.sleep = time.sleep
         self.auto_confirm = False
         self.attended = False  # definido pelo protocolo: a pessoa quis conferir
+        self.study = "main"
         self.edit_in_terminal = edit_in_terminal
         m = cfg.get("models", {})
         self.models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
@@ -219,29 +225,14 @@ class Guide:
 
     # ---- protocolo ----
     def new(self, study: str) -> None:
-        question = self.ask("O que você quer pesquisar?" + (" (Enter = usar a conversa)" if self.talk else "") + "\n> ")
+        question = self.ask("O que você quer pesquisar? Escreva ou cole um texto com o tema e, se quiser, o período, o que fica de "
+                            "fora e artigos que não podem faltar." + (" (Enter = usar a conversa)" if self.talk else "") + "\n> ")
         if not question and not self.talk:
             raise Pause
-        extra = self.ask("Algo a considerar? (período, o que deve ficar de fora, artigos que não podem faltar; Enter pula)\n> ")
-        if extra:
-            question += f"\nAlso consider: {extra}"
-        while True:
-            got = self.ask("O que você quer receber? Enter = relatório que responde à pergunta; 1 = mapa da área; "
-                           "acrescente 3 para também seguir as citações (ex.: 2 3)\n> ").replace(",", " ").split() or ["2"]
-            names = {"1": "mapping", "2": "slr", "3": "snowballing"}
-            if all(x in names for x in got):
-                if got == ["3"]:
-                    got = ["2", "3"]
-                methods = list(dict.fromkeys(names[x] for x in got))
-                break
-        known = []
-        if "snowballing" in methods:
-            self.say("Artigos que você já conhece e quer no conjunto inicial (título ou DOI, um por linha; linha vazia termina):")
-            while line := self.ask("> "):
-                known.append(line)
-        request = "\n".join(x for x in (question, self.talk, *(f"Known paper given by the user: {k}" for k in known)) if x)
-        self.say("O Advisor está montando o protocolo...")
-        protocol.propose(self.root, study, methods, request, self.models["C"])
+        request = "\n".join(x for x in (f"USER: {question}" if question else "", self.talk) if x)
+        (protocol.folder(self.root, study) / "request.txt").write_text(request)
+        self.say("O Advisor está montando o plano...")
+        protocol.propose(self.root, study, None, request, self.models["C"])
 
     def show_protocol(self, p) -> None:
         def block(title, items, prefix):
@@ -277,10 +268,18 @@ class Guide:
                 rows.append((q, f"erro ({type(e).__name__})"))
         return total, rows
 
+    def said(self, p) -> str:
+        """O que o usuário escreveu para este estudo (guardado no começo, para dizer o que foi pedido e o que é sugestão)."""
+        try:
+            path = self.root / "outputs" / self.study / "request.txt"
+            return protocol.user_text(path.read_text())
+        except OSError:
+            return ""
+
     def show_summary(self, p, records: int, rows: list) -> None:
         """O que a pessoa precisa para decidir; o resto fica em "ver detalhes"."""
-        names = {"mapping": "mapeamento", "slr": "revisão sistemática", "snowballing": "snowballing"}
-        self.say(f"\nPlano da pesquisa — {', '.join(names[m] for m in p.methods)}")
+        said = self.said(p)
+        self.say("\nConfira o plano da pesquisa")
         if p.summary and p.summary_of == p.summary_key():
             self.say(p.summary.strip())
         else:  # protocolo editado à mão ou antigo: mostra os próprios campos
@@ -289,6 +288,36 @@ class Guide:
                 self.say(f"{title}:")
                 for item in items:
                     self.say(textwrap.fill(item, 110, initial_indent="  - ", subsequent_indent="    "))
+        def asked(key: str) -> str:
+            mentioned = re.search(_ASKED[key], said, re.I) or (key == "databases" and p.user_queries)  # deu a string: quer bases
+            return "você pediu" if mentioned else "sugestão minha"
+
+        get = ([f"busca nas bases ({asked('databases')})"] if p.queries else []) + (
+            [f"snowballing: referências e citações ({asked('snowballing')})"] if "snowballing" in p.methods else [])
+        analyse = [f"{label} ({asked(key)})" for key, label in (("mapping", "mapeamento da área"), ("slr", "revisão sistemática"))
+                   if key in p.methods]
+        self.say(f"\nComo obter os artigos: {'; '.join(get) or 'nada definido'}")
+        self.say(f"Como analisar: {'; '.join(analyse)}")
+        if p.known_papers:
+            self.say(f"Sementes que você informou ({len(p.known_papers)}):")
+            for k in p.known_papers:
+                self.say(textwrap.fill(k, 110, initial_indent="  - ", subsequent_indent="    "))
+        else:
+            self.say("Sementes: nenhuma identificada")
+        if p.user_queries:
+            self.say("Sua string de busca:")
+            for q in p.user_queries:
+                self.say(textwrap.fill(q, 110, initial_indent="  ", subsequent_indent="    ", break_on_hyphens=False))
+            self.say("Como será enviada:")
+            for q in p.queries:
+                how = " (ADAPTADA por mim: confira)" if q.origin == "adapted" else "" if q.origin == "string" else " (proposta minha)"
+                self.say(textwrap.fill(q.query, 110, initial_indent=f"  {q.source}{how}: ", subsequent_indent="    ",
+                                       break_on_hyphens=False))
+        else:
+            if querystring.looks_like_query(said):
+                self.say("ATENÇÃO: parece haver uma string de busca no seu texto que não reconheci; cole só a string aqui.")
+            if p.queries:
+                self.say("String de busca: você não informou; as consultas são proposta minha (veja em [d])")
         sources = ", ".join(dict.fromkeys(q.source for q, _ in rows)) or "só pelas citações dos artigos conhecidos"
         over = any("ACIMA" in n for _, n in rows)
         errors = any(n.startswith("erro") for _, n in rows)
@@ -335,8 +364,11 @@ class Guide:
         """O Advisor reescreve o rascunho a partir de um pedido em linguagem comum."""
         self.say("O Advisor está ajustando o plano...")
         pilot = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check}
-        path = protocol.propose(self.root, study, p.methods, f"Current protocol:\n{p.model_dump_json()}\n\nRequested change: "
-                                f"{change}\n" + "\n".join(p.known_papers), self.models["C"])
+        note = protocol.folder(self.root, study) / "request.txt"
+        with note.open("a") as f:  # o pedido de mudança também é texto do usuário
+            f.write(f"\nUSER: {change}")
+        path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
+                                f"{change}", self.models["C"], previous=p)
         new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=pilot)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
@@ -348,6 +380,7 @@ class Guide:
         self.revise(study, protocol.require(self.con, study), change)
 
     def approve(self, study: str) -> None:
+        self.study = study
         path = protocol.folder(self.root, study) / "protocol.json"
         counted: tuple | None = None
         while True:
@@ -568,6 +601,8 @@ class Guide:
                 found = {r[0] for r in con.execute("SELECT note FROM snow_runs WHERE study=? AND direction='start'", (study,))}
                 kept = [k for k in p.known_papers if k in found]
                 if not self.attended and (kept or p.queries):
+                    lost = "; ".join(k for k in p.known_papers if k not in found)
+                    self.say(f"  não achei nas bases e sigo sem: {lost}. Para incluir, ponha o PDF em {root / 'inbox'}.")
                     self.change_protocol(study, p.model_copy(update={"known_papers": kept}),
                                          "correção automática: artigos conhecidos não achados foram retirados: "
                                          + "; ".join(k for k in p.known_papers if k not in found))
@@ -672,7 +707,8 @@ class Guide:
         others = [q for q in p.queries if (q.source, q.query) != (source, query)]
         if better:
             self.say(textwrap.fill(better, 110, initial_indent=f"  sugestão ({total} resultados): ", subsequent_indent="    "))
-            queries = [q.model_copy(update={"query": better}) if (q.source, q.query) == (source, query) else q for q in p.queries]
+            queries = [q.model_copy(update={"query": better, "origin": "adapted"}) if (q.source, q.query) == (source, query) else q
+                       for q in p.queries]
             options.append((f"usar a consulta sugerida ({total} resultados)", {"queries": queries}))
         if kind in (*recovery.TRANSIENT, "quota", "other"):
             options.append(("tentar de novo agora", {}))
@@ -686,7 +722,10 @@ class Guide:
             options.append(("retirar esta consulta", {"queries": others}))
             if kind in ("auth", "quota") and (rest := [q for q in p.queries if q.source != source]) and len(rest) < len(others):
                 options.append((f"seguir sem a base {source} (retira todas as consultas dela)", {"queries": rest}))
-        if not self.attended:
+        mine = any(q.origin == "string" for q in p.queries if (q.source, q.query) == (source, query))
+        if mine:
+            self.say("  Esta consulta vem da SUA string de busca: só mudo se você escolher.")
+        if not self.attended and not (mine and kind not in ("auth", "quota")):
             automatic = self.automatic_fix(kind, bool(better), options)
             if automatic:
                 label, change = automatic

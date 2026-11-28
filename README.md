@@ -177,7 +177,9 @@ lit-review
 ```
 
 Num projeto novo a pesquisa já começa (é o mesmo que digitar `/auto` no chat); numa pasta sem projeto, o comando oferece criá-lo.
-O programa pergunta o que você quer pesquisar, mostra o plano e, depois do seu `a`, faz o resto sozinho até o relatório.
+O programa pergunta o que você quer pesquisar num texto só e tira dele o que puder: como obter os artigos (bases,
+snowballing ou ambos), como analisar (mapeamento, revisão sistemática ou ambos), período, exclusões, sementes e string de busca
+(a sua é usada como escrita; só a sintaxe é convertida para cada base). Ele mostra o plano e, depois do seu `a`, faz o resto sozinho até o relatório.
 `Ctrl+C` pausa; `/auto` retoma.
 
 Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a

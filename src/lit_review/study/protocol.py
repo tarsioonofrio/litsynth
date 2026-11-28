@@ -8,8 +8,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from .. import obs
 from ..llm import chat_model
 from ..tools.search.common import norm_doi, norm_title
+from . import querystring
 
 METHODS = {"slr": "slr", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
@@ -31,6 +33,7 @@ def missing_key(p: "Protocol") -> bool:
 class Query(BaseModel):
     source: Literal["scopus", "openalex", "arxiv"]
     query: str
+    origin: str = ""  # "string": sua string convertida por regra; "adapted": adaptada pelo Advisor; "": proposta
 
 
 class Picoc(BaseModel):
@@ -53,6 +56,7 @@ class Protocol(BaseModel):
     year_to: int | None = None
     known_papers: list[str] = Field(default_factory=list)  # DOI ou título que a busca deveria achar (informados pelo usuário)
     max_per_query: int = 2000
+    user_queries: list[str] = Field(default_factory=list)  # strings de busca escritas pelo usuário, literais
     summary: str = ""  # resumo em português, escrito pelo Advisor para a aprovação
     summary_of: str = ""  # a que conteúdo o resumo se refere (não é mostrado se o protocolo mudar por fora)
     human_check: bool = False  # True: a pessoa confere amostras (exigido para chamar o resultado de revisão sistemática)
@@ -71,7 +75,7 @@ class Protocol(BaseModel):
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def summary_key(self) -> str:
-        data = [self.criteria_hash(), [q.model_dump() for q in self.queries], self.year_from, self.year_to, self.methods]
+        data = [self.criteria_hash(), [q.model_dump(exclude={"origin"}) for q in self.queries], self.year_from, self.year_to, self.methods]
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def problems(self) -> list[str]:
@@ -109,7 +113,14 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (co
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.
-- known_papers: ONLY titles or DOIs that the user wrote. NEVER invent papers, authors or DOIs.
+- methods: infer from the user's text how the papers are obtained and how they are analysed. Acquisition: database search
+  (write `queries`) and/or snowballing (include "snowballing" in methods; leave `queries` empty if the user wants ONLY
+  snowballing). Analysis: "mapping" and/or "slr". If the text does not say: database search and "slr".
+- user_queries: every search string the user wrote (boolean expression), copied LITERALLY, character by character; empty
+  if none. Do not put your own queries here.
+- known_papers: EVERY paper the user mentions as seed, reference or must-have, one entry each: the title exactly as written,
+  or the DOI, or the arXiv identifier as "arXiv:2009.14794" (also from links). ONLY what the user wrote: NEVER invent papers,
+  authors or DOIs.
 - When slr is chosen: `quality` = 5 to 8 questions answerable with yes/partial/no about the reliability of one study
   (comparison fairness, measurement method, reporting, reproducibility); `extraction` = the data fields needed to answer the
   research questions, each a short name with units and conditions to record. Otherwise leave both empty.
@@ -119,6 +130,28 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (co
 - Do not prefix items with numbers or labels (the tool numbers them).
 - Do not add criteria about full-text availability or duplicates: the tool counts those separately.
 - Leave the numeric sampling settings at their defaults. Set years only if the user asked; otherwise null."""
+
+
+_ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
+
+
+def arxiv_ref(ref: str) -> str | None:
+    """Identificador arXiv, se a referência for um (arXiv:..., link ou DOI do arXiv)."""
+    m = _ARXIV.search(ref) if re.search(r"(?i)arxiv", ref) or _ARXIV.fullmatch(ref.strip()) else None
+    return m.group(1) if m else None
+
+
+def cited(ref: str, text: str) -> bool:
+    """A referência está mesmo no texto do usuário? Compara arXiv ID, DOI ou título (ignorando pontuação e quebras)."""
+    if aid := arxiv_ref(ref):
+        return aid in text
+    doi = norm_doi(ref)
+    if doi and doi.startswith("10."):
+        return doi in text.lower()
+    title = norm_title(ref)
+    flat = norm_title(re.sub(r"-\s*\n\s*", "", text))  # título quebrado com hífen num texto colado
+    # uma palavra solta apareceria em quase qualquer texto: não é um título
+    return len(title.split()) >= 2 and len(title) >= 8 and (title in flat or title.replace(" ", "") in flat.replace(" ", ""))
 
 
 def parse_methods(text: str) -> list[str]:
@@ -146,21 +179,61 @@ def require(con, study: str) -> Protocol:
     return cur[1]
 
 
-def propose(root: Path, study: str, methods: list[str], request: str, model: str, log=None) -> Path:
+def user_text(request: str) -> str:
+    """Só o que o usuário escreveu: na conversa, as falas do Advisor não contam."""
+    return re.sub(r"(?ms)^ASSISTANT:.*?(?=^USER:|\Z)", "", request)
+
+
+def apply_user_queries(p: "Protocol", bases: tuple[str, ...]) -> None:
+    """Troca as consultas pela string do usuário convertida por regra; onde não dá, fica a do Advisor, marcada."""
+    if not p.user_queries:
+        return
+    sources = [s for s in bases if any(q.source == s for q in p.queries)] or list(bases)
+    out: list[Query] = []
+    for source in sources:
+        converted = [querystring.convert(text, source) for text in p.user_queries]
+        if all(converted):
+            out += [Query(source=source, query=q, origin="string") for q in converted]
+        else:
+            obs.event("user_query_not_convertible", source=source, queries=p.user_queries)
+            out += [q.model_copy(update={"origin": "adapted"}) for q in p.queries if q.source == source]
+    p.queries = out
+
+
+def propose(root: Path, study: str, methods: list[str] | None, request: str, model: str, log=None,
+            previous: "Protocol | None" = None) -> Path:
+    """`methods` None: o Advisor infere do texto. `previous`: o plano que está sendo ajustado (seus itens continuam válidos)."""
     """Rascunho do Advisor em outputs/<estudo>/protocol.json (não aprova nada)."""
     bases = available()
-    p = chat_model(model, SYSTEM, f"Methods chosen by the user: {methods}\nDatabases available (write queries ONLY for these): "
+    chosen = f"Methods chosen by the user: {methods}" if methods else "Methods: infer them from the user's text"
+    p = chat_model(model, SYSTEM, f"{chosen}\nDatabases available (write queries ONLY for these): "
                    f"{', '.join(bases)}\n\nUser request and conversation:\n{request}", Protocol, log=log)
     p.queries = [q for q in p.queries if q.source in bases]
-    said = norm_title(request)
-    p.methods = methods
+    if methods:
+        p.methods = methods
+    if not set(p.methods) & {"mapping", "slr"}:
+        p.methods = [*p.methods, "slr"]
+    p.methods = list(dict.fromkeys(p.methods))
     p.year_from, p.year_to = p.year_from or None, p.year_to or None
     for name in ("research_questions", "inclusion", "exclusion", "quality", "extraction"):
         setattr(p, name, [re.sub(r"^\s*(?:[MR]Q|QA|[IEQF])\d+\s*[:.)-]\s*", "", t) for t in getattr(p, name)])
-    p.known_papers = [k for k in p.known_papers if norm_title(k) in said or (norm_doi(k) or "") in request.lower()]
-    defaults = Protocol(methods=methods, question="x")
+    # na conversa, o que o Advisor escreveu não conta como informado pelo usuário
+    said = user_text(request)
+    asked = p.known_papers
+    before = previous.known_papers if previous else []
+    p.known_papers = list(dict.fromkeys(k for k in asked if k in before or cited(k, said)))
+    if dropped := [k for k in asked if k not in p.known_papers]:
+        obs.event("protocol_known_dropped", papers=dropped)
+    defaults = Protocol(methods=p.methods, question="x")
     for f in ("human_check", "pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
+    old = previous.user_queries if previous else []
+    mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
+    if old and not mine and [(q.source, q.query) for q in p.queries] == [(q.source, q.query) for q in previous.queries]:
+        mine = old  # o ajuste não mexeu na busca
+    p.user_queries = mine
+    p.queries = [q.model_copy(update={"origin": ""}) for q in p.queries]
+    apply_user_queries(p, bases)
     p.summary_of = p.summary_key() if p.summary.strip() else ""
     path = folder(root, study) / "protocol.json"
     if path.exists():
@@ -213,7 +286,9 @@ def render(con, study: str) -> str:
             L += [f"## {title}", *([f"- {prefix}{i}: {t}" for i, t in enumerate(items, 1)] or ["- none"]), ""]
     if any(p.picoc.model_dump().values()):
         L += ["## PICOC", *(f"- {k}: {v or '—'}" for k, v in p.picoc.model_dump().items()), ""]
-    L += ["## Queries", *(f"- {q.source}: `{q.query}`" for q in p.queries), "",
+    L += ["## Search strings written by the author", *(f"- `{q}`" for q in p.user_queries), ""] if p.user_queries else []
+    L += ["## Queries", *(f"- {q.source}: `{q.query}`" + (" (adapted by the model)" if q.origin == "adapted" else "")
+                          for q in p.queries), "",
           f"Years: {p.year_from or '—'} to {p.year_to or '—'}. " + (
               f"Human verification sample: {p.sample_fraction:.0%} (at least {p.sample_min}); maximum error {p.max_error:.0%}; "
               f"seed {p.seed}." if p.human_check else NO_HUMAN), "", "## History",

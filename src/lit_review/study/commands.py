@@ -141,6 +141,8 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
     models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
     if a.action == "search":
         say(f"  {search.run_queries(con, cache, a.study, p, say)}")
+        if p.known_papers:
+            snowball.start_set(con, a.study, p, say)  # os artigos citados entram na triagem em qualquer método
         for k, ok in search.known_found(con, a.study, p):
             say(f"  artigo conhecido {'achado' if ok else 'NÃO ACHADO'}: {k}")
     elif a.action == "abstracts":

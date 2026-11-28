@@ -7,7 +7,7 @@ import httpx
 from .. import obs
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title, throttle
-from .protocol import Protocol, Query
+from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
 OPENALEX = "https://api.openalex.org/works"
@@ -154,18 +154,23 @@ def records(con, study: str, p: Protocol) -> list:
     if ids:
         marks = ",".join("?" * len(ids))
         batch = {r[0]: 0 for r in con.execute(f"SELECT candidate_id FROM hits WHERE run_id IN ({marks})", ids)}
-    if "snowballing" in p.methods:
-        for r in con.execute("SELECT l.candidate_id, min(s.iteration) FROM snow_links l JOIN snow_runs s ON s.id=l.run_id "
-                             "WHERE s.study=? GROUP BY l.candidate_id", (study,)):
-            batch.setdefault(r[0], r[1])
+    # snowballing: tudo; nos outros métodos: só os artigos citados pelo usuário (conjunto inicial)
+    only = "" if "snowballing" in p.methods else " AND s.direction='start'"
+    for r in con.execute("SELECT l.candidate_id, min(s.iteration) FROM snow_links l JOIN snow_runs s ON s.id=l.run_id "
+                         f"WHERE s.study=?{only} GROUP BY l.candidate_id", (study,)):
+        batch.setdefault(r[0], r[1])
     return [dict(c) | {"batch": batch[c["id"]]} for c in con.execute("SELECT * FROM candidates ORDER BY id") if c["id"] in batch]
 
 
 def known_found(con, study: str, p: Protocol) -> list[tuple[str, bool]]:
-    rows = records(con, study, p)
+    ids = [r["id"] for r in runs(con, study, p)]
+    found = {r[0] for r in con.execute(f"SELECT candidate_id FROM hits WHERE run_id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
+    rows = [r for r in records(con, study, p) if r["id"] in found] if ids else []
     dois = {norm_doi(r["doi"]) for r in rows if r["doi"]}
     titles = {norm_title(r["title"]) for r in rows}
-    return [(k, norm_doi(k) in dois or norm_title(k) in titles) for k in p.known_papers]
+    arxiv = {(r["arxiv_id"] or "").split("v")[0] for r in rows}
+    # "achado pela busca" conta só o que veio das consultas (rodada 0 das bases), não o que o próprio usuário informou
+    return [(k, arxiv_ref(k) in arxiv if arxiv_ref(k) else norm_doi(k) in dois or norm_title(k) in titles) for k in p.known_papers]
 
 
 # ---------------------------------------------------------------- resumos

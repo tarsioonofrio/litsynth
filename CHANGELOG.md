@@ -3,6 +3,9 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- O `/auto` infere do texto a coleta (bases, snowballing) e a análise (mapeamento, revisão sistemática), reconhece a sua string
+  de busca e mostra tudo, marcando o que você pediu e o que é sugestão, para confirmação.
+- `/auto` pede um texto só: artigos citados nele (título, DOI ou arXiv) são reconhecidos e entram na triagem em qualquer método.
 - `/auto` funciona como uma pesquisa automática: poucas perguntas, confirma o plano e entrega o relatório, sem conferência artigo
   por artigo; o relatório declara que não houve verificação humana. A conferência por amostra é opcional (`c` no plano).
 

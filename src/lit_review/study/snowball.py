@@ -11,7 +11,7 @@ import httpx
 from .. import obs
 from ..tools.search import openalex, semanticscholar
 from ..tools.search.common import add_candidates, norm_doi, norm_title
-from .protocol import Protocol
+from .protocol import Protocol, arxiv_ref
 from .screen import decisions, eligible, included
 from .search import _openalex_get, records
 
@@ -65,6 +65,8 @@ def _s2_lookup(c: dict) -> dict | None:
         d = _s2_json(f"/paper/{ref}", {"fields": FIELDS})
         if d:
             return d
+    if not c["title"]:
+        return None
     d = _s2_json("/paper/search/match", {"query": c["title"][:200], "fields": FIELDS})
     return next((x for x in (d or {}).get("data", []) if _same(c["title"], x.get("title") or "")), None)
 
@@ -98,6 +100,8 @@ def _oa_find(c: dict) -> dict | None:
         if res:
             return res[0]
     words = " ".join(norm_title(c["title"]).split()[:20])
+    if not words:
+        return None
     res = _openalex_get({"filter": f"title.search:{words}", "per-page": 5}).get("results", [])
     return next((w for w in res if _same(c["title"], w.get("title") or "")), None)
 
@@ -134,11 +138,13 @@ SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}
 
 def resolve(con, ref: str) -> int | None:
     """Candidato para um DOI ou título do conjunto inicial: o do banco, ou o registrado numa base."""
+    aid = arxiv_ref(ref)
     doi, nt = norm_doi(ref), norm_title(ref)
-    for r in con.execute("SELECT id, doi, title FROM candidates"):
-        if (r["doi"] and norm_doi(r["doi"]) == doi) or norm_title(r["title"]) == nt:
+    for r in con.execute("SELECT id, doi, arxiv_id, title FROM candidates"):
+        if (aid and (r["arxiv_id"] or "").split("v")[0] == aid) or (r["doi"] and norm_doi(r["doi"]) == doi) \
+                or norm_title(r["title"]) == nt:
             return r["id"]
-    c = {"doi": doi if doi and doi.startswith("10.") else None, "arxiv_id": None, "title": ref}
+    c = {"doi": doi if doi and doi.startswith("10.") and not aid else None, "arxiv_id": aid, "title": "" if aid else ref}
     for name, find, item in (("semanticscholar", _s2_find, _s2_item), ("openalex", _oa_find, openalex.item)):
         try:
             found = find(c)

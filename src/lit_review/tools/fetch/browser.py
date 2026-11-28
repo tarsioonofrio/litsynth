@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+os.environ.setdefault("BROWSER_USE_LOGGING_LEVEL", "result")  # os passos do agente enchiam a tela; o resultado vai para o log
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
