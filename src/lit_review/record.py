@@ -352,21 +352,32 @@ def attached() -> str | None:
     return json.dumps(ids) if ids else None
 
 
+def _cache_key(kind: str, inputs: list) -> str:
+    return hashlib.sha256(json.dumps([kind, *inputs], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def lookup(con, kind: str, inputs: list):
+    """A saída guardada para estas entradas, ou None."""
+    r = con.execute("SELECT output FROM survey WHERE key=?", (_cache_key(kind, inputs),)).fetchone()
+    return json.loads(r[0]) if r else None
+
+
+def keep(con, kind: str, inputs: list, out, calls: list[str]) -> None:
+    con.execute("INSERT OR REPLACE INTO survey(key,kind,output,calls) VALUES(?,?,?,?)",
+                (_cache_key(kind, inputs), kind, json.dumps(out, ensure_ascii=False), json.dumps(calls) if calls else None))
+    con.commit()
+
+
 def cached(con, kind: str, inputs: list, make, fresh: bool = False):
     """Saída de `make()` (JSON) guardada por [tipo, modelo, prompts]: entradas iguais devolvem o mesmo texto.
 
     `fresh` pede uma saída nova; a anterior continua na tabela `history`.
     """
-    key = hashlib.sha256(json.dumps([kind, *inputs], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-    if not fresh:
-        r = con.execute("SELECT output FROM survey WHERE key=?", (key,)).fetchone()
-        if r:
-            return json.loads(r[0])
+    if not fresh and (saved := lookup(con, kind, inputs)) is not None:
+        return saved
     with collect() as ids:
         out = make()
-    con.execute("INSERT OR REPLACE INTO survey(key,kind,output,calls) VALUES(?,?,?,?)",
-                (key, kind, json.dumps(out, ensure_ascii=False), json.dumps(ids) if ids else None))
-    con.commit()
+    keep(con, kind, inputs, out, ids)
     return out
 
 

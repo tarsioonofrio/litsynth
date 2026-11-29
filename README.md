@@ -104,8 +104,8 @@ Confira que `opencode --version` mostra `2.x`.
 
 #### Não tenho as três assinaturas
 
-Não precisa fazer nada: o `lit-review init` (passo 5) verifica quais programas estão instalados e logados e distribui os papéis
-entre eles. Entre em ao menos um **antes** do passo 4. Para mudar depois, edite o `lit-review.toml`. O formato é
+Não precisa fazer nada: o `lit-review init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
+entre eles. Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `lit-review.toml`. O formato é
 `provedor:modelo[@esforço]`, com provedores `claude`, `codex` e `opencode`. Com só o Claude, por exemplo, fica assim:
 
 ```toml
@@ -124,7 +124,64 @@ download direto continua funcionando, e o que não vier você baixa à mão.
 > **Privacidade:** a conversa, títulos, resumos e trechos (ou o texto inteiro) dos artigos são enviados aos provedores escolhidos.
 > Confira os termos das editoras antes.
 
-### 4. Preparar a máquina
+### 4. Obter as chaves das bases
+
+Cada pessoa pede as **próprias** chaves. Elas não vão para o git nem para o chat.
+
+| Chave | Precisa? | Sem ela |
+|---|---|---|
+| Scopus (Elsevier) | para usar o Scopus | não há busca nem snowballing no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
+| OpenAlex | na prática, sim | consultas com mais de 200 resultados falham e a base pode ser retirada da busca |
+| Semantic Scholar | recomendada | recusas por limite; resumos e citações podem faltar |
+
+O arXiv não pede chave. Telas e regras dos serviços mudam; as instruções abaixo são de novembro de 2026.
+
+#### Scopus (Elsevier)
+
+A chave identifica o programa, mas **não dá acesso sozinha**: o acesso vem da assinatura da sua instituição.
+
+1. Entre em [dev.elsevier.com](https://dev.elsevier.com) e escolha **I want an API Key** (ou **My API Key**). Faça login ou crie a
+   conta, de preferência com o e-mail institucional.
+2. Clique em **Create API Key**. Preencha um nome (ex.: `lit-review`) e, se o formulário pedir um site, o da instituição. Aceite os
+   termos e copie a chave.
+3. Use dentro da rede da instituição, pela VPN dela ou pelo proxy (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; o `setup` pergunta).
+4. Confira num projeto com `lit-review doctor`.
+
+Se a chave funcionar para buscar mas o Scopus negar (401 ou 403) os resumos ou as listas de citações, o problema costuma ser o
+acesso: confira a rede ou o proxy e fale com a biblioteca. A Elsevier pode emitir um *institutional token* pelo
+[suporte](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), mas o lit-review **ainda não o usa**.
+Detalhes: [autenticação da API](https://dev.elsevier.com/tecdoc_api_authentication.html).
+
+#### Semantic Scholar
+
+1. Abra [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) e use **Request an API Key**.
+2. Preencha o formulário. A chave chega por e-mail; o prazo não é informado.
+3. O limite inicial é de 1 requisição por segundo. Não compartilhe a chave.
+
+#### OpenAlex
+
+1. Crie a conta em [openalex.org/signup](https://openalex.org/signup).
+2. Copie a chave em [openalex.org/settings/api-key](https://openalex.org/settings/api-key). É gratuita, com cota diária
+   ([detalhes](https://help.openalex.org/api/authentication/)).
+
+#### Onde colocar
+
+Rode `lit-review setup` (passo 5) e cole cada chave quando ele perguntar. Para fazer à mão, edite `~/.config/lit-review/env`
+(permissão 600), uma por linha:
+
+```bash
+ELSEVIER_API_KEY=cole-aqui
+SEMANTIC_SCHOLAR_API_KEY=cole-aqui
+OPENALEX_API_KEY=cole-aqui
+```
+
+Reabra o `lit-review` depois de mudar o arquivo.
+
+> **Para o agente:** não peça, não leia e não exiba chaves; não crie contas nem solicite chaves em nome da pessoa. Entregue os
+> passos acima, peça que ela rode `lit-review setup` no terminal dela e confira o resultado só com `lit-review doctor`, que não
+> mostra valores. Chave ausente não impede a instalação: diga o que deixa de funcionar.
+
+### 5. Preparar a máquina
 
 ```bash
 lit-review setup
@@ -134,17 +191,13 @@ O comando pergunta as chaves (elas **não aparecem na tela**; Enter pula a que v
 `~/.config/lit-review/env` com permissão 600, confere os logins dos modelos, oferece instalar o navegador e baixar o modelo de
 embeddings e, dentro de um projeto, roda o diagnóstico. Pode ser repetido: o que já existe é mantido. Rode-o **num terminal seu**.
 
-| Sem | Consequência |
-|---|---|
-| chave da Elsevier ([dev.elsevier.com](https://dev.elsevier.com)) | não há busca nem snowballing no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
-| acesso institucional (rede ou proxy) | o Scopus pode negar os resumos, e muitos PDFs de editoras não baixam (dá para baixar à mão) |
-| chave do Semantic Scholar | recusas frequentes no snowballing |
-| chave do OpenAlex | cota diária pequena no OpenAlex |
+As chaves são as do passo 4. Fora da rede da instituição, sem proxy nem VPN, o Scopus pode negar os resumos e muitos PDFs de
+editoras não baixam (dá para baixar à mão).
 
 > **Home em disco de rede (NFS):** acrescente a `~/.config/lit-review/env` uma pasta local para o modelo,
 > `LIT_REVIEW_MODELS=/caminho/local/lit-review-models`, antes de rodar o `setup`.
 
-### 5. Criar um projeto e conferir
+### 6. Criar um projeto e conferir
 
 Um projeto é uma pasta por tema de revisão:
 
@@ -167,9 +220,9 @@ o Scopus e o Semantic Scholar. Como ler:
 | `banco`, `projeto`, `disco` | sim |
 | `broker de modelos`, `modelo browser` | não, se você não usa modelo local |
 | `Chrome (CDP)` | não: o navegador sobe sozinho quando necessário |
-| `env ...`, `proxy institucional`, consultas reais | só para o que você configurou no passo 4 |
+| `env ...`, `proxy institucional`, consultas reais | só para o que você configurou nos passos 4 e 5 |
 
-### 6. Primeiro uso
+### 7. Primeiro uso
 
 ```bash
 cd ~/revisoes/piloto
@@ -285,8 +338,9 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
 | 1 | `uv --version` | mostra a versão |
 | 2 | `lit-review --version` | mostra versão e commit |
 | 3 | `claude auth status`, `codex login status`, `opencode auth list` | conta conectada nos programas que a pessoa usa |
-| 4 | `stat -c %a ~/.config/lit-review/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
-| 5 | `lit-review doctor --deep` na pasta do projeto | linhas obrigatórias do passo 5 em `OK` |
+| 4 | nenhum (passo da pessoa: pedir as chaves) | ela diz quais chaves tem |
+| 5 | `stat -c %a ~/.config/lit-review/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
+| 6 | `lit-review doctor --deep` na pasta do projeto | linhas obrigatórias do passo 6 em `OK` |
 
 O `doctor` termina com código 1 se houver qualquer `FALHA`; leia as linhas. `--deep` consome uma chamada em cada assinatura: avise
 antes e não repita sem motivo.
@@ -295,7 +349,7 @@ antes e não repita sem motivo.
 rode `lit-review debug` na pasta do projeto e entregue à pessoa o caminho do arquivo, com um resumo do que tentou. Não contorne
 verificações nem declare a instalação concluída com linhas obrigatórias em `FALHA`.
 
-**Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 6).
+**Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 7).
 
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
@@ -399,6 +453,12 @@ sequência. Com a conferência ligada (`c`), pede aprovações, amostras no pró
 Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
+**Quando são muitos artigos** (mais de 200), o `/auto` para antes das etapas caras, mesmo no modo autônomo. Mostra quantos
+sobraram, quantos ficam a partir de cada ano e as chamadas a modelos que faltam. Você segue (`s`), recorta por ano (`a`,
+reaproveita o que já foi feito) ou escreve um critério mais restrito (refaz a triagem). O recorte vira uma versão nova do
+protocolo e o relatório o declara como mudança feita depois de ver os resultados. O limite é `checkpoint` no `protocol.json`
+(0 desliga).
+
 **Quando algo falha**, o `/auto` repete sozinho o que é passageiro (rede, base indisponível). Para o resto, o Advisor explica e
 oferece correções numeradas: na busca, uma consulta restrita (já com a contagem de resultados), aumentar o limite, modo piloto ou
 retirar a consulta ou a base; nas outras etapas, tentar de novo ou trocar o modelo. Nada muda sem a sua escolha, e mudanças no
@@ -470,6 +530,11 @@ código; só entram em categoria respostas com citação achada no texto.
 **SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
 `extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.
+
+Papéis na redação: o Candidate lê os artigos e escreve, o Advisor orienta e edita, o Reviewer revisa. Com mais de 30 estudos,
+o `/auto` pergunta antes de escrever quantos discutir em detalhe; o Advisor recomenda um número (vendo só as contagens) e você
+decide. Entram os de maior nota de qualidade (empate: o mais recente); os outros continuam nas tabelas de qualidade e de
+extração, e o relatório declara a regra. Sem passar pelo `/auto`, vale `deep_limit` do `protocol.json` (60; 0: todos).
 
 O fluxo antigo (`/plan`, `/run`) continua.
 
@@ -548,7 +613,9 @@ conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial sã
 
 ## Credenciais
 Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `lit-review.toml` (carregados sem copiar
-segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional).
+segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY` (apelido `SEMANTIC_SCHOLAR`), `OPENALEX_API_KEY`,
+`PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional). Como obter as chaves: passo 4 da
+instalação.
 
 ## Estado (2026-11-22)
 Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 artigos: plano, OpenAlex/arXiv,

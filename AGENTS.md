@@ -48,7 +48,17 @@
   booleanos nas três bases; o usuário confere só amostras. Implementados: base comum, snowballing, mapeamento (gráficos SVG
   próprios, sem matplotlib) e SLR (a síntese é `agents/survey.py` com `StudyReport`). Decisão do usuário: a interface
   principal é um só comando, `/auto` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`), manual, o usuário gosta e deve ser mantido.
-- Ideias oferecidas e ainda não aprovadas: fichas em paralelo.
+- Volume (29/11/2026): `/auto` para acima de `checkpoint` artigos; antes de redigir, o Advisor recomenda quantos estudos discutir
+  (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa. Nunca cortar estudos por "relevância" dada por um modelo.
+- Ideias oferecidas e ainda não aprovadas: desempate da qualidade com trechos em vez do texto inteiro; parar a etapa quando a
+  cota de um modelo acaba.
+- Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
+  ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
+  protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.
+  Verificado nessa data: OpenAlex `search.semantic` (título, resumo, veículo; 50 por consulta; 1/s; cobrado;
+  https://help.openalex.org/api/semantic-search/); Science Made Readable (título e resumo em inglês, ~124 milhões; sem chave;
+  30/min; k até 100; registra o texto buscado; https://api.sciencemadereadable.com/llms.txt; seria o primeiro a testar); Asta
+  da Ai2 (MCP; trechos de ~500 palavras; limites não informados; https://allenai.org/asta/resources/mcp).
 
 ## Git e máquinas
 - Remoto: `git@github.com:tarsioonofrio/lit-review.git`. Clones: notebook `~/repos/lit-review`; workstation

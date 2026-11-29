@@ -17,6 +17,7 @@ METHODS = {"slr": "slr", "mapeamento": "mapping", "mapping": "mapping", "sms": "
 DATABASES = ("scopus", "openalex", "arxiv")
 NO_HUMAN = ("No human verification: study selection and data were produced by language models and were not checked by a person. "
             "The result is an automated, AI-assisted review, not a systematic review in the methodological sense.")
+POST_HOC = "Post hoc amendment"  # começo do motivo de uma mudança feita depois de ver os resultados
 NO_SCOPUS = ("há consultas ao Scopus, mas ELSEVIER_API_KEY não está definida: configure a chave em ~/.config/lit-review/env "
              "ou retire essas consultas")
 
@@ -61,6 +62,8 @@ class Protocol(BaseModel):
     summary_of: str = ""  # a que conteúdo o resumo se refere (não é mostrado se o protocolo mudar por fora)
     human_check: bool = False  # True: a pessoa confere amostras (exigido para chamar o resultado de revisão sistemática)
     pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
+    checkpoint: int = 200  # /auto para e pergunta quando mais artigos que isto iriam para as etapas caras (0: nunca)
+    deep_limit: int = 60  # SLR: estudos discutidos em detalhe na redação; os demais ficam nas tabelas (0: todos)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # SLR: campos do formulário de extração
@@ -225,7 +228,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     if dropped := [k for k in asked if k not in p.known_papers]:
         obs.event("protocol_known_dropped", papers=dropped)
     defaults = Protocol(methods=p.methods, question="x")
-    for f in ("human_check", "pilot", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("human_check", "pilot", "checkpoint", "deep_limit", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
@@ -268,6 +271,33 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[st
     con.commit()
     (folder(root, study) / "protocol.md").write_text(render(con, study))
     return version, changed
+
+
+def amendments(con, study: str) -> list[str]:
+    """O que mudou depois da primeira versão e afeta o conjunto de artigos, para as limitações dos relatórios."""
+    rows = con.execute("SELECT version, reason, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
+    out = []
+    for old, new in zip(rows, rows[1:]):
+        a, b = (Protocol.model_validate_json(r["json"]) for r in (old, new))
+        changes = []
+        before, after = ([(q.source, q.query) for q in p.queries] for p in (a, b))
+        if gone := sorted({s for s, _ in before} - {s for s, _ in after}):
+            changes.append(f"database(s) removed from the search: {', '.join(gone)}")
+        if any(q not in after and q[0] not in gone for q in before) or any(q not in before for q in after):
+            changes.append("search queries changed")
+        for label, name in (("known papers", "known_papers"), ("inclusion or exclusion criteria", "criteria"),
+                            ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits")):
+            fields = {"criteria": ("question", "research_questions", "inclusion", "exclusion"), "years": ("year_from", "year_to"),
+                      "limits": ("pilot", "max_per_query", "max_per_paper")}.get(name, (name,))
+            if any(getattr(a, f) != getattr(b, f) for f in fields):
+                changes.append(f"{label} changed")
+        reason = new["reason"]
+        if not changes and not reason.startswith(POST_HOC):
+            continue
+        kind = "Post hoc amendment" if reason.startswith(POST_HOC) else "Protocol amendment"
+        out.append(f"- {kind}, version {new['version']}: {'; '.join(changes) or 'protocol changed'}. Recorded reason: "
+                   f"“{' '.join(reason.split())}”.")
+    return out
 
 
 def render(con, study: str) -> str:

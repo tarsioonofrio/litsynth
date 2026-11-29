@@ -1,5 +1,6 @@
 """Erros no /auto: repetir o passageiro sozinho, correção proposta pelo Advisor e aplicada só com a escolha do usuário."""
 import httpx
+import pytest
 
 from lit_review import accounts
 from lit_review.db import connect
@@ -122,3 +123,34 @@ def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
     g.troubleshoot("screen", "BackendError: opencode:opencode-go/deepseek-v4.1-flash falhou")
     assert "usar claude:haiku como candidate" in menus[0] and "Sem crédito" in "\n".join(said)
     assert 'candidate = "claude:haiku"' in (tmp_path / "lit-review.toml").read_text() and g.models["A"] == "claude:haiku"
+
+
+def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkeypatch):
+    import httpx
+    from lit_review.study import search
+    from lit_review.tools.search import common, openalex
+
+    sent: list[dict] = []
+    status = {"code": 200}
+
+    def api(method, url, **kw):
+        sent.append(dict(kw.get("params") or {}))
+        body = {"meta": {"count": 0}, "results": []} if status["code"] == 200 else {"error": "API key required for cursor paging"}
+        return httpx.Response(status["code"], json=body, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(common.httpx, "request", api)
+    monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+    monkeypatch.setenv("OPENALEX_API_KEY", "segredo-openalex")
+    _, info = openalex.search("softmax", tmp_path)  # busca do fluxo antigo (/run)
+    search._openalex_get({"filter": "x"})
+    assert [x["api_key"] for x in sent] == ["segredo-openalex"] * 2
+    assert "segredo-openalex" not in str(info) and all("segredo-openalex" not in f.read_text() for f in tmp_path.rglob("*.json"))
+    status["code"] = 401
+    monkeypatch.delenv("OPENALEX_API_KEY")
+    with pytest.raises(RuntimeError, match="cursor paging.*lit-review setup") as e:
+        search._openalex_get({"filter": "x"})
+    assert recovery.classify(e.value) == "auth"
+    status["code"] = 429
+    with pytest.raises(RuntimeError, match="cota diária") as e:
+        openalex.search("outra consulta", tmp_path)
+    assert recovery.classify(e.value) == "quota"

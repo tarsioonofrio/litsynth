@@ -3,6 +3,15 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- A busca do fluxo antigo (`/run`) envia a chave do OpenAlex; recusa de acesso ou cota esgotada dizem como configurá-la.
+  O modelo de `.env` (projeto e `.env.example`) lista as chaves atuais, e o `doctor` confere a do OpenAlex.
+- README: como obter as chaves do Scopus, do Semantic Scholar e do OpenAlex, para a pessoa e para o agente.
+- Correções do protocolo (como uma base retirada por falha) aparecem nas limitações da SLR, do mapeamento e do fluxo.
+- Com mais de 200 artigos, o `/auto` para antes das etapas caras: mostra o volume por ano e as chamadas que faltam, e permite
+  seguir, recortar por ano ou restringir os critérios. A mudança fica declarada no relatório da SLR.
+- Antes de redigir uma SLR com mais de 30 estudos, o Advisor recomenda quantos discutir em detalhe e você decide; os demais
+  (de menor nota de qualidade) ficam nas tabelas.
+- As fichas de leitura são pedidas 4 de cada vez, e a passagem final do Advisor é pulada, com aviso, se o documento for grande demais.
 - Respostas das bases gravadas com data e SHA-256 (`record/`), ligadas a cada busca e expansão; embeddings e hash do texto
   extraído também; o pacote do estudo passa a incluí-los, com as versões das bibliotecas.
 - `study replay`: refaz o estudo a partir do gravado, sem bases nem modelos, e compara com os resultados.

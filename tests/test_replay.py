@@ -272,3 +272,74 @@ def test_repeticoes_da_estabilidade_nao_confundem_a_conferencia(world):
 def test_comandos():
     assert commands.parser().parse_args(["stability", "title", "--runs", "3", "--sample", "5"]).runs == 3
     assert commands.parser().parse_args(["replay", "x.zip"]).args == ["x.zip"]
+
+
+def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkeypatch):
+    from lit_review.agents import survey
+    root, con, p, _ = world
+    waiting = [r[0] for r in con.execute("SELECT candidate_id FROM decisions WHERE phase='title' AND role='final' "
+                                         "AND decision='include' AND candidate_id NOT IN (SELECT candidate_id FROM pdfs)")]
+    add_pdfs(con, root, waiting)  # o achado do snowballing também passa pela leitura completa
+    screen.screen(con, "main", p, "fulltext", MODELS, quiet)
+    slr.quality(con, "main", p, MODELS, quiet)
+    slr.extract(con, "main", p, MODELS, quiet)
+    total = len(slr.studies(con, "main", p))
+    assert total > 1
+    limited = p.model_copy(update={"deep_limit": 1})
+    (protocol.folder(root, "main") / "protocol.json").write_text(limited.model_dump_json())
+    protocol.approve(con, root, "main", f"{protocol.POST_HOC} (after seeing {total} included studies): test")
+    con.execute("DELETE FROM survey")
+    read, real = [], survey.Writer.note_prompt
+    monkeypatch.setattr(survey.Writer, "note_prompt", lambda self, paper, frame: read.append(paper["id"]) or real(self, paper, frame))
+    said: list[str] = []
+    out = slr.report(con, root, "main", limited, {"models": CFG}, said.append)
+    doc = (protocol.folder(root, "main") / "slr.md").read_text()
+    assert len(read) == 1 and out["references"] == total and f"discusses 1 of the {total} included studies" in doc
+    assert "Post hoc amendment" in doc and any("em detalhe" in x for x in said)
+    quality = doc.split("### Study quality")[1].split("### F1")[0]
+    assert quality.count("\n| [") == total
+    mapping.classify(con, "main", limited, MODELS, quiet)
+    mapping.report(con, root, "main", limited, MODELS, quiet)
+    slr.report(con, root, "main", limited, {"models": CFG}, quiet)
+    got = rows(replay.run(con, root, "main", None, quiet).with_suffix(".md"))
+    assert got["answers"][1] == 0 and got["reports"][1] == 0
+
+
+def test_deep_set_e_deterministico():
+    papers = [{"id": 1, "year": 2024}, {"id": 2, "year": 2026}, {"id": 3, "year": 2025}, {"id": 4, "year": None}]
+    assert slr.deep_set(papers, {1: 2.0, 2: 1.0, 3: 1.0, 4: 1.0}, 3) == [1, 2, 3]
+    assert slr.deep_set(papers, {}, 0) is None and slr.deep_set(papers, {}, 4) is None
+
+
+def test_fichas_em_paralelo_saem_na_ordem_dos_artigos(tmp_path, monkeypatch):
+    import threading
+    import time
+    from lit_review.agents import survey
+    from lit_review.task import Task
+
+    obs.init(tmp_path, "teste")
+    con = connect(tmp_path / "x.db")
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def model(name, system, user, schema, **kw):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        n = int(user.split("PAPER: p")[1].split(" ")[0])
+        time.sleep(0.02 * (8 - n))  # os últimos respondem primeiro
+        with lock:
+            running[0] -= 1
+        if n == 3:
+            raise ValueError("resposta ruim")
+        return schema(relevance="core", technique=f"t{n}", findings=[])
+
+    monkeypatch.setattr(survey, "chat_model", model)
+    monkeypatch.setattr(survey.Writer, "note_prompt", lambda self, p, f: (f"PAPER: {p['title']} (2024)", [], None))
+    task = Task(question="q", inclusion=[], exclusion=[], extract_fields=[])
+    w = survey.Writer(con, tmp_path, task, {"reader": "A", "writer": "A", "editor": "C", "reviewer": "B"}, quiet)
+    papers = [{"id": i, "title": f"p{i}", "pdf_path": "x"} for i in range(1, 8)]
+    frame = survey.Frame(title="t", question="q")
+    got = w.notes(papers, frame)
+    assert list(got) == [f"P{i}" for i in (1, 2, 4, 5, 6, 7)] and peak[0] == survey.NOTE_WORKERS and len(w.skipped) == 1
+    w.skipped.clear()
+    assert list(w.notes(papers, frame)) == list(got)  # as fichas guardadas não voltam ao modelo

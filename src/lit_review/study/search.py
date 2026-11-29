@@ -1,5 +1,4 @@
 """Busca completa nas bases (consultas enviadas exatamente como aprovadas) e resumos dos candidatos."""
-import os
 import re
 
 import httpx
@@ -10,7 +9,6 @@ from ..tools.search.common import add_candidates, cache_get, cache_put, http, no
 from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
-OPENALEX = "https://api.openalex.org/works"
 ARXIV = "https://export.arxiv.org/api/query"
 UA = {"User-Agent": "lit-review/0.1"}
 
@@ -35,15 +33,7 @@ def _scopus(query: str, pos):
 
 
 def _openalex_get(params: dict) -> dict:
-    for name, var in (("mailto", "OPENALEX_EMAIL"), ("api_key", "OPENALEX_API_KEY")):
-        if os.environ.get(var):
-            params = params | {name: os.environ[var]}
-    throttle("openalex", 0.2)
-    r = http("openalex", "GET", OPENALEX, params=params, timeout=60, headers=UA)
-    if r.status_code == 429:
-        raise RuntimeError("OpenAlex: cota diária esgotada (429); defina OPENALEX_API_KEY ou rode de novo amanhã")
-    r.raise_for_status()
-    return r.json()
+    return openalex.get(params, timeout=60, headers=UA)
 
 
 def _openalex(query: str, pos):

@@ -10,13 +10,14 @@ import subprocess
 import sys
 import textwrap
 import time
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from .. import obs, project, report_html
-from . import answers, flow, mapping, protocol, querystring, recovery, screen, search, slr, snowball, workload
+from . import advice, answers, flow, mapping, protocol, querystring, recovery, screen, search, slr, snowball, workload
+from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
 # o texto do usuário menciona cada escolha? (só para dizer "você pediu" ou "sugestão minha")
@@ -61,8 +62,61 @@ def _draft_changed(root: Path, study: str, approved) -> bool:
         return True
 
 
+# etapas cujo custo cresce com o número de artigos: antes delas o volume é conferido
+_EXPENSIVE = ("fetch", "facets", "classify", "quality", "extract", "slr")
+
+
+def _checkpoint_key(study: str, p) -> str:
+    return f"checkpoint:{study}:{p.criteria_hash()}:{p.year_from}:{p.year_to}"
+
+
+def oversize(con, study: str, p) -> int | None:
+    """Quantos artigos seguiriam adiante, se forem mais do que o usuário já aceitou; senão None."""
+    if not p.checkpoint:
+        return None
+    n = len(screen.included(con, study, p)[0])
+    if n == 0:  # leitura completa começou e ainda não incluiu ninguém
+        return None
+    accepted = con.execute("SELECT value FROM meta WHERE key=?", (_checkpoint_key(study, p),)).fetchone()
+    limit = int(accepted[0]) + p.checkpoint if accepted else p.checkpoint  # o snowballing pode fazer o conjunto crescer
+    return n if n > limit else None
+
+
+def accept_volume(con, study: str, p, n: int) -> None:
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_checkpoint_key(study, p), str(n)))
+    con.commit()
+    obs.event("study_volume_accepted", study=study, articles=n)
+
+
 def state(con, root: Path, study: str) -> tuple[str, str | None]:
     """(próximo passo, detalhe), deduzido do banco e dos arquivos do estudo."""
+    code, arg = _next(con, root, study)
+    if code in _EXPENSIVE or (code, arg) == ("screen", "fulltext"):
+        if n := oversize(con, study, protocol.require(con, study)):
+            return "checkpoint", str(n)
+    if code == "slr":
+        p = protocol.require(con, study)
+        if n := unsized(con, study, p):
+            return "size", str(n)
+    return code, arg
+
+
+ASK_SIZE = 30  # a partir de quantos estudos a pessoa decide o tamanho da redação
+
+
+def _size_key(study: str, p) -> str:
+    return f"size:{study}:{p.criteria_hash()}:{p.year_from}:{p.year_to}"
+
+
+def unsized(con, study: str, p) -> int | None:
+    """Número de estudos, se falta decidir quantos a redação discute."""
+    n = len(screen.included(con, study, p)[0])
+    if n <= ASK_SIZE or con.execute("SELECT 1 FROM meta WHERE key=?", (_size_key(study, p),)).fetchone():
+        return None
+    return n
+
+
+def _next(con, root: Path, study: str) -> tuple[str, str | None]:
     cur = protocol.latest(con, study)
     draft = root / "outputs" / study / "protocol.json"
     if not cur:
@@ -139,7 +193,8 @@ def command_for(code: str, arg: str | None) -> str:
     if code == "screen":
         return ("study abstracts (se ainda não rodou), depois " if arg == "title" else "") + f"study screen {arg}"
     return {"new": 'study new --methods ... "pergunta"', "approve": "study approve (revise antes o protocol.json)",
-            "start_set": "study snowball (registra o conjunto inicial)", "facets_approve": "study facets approve",
+            "start_set": "study snowball (registra o conjunto inicial)", "checkpoint": "/auto (decidir o que fazer com o volume)",
+            "size": "/auto (decidir o tamanho da redação)", "facets_approve": "study facets approve",
             "done": "concluído (study flow mostra os números)"}.get(code, f"study {code}")
 
 
@@ -363,13 +418,14 @@ class Guide:
     def revise(self, study: str, p, change: str) -> None:
         """O Advisor reescreve o rascunho a partir de um pedido em linguagem comum."""
         self.say("O Advisor está ajustando o plano...")
-        pilot = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check}
+        kept = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check, "checkpoint": p.checkpoint,
+                "deep_limit": p.deep_limit}
         note = protocol.folder(self.root, study) / "request.txt"
         with note.open("a") as f:  # o pedido de mudança também é texto do usuário
             f.write(f"\nUSER: {change}")
         path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
                                 f"{change}", self.models["C"], previous=p)
-        new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=pilot)
+        new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=kept)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
 
@@ -585,6 +641,79 @@ class Guide:
         self.con.commit()
         obs.event("study_sample_waived", study=study, parts=list(map(str, parts)))
 
+    # ---- volume ----
+    def checkpoint(self, study: str, p, n: int) -> None:
+        """Muitos artigos antes das etapas caras: a pessoa decide se segue, recorta ou muda os critérios."""
+        rows, phase = screen.included(self.con, study, p)
+        read = "por título e resumo" if phase == "title" else "depois da leitura completa"
+        self.say(f"\n{n} artigos foram incluídos {read}. É muito: as próximas etapas custam tempo e cota.")
+        years = Counter(r["year"] for r in rows if r["year"])
+        if len(years) > 1:
+            self.say("Se ficar só com os mais recentes:")
+            total = 0
+            for year in sorted(years, reverse=True)[:6]:
+                total += years[year]
+                self.say(f"  de {year} em diante: {total}")
+        self.say("\n".join(workload.remaining(self.con, study, p, rows, phase)))
+        options = {"s": f"seguir com os {n}", "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
+        if "slr" in p.methods:
+            self.say("Quantos estudos a redação vai discutir em detalhe eu pergunto antes de escrever, com a recomendação do Advisor.")
+        self.say("Você também pode escrever um critério novo para restringir; isso refaz a triagem.")
+        got, change = self.request("O que faço?", options)
+        if got == "s":
+            accept_volume(self.con, study, p, n)
+        elif got == "a":
+            self.restrict_years(study, p, rows)
+        elif got == "mudar":
+            self.revise(study, p, change)  # o plano alterado volta para aprovação
+            self.changes[-1] = f"{POST_HOC} (after seeing {n} included studies): {change}"
+        elif got == "e":
+            self.edit(protocol.folder(self.root, study) / "protocol.json")
+
+    def restrict_years(self, study: str, p, rows: list) -> None:
+        got = self.ask("A partir de que ano? (Enter volta)\n> ")
+        if not got:
+            return
+        year = int(got) if got.isdigit() else 0
+        kept = sum(r["year"] is None or r["year"] >= year for r in rows)  # sem ano continua elegível (regra da triagem)
+        if year < 1900 or (p.year_to and year > p.year_to) or not kept or (p.year_from and year <= p.year_from):
+            self.say("Esse ano não recorta nada ou não deixa nenhum artigo.")
+            return
+        new = p.model_copy(update={"year_from": year})
+        self.change_protocol(study, new, f"{POST_HOC} (after seeing {len(rows)} included studies): restricted to publications "
+                                         f"from {year} onwards")
+        accept_volume(self.con, study, new, kept)
+        self.say(f"Ficam {kept} artigos.")
+
+    def size(self, study: str, p, n: int) -> None:
+        """Antes de escrever: o Advisor recomenda quantos estudos discutir e a pessoa decide."""
+        rows = screen.included(self.con, study, p)[0]
+        self.say(f"\n{n} estudos entram na revisão. Todos ficam nas tabelas; falta decidir quantos a redação lê e discute em detalhe "
+                 "(os de maior nota de qualidade; empate, o mais recente).")
+        self.say("O Advisor está avaliando...")
+        got = advice.recommend(self.con, study, p, rows, self.models["C"])
+        suggested = got.studies if got else min(n, p.deep_limit or n)
+        if got:
+            self.say(textwrap.fill(got.reason, 110, initial_indent=f"Advisor recomenda {suggested}: ", subsequent_indent="  "))
+        else:
+            self.say(f"O Advisor não respondeu; o padrão é {suggested}.")
+        while True:
+            answer = self.ask(f"Quantos discutir em detalhe? Enter = {suggested}; um número; 0 = todos os {n}; p = pausar\n> ").lower()
+            if answer == "p":
+                raise Pause
+            if not answer or answer.isdigit():
+                break
+            self.say("Responda com um número, Enter ou p.")
+        limit = int(answer) if answer else suggested
+        limit = 0 if limit == 0 or limit >= n else limit
+        if limit != p.deep_limit:
+            self.change_protocol(study, p.model_copy(update={"deep_limit": limit}),
+                                 f"Narrative synthesis set to {limit or 'all'} of {n} included studies"
+                                 + (f" (Advisor suggested {got.studies})" if got else ""))
+            p = protocol.require(self.con, study)
+        self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_size_key(study, p), str(limit)))
+        self.con.commit()
+
     # ---- passos ----
     def step(self, study: str, code: str, arg: str | None) -> None:
         con, root, say, models = self.con, self.root, self.say, self.models
@@ -594,7 +723,11 @@ class Guide:
             return self.approve(study)
         p = protocol.require(con, study)
         force = forced(con, study)
-        if code == "search":
+        if code == "checkpoint":
+            self.checkpoint(study, p, int(arg))
+        elif code == "size":
+            self.size(study, p, int(arg))
+        elif code == "search":
             self.search(study, p)
         elif code == "start_set":
             if snowball.start_set(con, study, p, say):
@@ -799,7 +932,7 @@ class Guide:
         stages = ["Plano", "Busca", "Triagem por resumo", "Triagem por texto completo",
                   *(["Snowballing"] if "snowballing" in methods else []), *(["Mapeamento"] if "mapping" in methods else []),
                   *(["Revisão sistemática"] if "slr" in methods else [])]
-        stage = {"new": "Plano", "approve": "Plano", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
+        stage = {"new": "Plano", "approve": "Plano", "checkpoint": "Triagem por texto completo", "size": "Revisão sistemática", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
                  "snowball": "Snowballing", "facets": "Mapeamento", "facets_approve": "Mapeamento", "classify": "Mapeamento",
                  "map": "Mapeamento", "quality": "Revisão sistemática", "extract": "Revisão sistemática", "slr": "Revisão sistemática"}.get(code)
         if code in ("screen", "sample"):
@@ -858,7 +991,7 @@ class Guide:
                     self.troubleshoot(code, f"{type(e).__name__}: {e}")
                     continue
                 # etapa automática que não avançou (erros do modelo ou da rede): repete uma vez sozinha, depois pergunta
-                if code not in ("new", "approve", "facets_approve", "sample", "search", "start_set") \
+                if code not in ("new", "approve", "checkpoint", "size", "facets_approve", "sample", "search", "start_set") \
                         and state(self.con, self.root, study) == (code, arg):
                     if retried != (code, arg):
                         retried = (code, arg)
@@ -873,7 +1006,7 @@ class Guide:
             self.say(f"Parou: {e}\n{RESUME}")
 
 
-LABELS = {"new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
+LABELS = {"checkpoint": "volume de artigos", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
           "screen": "triagem", "fetch": "download dos PDFs", "sample": "sua conferência", "snowball": "snowballing",
           "facets": "facetas", "facets_approve": "aprovação das facetas", "classify": "classificação", "map": "mapeamento",
           "quality": "qualidade", "extract": "extração", "slr": "síntese da SLR"}

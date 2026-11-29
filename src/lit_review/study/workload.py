@@ -1,6 +1,7 @@
 """Estimativa grosseira do que o usuário terá de conferir, mostrada antes de aprovar o protocolo."""
 import math
 
+from . import answers
 from .protocol import Protocol
 
 INCLUDED = (0.10, 0.30)  # fração incluída suposta (não há como saber antes da triagem)
@@ -36,3 +37,29 @@ def estimate(p: Protocol, records: int) -> list[str]:
         out.append("  o snowballing acrescenta rodadas e novas amostras; não está na conta")
     out.append("  o tempo da máquina é à parte: a leitura dos artigos e a redação podem levar horas")
     return out
+
+
+def remaining(con, study: str, p: Protocol, rows: list, phase: str) -> list[str]:
+    """Chamadas a modelos que faltam para estes artigos (máximos: nem todo item gera conferência ou desempate)."""
+    from .slr import versions
+    n = len(rows)
+    ids = {r["id"] for r in rows}
+    out = []
+    if phase == "title":
+        out.append(f"  texto completo: baixar {n} PDFs e {2 * n} leituras, mais os desempates")
+    if "mapping" in p.methods:
+        out.append(f"  mapeamento: leitura e classificação de {n} artigos")
+    if "slr" in p.methods:
+        v = versions(p)
+        graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")]
+        settled = ids & set(answers.load(con, study, "quality", v["quality"]))
+        extracted = ids & set(answers.load(con, study, "extraction", v["extraction"]))
+        if left := 2 * n - sum(map(len, graded)):
+            out.append(f"  qualidade: {left} leituras")
+        if left := n - len(settled):
+            out.append(f"  desempate da qualidade: até {left} leituras do texto inteiro pelo Advisor")
+        if left := n - len(extracted):
+            out.append(f"  extração: {left} leituras e até {left * len(p.extraction)} conferências do Reviewer")
+        deep = min(n, p.deep_limit or n)
+        out.append(f"  redação: {deep} estudos lidos em detalhe, se mantido o limite atual (você decide antes de escrever)")
+    return ["O que falta, em chamadas a modelos:", *out] if out else []

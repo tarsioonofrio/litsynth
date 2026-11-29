@@ -149,3 +149,19 @@ def test_comando_com_argumento_errado_nao_derruba(tmp_path):
         commands.run(con, tmp_path, {}, ["bogus"])
     with pytest.raises(SystemExit, match="protocolo aprovado"):
         commands.run(con, tmp_path, {}, ["search"])
+
+
+def test_correcoes_do_protocolo_aparecem_nas_limitacoes(tmp_path):
+    p = make(methods=["mapping"], research_questions=["r"], inclusion=["i"], exclusion=["e"],
+             queries=[{"source": "openalex", "query": '"a"'}, {"source": "arxiv", "query": "abs:a"}])
+    con = connect(tmp_path / "x.db")
+    path = protocol.folder(tmp_path, "main") / "protocol.json"
+    for version, reason in ((p, ""), (p.model_copy(update={"queries": p.queries[1:]}), "correção automática da busca (openalex)"),
+                            (p.model_copy(update={"queries": p.queries[1:], "deep_limit": 5}), "tamanho da redação"),
+                            (p.model_copy(update={"queries": p.queries[1:], "deep_limit": 5, "year_from": 2025}),
+                             f"{protocol.POST_HOC}: from 2025")):
+        path.write_text(version.model_dump_json())
+        protocol.approve(con, tmp_path, "main", reason)
+    got = protocol.amendments(con, "main")
+    assert len(got) == 2 and "version 2: database(s) removed from the search: openalex" in got[0] and "queries changed" not in got[0]
+    assert "correção automática" in got[0] and got[1].startswith("- Post hoc amendment, version 4: publication years changed")

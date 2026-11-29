@@ -11,10 +11,11 @@ import httpx
 
 from . import __version__, obs
 
-ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
+ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
 ENV_HELP = {
     "ELSEVIER_API_KEY": "opcional: sem ela não há Scopus; chave em https://dev.elsevier.com, no arquivo ~/.config/lit-review/env",
     "SEMANTIC_SCHOLAR_API_KEY": "opcional: reduz recusas por limite de requisições (verificação e snowballing)",
+    "OPENALEX_API_KEY": "recomendada: sem ela o OpenAlex recusa consultas com mais de 200 resultados (README, passo 4)",
     "PROXY_USER": "só fora da rede da instituição", "PROXY_PASS": "só fora da rede da instituição",
     "PROXY_HOST": "só fora da rede da instituição (formato host:porta)",
     "OPENALEX_EMAIL": "opcional",

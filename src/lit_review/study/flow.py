@@ -3,7 +3,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import report_html
-from .protocol import NO_HUMAN, Protocol, folder
+from .protocol import NO_HUMAN, Protocol, amendments, folder
 from .screen import decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
 from .snowball import ACCEPTED, NO_ACCESS, UNAVAILABLE, served, table
@@ -91,7 +91,8 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
     if found:
         L += ["## Known papers found by the search", *(f"- {'found' if ok else '**NOT FOUND**'}: {k}" for k, ok in found), ""]
     L += ["## Limitations", "- Screening was performed by language models with human verification of a random sample only; this is not "
-          "equivalent to independent screening by two human reviewers." if p.human_check else f"- {NO_HUMAN}", ""]
+          "equivalent to independent screening by two human reviewers." if p.human_check else f"- {NO_HUMAN}",
+          *amendments(con, study), ""]
     if "snowballing" in p.methods:
         rows = table(con, study, p)
         expansions = served(con, study)

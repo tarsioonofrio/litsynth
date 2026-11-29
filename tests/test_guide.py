@@ -1,7 +1,9 @@
 """/auto: um comando conduz o estudo inteiro, pausa, retoma e pede só as decisões."""
 import json
 
-from lit_review.study import answers, guide, mapping, protocol, recovery, screen, search, slr, snowball
+import pytest
+
+from lit_review.study import advice, answers, guide, mapping, protocol, recovery, screen, search, slr, snowball
 
 from test_methods import SENT, add_pdfs, make, screening, setup
 
@@ -130,3 +132,103 @@ def test_mudanca_no_protocolo_pede_motivo(tmp_path, monkeypatch):
     replies = iter(["a", "piloto", "p"])
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=lambda s: None)
     assert protocol.latest(con, "main")[0] == 2
+
+
+def _many(tmp_path, monkeypatch, **kw):
+    """Estudo triado por título com mais artigos do que o limite do protocolo."""
+    p = make(methods=["mapping"], known_papers=[], human_check=False, checkpoint=2,
+             queries=[{"source": "openalex", "query": '"softmax"'}], **kw)
+    world(tmp_path, monkeypatch, p)
+    con = setup(tmp_path, p)
+    con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot) VALUES('main',?,?,4,4,1,0)",
+                (p.queries[0].source, p.queries[0].query))
+    run = con.execute("SELECT max(id) FROM query_runs").fetchone()[0]
+    for i, year in ((1, 2023), (2, 2024), (3, 2025), (4, 2026)):
+        if i > 1:
+            con.execute("INSERT INTO candidates(id,title,year,abstract,source) VALUES(?,?,?,'a','x')", (i, f"Paper {i} on softmax", year))
+        con.execute("INSERT INTO hits(run_id,candidate_id) VALUES(?,?)", (run, i))
+    for q in p.queries[1:]:
+        con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot) VALUES('main',?,?,0,0,1,0)",
+                    (q.source, q.query))
+    con.commit()
+    screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, lambda *a: None)
+    return p, con
+
+
+def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    assert guide.state(con, tmp_path, "main") == ("checkpoint", "4")
+    said: list[str] = []
+
+    def nobody(prompt):
+        raise EOFError
+
+    guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # sem ninguém para responder: pausa, não segue
+    assert said[-1] == guide.RESUME and not con.execute("SELECT 1 FROM pdfs").fetchone()
+    assert any("de 2025 em diante: 2" in x for x in said) and any("O que falta" in x for x in said)
+    replies = iter(["a", "2025"])
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
+    g.step("main", *guide.state(con, tmp_path, "main"))
+    version, new = protocol.latest(con, "main")
+    assert version == 2 and new.year_from == 2025 and new.criteria_hash() == p.criteria_hash()
+    reason = con.execute("SELECT reason FROM protocols WHERE version=2").fetchone()[0]
+    assert reason.startswith(protocol.POST_HOC) and "from 2025" in reason
+    assert [r["id"] for r in screen.included(con, "main", new)[0]] == [3, 4]
+    assert guide.state(con, tmp_path, "main") == ("fetch", None)
+
+
+def test_volume_aceito_nao_pergunta_de_novo_e_criterio_novo_volta_para_aprovacao(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "s", say=lambda *a: None)
+    g.step("main", "checkpoint", "4")
+    assert guide.state(con, tmp_path, "main") == ("fetch", None)
+    con.execute("DELETE FROM meta WHERE key LIKE 'checkpoint:%'")
+    assert guide.state(con, tmp_path, "main")[0] == "checkpoint"
+
+    def propose(root, study, methods, request, model, log=None, previous=None):
+        path = protocol.folder(root, study) / "protocol.json"
+        path.write_text(previous.model_copy(update={"exclusion": ["Training only.", "Not about large language models."],
+                                                    "checkpoint": 200}).model_dump_json())
+        return path
+
+    monkeypatch.setattr(protocol, "propose", propose)
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "só modelos de linguagem", say=lambda *a: None)
+    g.step("main", "checkpoint", "4")
+    assert guide.state(con, tmp_path, "main") == ("approve", "changed") and g.changes[-1].startswith(protocol.POST_HOC)
+    draft = json.loads((tmp_path / "outputs" / "main" / "protocol.json").read_text())
+    assert draft["checkpoint"] == 2  # o ajuste do Advisor não mexe nos limites
+    assert guide.oversize(con, "main", p.model_copy(update={"checkpoint": 0})) is None
+
+
+def test_advisor_recomenda_o_tamanho_da_redacao_e_a_pessoa_decide(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    p = p.model_copy(update={"methods": ["slr"]})
+    (tmp_path / "outputs" / "main" / "protocol.json").write_text(p.model_dump_json())
+    protocol.approve(con, tmp_path, "main", "slr")
+    monkeypatch.setattr(guide, "ASK_SIZE", 2)
+    assert guide.unsized(con, "main", p) == 4
+    seen = {}
+
+    def advisor(name, system, user, schema, **kw):
+        seen.update(name=name, user=user)
+        return schema(studies=2, reason="Duas famílias bastam; perde-se detalhe das demais.")
+
+    monkeypatch.setattr(advice, "chat_model", advisor)
+    said: list[str] = []
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "p", say=said.append)
+    with pytest.raises(guide.Pause):
+        g.step("main", "size", "4")
+    assert protocol.require(con, "main").deep_limit == 60 and any("Advisor recomenda 2" in x for x in said)
+    assert seen["name"] == "C" and "Included studies: 4" in seen["user"] and "Paper 2" not in seen["user"]
+    guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "", say=said.append).step("main", "size", "4")
+    new = protocol.require(con, "main")
+    assert new.deep_limit == 2 and guide.unsized(con, "main", new) is None
+
+    def offline(*a, **k):
+        raise RuntimeError("sem cota")
+
+    monkeypatch.setattr(advice, "chat_model", offline)
+    con.execute("DELETE FROM meta WHERE key LIKE 'size:%'")
+    replies = iter(["muitos", "0"])
+    guide.Guide(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append).step("main", "size", "4")
+    assert protocol.require(con, "main").deep_limit == 0 and any("não respondeu" in x for x in said)

@@ -70,7 +70,8 @@ def init(path: Path, name: str | None = None, models: dict | None = None) -> Pat
         (path / d).mkdir(exist_ok=True)
     env = path / ".env"
     if not env.exists():
-        env.write_text("ELSEVIER_API_KEY=\nUNPAYWALL_EMAIL=\nPROXY_USER=\nPROXY_PASS=\n")
+        env.write_text("# só para este projeto; o arquivo global é ~/.config/lit-review/env (README, passo 4)\n"
+                       "ELSEVIER_API_KEY=\nSEMANTIC_SCHOLAR_API_KEY=\nOPENALEX_API_KEY=\nPROXY_USER=\nPROXY_PASS=\n")
         env.chmod(0o600)
     (path / "plan.md").write_text(PLAN)
     (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\nrecord/\noutputs/packages/\n")

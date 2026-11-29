@@ -14,7 +14,7 @@ from ..export import bibkey
 from ..llm import chat_model
 from ..task import Task
 from . import answers, citations, evidence
-from .protocol import NO_HUMAN, Protocol, folder
+from .protocol import NO_HUMAN, Protocol, amendments, folder
 from .screen import WORKERS, _parallel, included, require_screened, unchecked
 
 SCORE = {"yes": 1.0, "partial": 0.5, "no": 0.0}
@@ -221,6 +221,8 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
     total = scores(con, study, p)
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
+    years = [f"**Publication years:** {p.year_from or 'any'} to {p.year_to or 'any'}", ""] if p.year_from or p.year_to else []
+    amended = amendments(con, study)
     method = [*([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
               "This systematic literature review follows a protocol approved before study selection (Kitchenham and Charters)."
               if p.human_check else "This automated review follows the steps of a systematic literature review (Kitchenham and "
@@ -228,7 +230,7 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
               "**Research questions**", "", *[f"- RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1)], "",
               "**PICOC**", "", *[f"- {k}: {x or 'not defined'}" for k, x in p.picoc.model_dump().items()], "",
               "**Inclusion criteria**", "", *[f"- I{i}: {x}" for i, x in enumerate(p.inclusion, 1)], "",
-              "**Exclusion criteria**", "", *[f"- E{i}: {x}" for i, x in enumerate(p.exclusion, 1)], "",
+              "**Exclusion criteria**", "", *[f"- E{i}: {x}" for i, x in enumerate(p.exclusion, 1)], "", *years,
               "**Search queries**", "", "| Source | Query |", "|---|---|",
               *[f"| {x.source} | `{_cell(x.query)}` |" for x in p.queries], "",
               "**Study selection**", "", "| Step | Records |", "|---|---|",
@@ -274,12 +276,25 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
                 for kind, name in (("quality", "Quality assessment"), ("extraction", "Data extraction"))],
               *[f"- {name}: {'not completed' if not s else format(s['error'], '.1%') + ' disagreement in ' + str(s['n']) + ' sampled records'}."
                 for name, s in (("Title and abstract screening sample", t["sample"]), ("Full-text screening sample", f["sample"]))]]
-    threats = [*(["- PILOT RUN: the search was truncated; no conclusion can be drawn."] if p.pilot else []),
+    threats = [*(["- PILOT RUN: the search was truncated; no conclusion can be drawn."] if p.pilot else []), *amended,
                *(checks if p.human_check else [f"- {NO_HUMAN}"]),
                f"- {f['not_retrieved']} studies selected by abstract could not be retrieved and are not covered.",
                f"- {unconfirmed} extracted values could not be confirmed and are marked as such."]
     summary = "; ".join(f"P{r['id']}={total.get(r['id'], 0):g}" for r in papers)
     return "\n".join(method), "\n".join(tables), "\n".join(threats), summary
+
+
+def deep_set(papers: list, total: dict[int, float], limit: int) -> list[int] | None:
+    """Os estudos discutidos em detalhe: maior nota de qualidade; empate, o mais recente. None: todos."""
+    if not limit or len(papers) <= limit:
+        return None
+    ranked = sorted(papers, key=lambda r: (-total.get(r["id"], 0), -(r["year"] or 0), r["id"]))
+    return [r["id"] for r in ranked[:limit]]
+
+
+def selection_text(total: int, deep: int) -> str:
+    return (f"The narrative synthesis discusses {deep} of the {total} included studies, selected by quality score (ties: most "
+            f"recent publication first). The other {total - deep} studies appear only in the quality and extraction tables.")
 
 
 def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force: bool = False) -> dict:
@@ -295,6 +310,12 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
         if p.human_check and not force and (not r or not r["passed"]):
             raise SystemExit(f"lit-review: confira a amostra (study sample {kind}, study check {kind}); --force ignora.")
     method, tables, threats, summary = sections(con, study, p, papers)
+    deep = deep_set(papers, scores(con, study, p), p.deep_limit)
+    if deep:
+        text = selection_text(len(papers), len(deep))
+        say(f"  redação: {len(deep)} de {len(papers)} estudos em detalhe (maior nota de qualidade); os demais nas tabelas")
+        method = f"{method}\n\n**Synthesis set**\n\n{text}"
+        threats = f"{threats}\n- {text} Approaches reported mainly by lower-scored studies may be missing from the narrative."
     out = folder(root, study)
     record.snapshot(out)  # antes de sobrescrever os CSVs
     for kind in ("quality", "extraction"):
@@ -314,7 +335,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(
         ids=[r["id"] for r in papers], out=out, research_questions=p.research_questions, methodology=method, tables=tables,
         threats=threats, quality_scores=summary, quality_max=len(p.quality), citation_graph=graph,
-        note="" if p.human_check else NO_HUMAN))
+        note="" if p.human_check else NO_HUMAN, deep=deep))
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "slr", [r["id"] for r in papers], str(protocol_version))
     return result

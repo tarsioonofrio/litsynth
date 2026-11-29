@@ -10,6 +10,7 @@ Cada chamada ao modelo fica na tabela `survey`, indexada pela entrada: repetir o
 import json
 import os
 import re
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -27,6 +28,8 @@ from .extract import locate_quote
 
 MAX_PAPER_CHARS = 150_000  # ~40k tokens; cabe com folga no contexto do modelo
 BATCH_PAPERS = 4  # artigos discutidos por chamada de redação
+NOTE_WORKERS = 4  # fichas pedidas ao mesmo tempo
+WHOLE_LIMIT = 260_000  # caracteres: acima disto o documento não cabe numa resposta do Advisor
 MAX_CHECKS = 3  # conferências do Reviewer: a primeira + 2 depois de correções do Advisor
 MARK, END = "===TEXT===", "===END==="
 
@@ -287,7 +290,8 @@ class Writer:
                            "extraction_fields": t.extract_fields}, ensure_ascii=False)
         return self.ask("frame", self.writer, FRAME_SYS, user, Frame)
 
-    def note(self, p: dict, frame: Frame) -> dict:
+    def note_prompt(self, p: dict, frame: Frame) -> tuple:
+        """(pergunta, páginas, HTML): lê o artigo; não usa o modelo."""
         pages = pdf_pages(p["pdf_path"])
         english = frame.fields if len(frame.fields) == len(self.task.extract_fields) else self.task.extract_fields
         fields = "\n".join(f"{i}. {f}" for i, f in enumerate(english, 1))
@@ -297,7 +301,10 @@ class Writer:
         record.extracted(p["id"], content, "html" if html else "pdf")
         user = (f"Research question: {frame.question}\nInclusion: {frame.inclusion}\nExclusion: {frame.exclusion}\n"
                 f"Extraction fields:\n{fields}\n\nPAPER: {p['title']} ({p['year']})\n{content}")
-        note = self.ask("note", self.reader, NOTE_SYS, user, Note).model_dump()
+        return user, pages, html
+
+    def checked_note(self, note: dict, pages: list[str], html: str | None) -> dict:
+        """Só ficam os achados cuja citação está no artigo."""
         kept = []
         for f in note["findings"]:
             found, pg = locate_quote(f["quote"], pages, html, f["page"])
@@ -310,18 +317,60 @@ class Writer:
         return note
 
     def notes(self, papers: list[dict], frame: Frame) -> dict[str, dict]:
-        out = {}
-        for i, p in enumerate(papers, 1):
+        """Fichas em paralelo; o banco só é usado nesta thread. A ordem do resultado é a dos artigos."""
+        done: dict[int, dict] = {}
+        waiting, running = list(papers), {}
+        total, count = len(papers), 0
+
+        def failed(p, e) -> None:
+            if isinstance(e, httpx.TransportError) or "ConnectError" in type(e).__name__:
+                raise e
+            obs.error("survey.note", e, candidate_id=p["id"], path=p["pdf_path"])
+            self.skipped.append(f"{p['title']} (#{p['id']}): {type(e).__name__}")
+            self.say(f"  ficha {count}/{total} #{p['id']} ERRO {type(e).__name__}: {str(e)[:120]}")
+
+        def finish(p, raw, pages, html) -> None:
+            done[p["id"]] = n = self.checked_note(raw, pages, html)
+            self.say(f"  ficha {count}/{total} #{p['id']} [{n['relevance']}] {p['title'][:60]}")
+
+        def call(user: str):
+            with record.collect() as ids:
+                out = chat_model(self.reader, NOTE_SYS, user, Note, log=self.log, reasoning_effort="low", max_tokens=12000)
+            return out.model_dump(), ids
+
+        with ThreadPoolExecutor(max_workers=NOTE_WORKERS) as pool:
             try:
-                out[key_of(p["id"])] = n = self.note(p, frame)
-                self.say(f"  ficha {i}/{len(papers)} #{p['id']} [{n['relevance']}] {p['title'][:60]}")
-            except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a revisão; é listado no final)
-                if isinstance(e, httpx.TransportError) or "ConnectError" in type(e).__name__:
-                    raise
-                obs.error("survey.note", e, candidate_id=p["id"], path=p["pdf_path"])
-                self.skipped.append(f"{p['title']} (#{p['id']}): {type(e).__name__}")
-                self.say(f"  ficha {i}/{len(papers)} #{p['id']} ERRO {type(e).__name__}: {str(e)[:120]}")
-        return out
+                while waiting or running:
+                    while waiting and len(running) < NOTE_WORKERS:  # só lê o PDF quando há vaga
+                        p = waiting.pop(0)
+                        try:
+                            user, pages, html = self.note_prompt(p, frame)
+                            inputs = [self.reader, NOTE_SYS, user]
+                            saved = record.lookup(self.con, "note", inputs)
+                            if saved is None:
+                                running[pool.submit(call, user)] = (p, inputs, pages, html)
+                                continue
+                            count += 1
+                            finish(p, Note.model_validate(saved).model_dump(), pages, html)
+                        except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a revisão; é listado no final)
+                            count += 1
+                            failed(p, e)
+                    if not running:
+                        continue
+                    for f in wait(running, return_when=FIRST_COMPLETED).done:
+                        p, inputs, pages, html = running.pop(f)
+                        count += 1
+                        try:
+                            raw, ids = f.result()
+                            record.keep(self.con, "note", inputs, raw, ids)
+                            finish(p, raw, pages, html)
+                        except Exception as e:  # noqa: BLE001
+                            failed(p, e)
+            except BaseException:
+                for f in running:
+                    f.cancel()
+                raise
+        return {key_of(p["id"]): done[p["id"]] for p in papers if p["id"] in done}
 
     # ---- 2. sumário ----
     def outline(self, notes: dict, papers: dict, frame: Frame, instructions: str = "", regenerate: bool = False) -> list[Section]:
@@ -450,6 +499,10 @@ class Writer:
 
     # ---- 4. passagem final do Advisor pelo documento inteiro ----
     def whole(self, body: str, notes: dict, allowed: set[str]) -> str:
+        if len(body) > WHOLE_LIMIT:
+            self.editor_warnings.append("o documento é grande demais para a passagem final do Advisor; ficaram as partes já editadas")
+            obs.event("survey_whole_skipped", chars=len(body))
+            return body
         material = "\n".join(f"{k}: " + json.dumps({f: notes[k][f] for f in ("technique", "evaluated_on", "hardware", "limitations",
                                                                               "findings")}, ensure_ascii=False) for k in sorted(allowed))
         new = self.edit("the WHOLE survey (keep '## ' section headings; do not number them)", body, material, max_tokens=64000)
@@ -652,6 +705,7 @@ class StudyReport:
     quality_max: int
     note: str = ""  # ressalva obrigatória (ex.: sem verificação humana): vai no topo e orienta resumo e introdução
     citation_graph: str = ""  # seção calculada pelo código
+    deep: list[int] | None = None  # só estes são lidos e discutidos no texto (None: todos)
 
 
 def _prepare(w: Writer):
@@ -659,6 +713,10 @@ def _prepare(w: Writer):
     if not papers:
         raise SystemExit("lit-review: nenhum PDF dos artigos incluídos; baixe-os antes.")
     frame = w.frame()
+    every = papers  # todos entram nas tabelas e nas referências
+    if w.study and w.study.deep is not None:
+        chosen = set(w.study.deep)
+        papers = [p for p in papers if p["id"] in chosen]
     arxiv = [p for p in papers if (p["pdf_source"] or "").startswith("arxiv")]
     if arxiv:
         w.say(f"  buscando o HTML de {len(arxiv)} artigos do arXiv (os já baixados são reaproveitados)")
@@ -672,7 +730,7 @@ def _prepare(w: Writer):
         for n in notes.values():
             if n["relevance"] == "off_topic":
                 n["relevance"] = "related"
-    return {key_of(p["id"]): p for p in papers}, frame, notes
+    return {key_of(p["id"]): p for p in every}, frame, notes
 
 
 def make_outline(con, root: Path, task, cfg_models: dict, instructions: str = "", say=print, log=None) -> str:
@@ -702,16 +760,21 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
         say(f"  seção {i}/{len(outline)}: {s.heading} ({len(s.papers)} artigos)")
         sections.append(w.section(s, notes, papers, frame, mat))
     with_pdf = len(papers)
+    discussed = [papers[k] for k in notes]
     without = [r for r in con.execute("SELECT c.id,c.title,c.year,c.doi,c.status,p.status AS pdf FROM candidates c LEFT JOIN pdfs p "
                                       "ON p.candidate_id=c.id ORDER BY c.id")
                if r["pdf"] != "ok" and (r["id"] in study.ids if study else r["status"] in ("include", "maybe"))]
     no_pdf = len(without)
-    from_html = sum(fulltext.text(p["pdf_path"]) is not None for p in papers.values())
+    from_html = sum(fulltext.text(p["pdf_path"]) is not None for p in discussed)
     counts = {"with_pdf": with_pdf, "no_pdf": no_pdf, "from_html": from_html, **{k: sum(n["relevance"] == v for n in notes.values())
               for k, v in (("core", "core"), ("related", "related"), ("off", "off_topic"))}}
     say("  discussão, lacunas, introdução, conclusão e resumo")
     extra = {"background": background}
     corpus_note = f"Corpus: {counts['core']} core and {counts['related']} related works read in full."
+    if study and study.deep is not None:
+        corpus_note = (f"Corpus: {with_pdf} included studies; this narrative discusses only {len(discussed)} of them "
+                       f"({counts['core']} core, {counts['related']} related), selected by quality score; the others appear only in "
+                       "tables. State this in the abstract and introduction.")
     if study and study.note:
         corpus_note += (f" IMPORTANT: {study.note} State this in the abstract and introduction, and never call this work a "
                         "systematic review.")
