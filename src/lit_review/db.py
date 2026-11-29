@@ -51,17 +51,22 @@ CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidat
 CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, human INTEGER,
   ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+-- repetições feitas para medir quanto as respostas mudam (study stability); não alteram o estudo
+CREATE TABLE IF NOT EXISTS stability(id INTEGER PRIMARY KEY, study TEXT, experiment TEXT, phase TEXT, version TEXT, rep INTEGER,
+  candidate_id INTEGER, item TEXT, role TEXT, value TEXT, verified INTEGER, model TEXT, calls TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 -- cópia de tudo o que foi gravado nas tabelas abaixo (gatilhos): o que é refeito não apaga o anterior; só cresce
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, tbl TEXT, op TEXT, data TEXT);
 CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
 CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
 """
 
-HISTORY = ("decisions", "answers", "samples", "checks", "pdfs", "survey")
+HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "survey")
 
 
 MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0"),
-              ("decisions", "calls", "TEXT"), ("answers", "calls", "TEXT"), ("survey", "calls", "TEXT")]
+              ("decisions", "calls", "TEXT"), ("answers", "calls", "TEXT"), ("survey", "calls", "TEXT"),
+              ("query_runs", "responses", "TEXT"), ("snow_runs", "responses", "TEXT"), ("cite_runs", "responses", "TEXT"),
+              ("snow_runs", "input", "TEXT"), ("cite_runs", "input", "TEXT")]  # input: campos do artigo usados na consulta
 
 
 def _keep_history(con: sqlite3.Connection) -> None:

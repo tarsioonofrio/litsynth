@@ -8,7 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .. import obs, report_html
+from .. import obs, record, report_html
 from ..export import bibkey
 from ..tools.search.common import norm_doi, norm_title
 from . import charts, snowball
@@ -42,9 +42,10 @@ def pending(con, study: str, paper: int) -> bool:
     return not set(snowball.SOURCES) <= answered
 
 
-def _record(con, study: str, paper: int, source: str, items: list, complete: bool, note: str = "") -> None:
-    run = con.execute("INSERT INTO cite_runs(study,paper_id,source,found,complete,note) VALUES(?,?,?,?,?,?)",
-                      (study, paper, source, len(items), int(complete), note)).lastrowid
+def _record(con, study: str, paper: int, source: str, items: list, complete: bool, note: str = "",
+            responses: list | None = None, asked: str | None = None) -> None:
+    run = con.execute("INSERT INTO cite_runs(study,paper_id,source,found,complete,note,responses,input) VALUES(?,?,?,?,?,?,?,?)",
+                      (study, paper, source, len(items), int(complete), note, record.dumped(responses or []), asked)).lastrowid
     con.executemany("INSERT INTO cite_refs(run_id,doi,arxiv_id,eid,title,year) VALUES(?,?,?,?,?,?)",
                     [(run, i.get("doi"), i.get("arxiv_id"), i.get("eid"), i.get("title") or "", i.get("year")) for i in items])
     con.commit()
@@ -52,8 +53,10 @@ def _record(con, study: str, paper: int, source: str, items: list, complete: boo
 
 def _ask(con, study: str, c: dict, name: str, fn, limit: int, say) -> str:
     """"ok", "none" (a fonte não tem a lista) ou "failed" (passageiro: fica pendente)."""
+    asked = snowball.lookup_input(c)
     try:
-        items = snowball._retrying(fn, c, "backward", limit) if name == "scopus" else fn(c, "backward", limit)
+        with record.collect_responses() as got:
+            items = snowball._retrying(fn, c, "backward", limit) if name == "scopus" else fn(c, "backward", limit)
     except snowball.NoAccess as e:
         obs.error("study.citations", e, source=name, candidate_id=c["id"])
         _record(con, study, c["id"], name, [], True, snowball.NO_ACCESS)
@@ -66,7 +69,7 @@ def _ask(con, study: str, c: dict, name: str, fn, limit: int, say) -> str:
         _record(con, study, c["id"], name, [], False, f"{type(e).__name__}: {str(e)[:200]}")
         say(f"  #{c['id']} {name}: ERRO {type(e).__name__}: {str(e)[:120]}")
         return "failed"
-    _record(con, study, c["id"], name, items or [], True, "" if items is not None else snowball.UNAVAILABLE)
+    _record(con, study, c["id"], name, items or [], True, "" if items is not None else snowball.UNAVAILABLE, got, asked)
     return "ok" if items is not None else "none"
 
 

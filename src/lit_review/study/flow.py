@@ -51,16 +51,23 @@ def numbers(con, study: str, p: Protocol) -> dict:
 
 
 def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
+    from . import evidence, prisma
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
+    link = evidence.link
     L = [f"# Study selection: {study}", "", *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []), "| Step | Records |", "|---|---|",
-         *(f"| Retrieved from {s} (all queries) | {v} |" for s, v in sorted(n["identified"].items())),
-         f"| Duplicates removed | {n['duplicates']} |", f"| Unique records | {n['unique']} |",
-         f"| Outside the year range | {n['outside_years']} |", f"| Screened by title and abstract | {t['decided']} of {t['eligible']} |",
-         f"| Without abstract | {n['without_abstract']} |", f"| Excluded by title and abstract | {t['excluded']} |",
-         f"| Full texts sought | {f['sought']} |", f"| Full texts not retrieved | {f['not_retrieved']} |",
-         f"| Full texts assessed | {f['decided']} of {f['eligible']} |", f"| Excluded after full text | {f['excluded']} |",
-         f"| **Included** | {f['included']} |", ""]
+         *(f"| Retrieved from {s} (all queries) | {link(v, 'found-' + evidence.slug(s))} |" for s, v in sorted(n["identified"].items())),
+         f"| Duplicates removed | {n['duplicates']} |", f"| Unique records | {link(n['unique'], 'records')} |",
+         f"| Outside the year range | {link(n['outside_years'], 'outside-years')} |",
+         f"| Screened by title and abstract | {t['decided']} of {t['eligible']} |",
+         f"| Without abstract | {link(n['without_abstract'], 'no-abstract')} |",
+         f"| Excluded by title and abstract | {link(t['excluded'], 'excluded-title')} |",
+         f"| Full texts sought | {link(f['sought'], 'included-title')} |",
+         f"| Full texts not retrieved | {link(f['not_retrieved'], 'not-retrieved')} |",
+         f"| Full texts assessed | {f['decided']} of {f['eligible']} |",
+         f"| Excluded after full text | {link(f['excluded'], 'excluded-fulltext')} |",
+         f"| **Included** | {link(f['included'], 'included')} |", "",
+         "Each linked number opens the records behind it. Reporting checklists: [prisma.md](prisma.md).", ""]
     if n["queries_complete"] < n["queries"]:
         L += [f"> **Incomplete search:** {n['queries'] - n['queries_complete']} of {n['queries']} queries have not been fully retrieved.", ""]
     for title, ph in (("Title and abstract", t), ("Full text", f)):
@@ -69,7 +76,9 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
         L += [f"## {title}", f"- Screening models: {', '.join(ph['models'])}; disagreements resolved by a third model: {ph['disagreements']}.",
               f"- Agreement between the two models (Cohen's kappa): "
               f"{'not defined' if ph['kappa'] is None else format(ph['kappa'], '.2f')}.",
-              "- Exclusions by criterion: " + (", ".join(f"{k}: {v}" for k, v in ph["excluded_by_criterion"].items()) or "none") + "."]
+              "- Exclusions by criterion: " + (", ".join(
+              f"{k}: " + link(v, f"excluded-{'title' if ph is t else 'fulltext'}-{evidence.slug(k)}")
+              for k, v in ph["excluded_by_criterion"].items()) or "none") + "."]
         if ph["unverified_quotes"]:
             L.append(f"- Votes whose supporting quotation was not found verbatim in the paper: {ph['unverified_quotes']}.")
         s = ph["sample"]
@@ -108,4 +117,6 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
     path = folder(root, study) / "flow.md"
     path.write_text("\n".join(L))
     report_html.write(path)
+    evidence.build(con, root, study, p)
+    prisma.build(con, root, study, p, n)
     return path

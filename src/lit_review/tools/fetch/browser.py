@@ -19,7 +19,7 @@ os.environ.setdefault("BROWSER_USE_LOGGING_LEVEL", "result")  # os passos do age
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-from ... import obs  # noqa: E402
+from ... import obs, record  # noqa: E402
 from .validate import validate_pdf  # noqa: E402
 
 TASK = """Open {start} in the already-authenticated browser (institutional access is already set up).
@@ -139,7 +139,12 @@ class BrowserAgent:
         llm = ChatOpenAI(model=self.model, base_url=self.base, api_key="local", temperature=0)
         agent = Agent(TASK.format(start=start), llm=llm, browser=Browser(cdp_url=self.cdp),
                       use_vision=self.vision, judge=False, workspace=workdir)
-        hist = await agent.run(max_steps=self.max_steps)
+        task = TASK.format(start=start)
+        with record.call(f"local:{self.model}", [{"role": "user", "content": task}],
+                         {"agent": "browser-use", "max_steps": self.max_steps, "vision": self.vision}) as rec:
+            hist = await agent.run(max_steps=self.max_steps)
+            rec["response"] = str(hist.final_result() or "")
+            rec["history"] = str(hist)[:100_000]
         text = hist.final_result() or str(hist)
         urls = sorted(dict.fromkeys(m.rstrip(".,;") for m in _URL.findall(text)), key=_rank)
         return urls, text, str(hist)[:8000]

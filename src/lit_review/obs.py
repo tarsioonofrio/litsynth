@@ -23,8 +23,8 @@ NOT_SECRET = {"SSH_AUTH_SOCK", "GPG_TTY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORIT
 MAX_FIELD = 6000
 _PATTERNS = [
     (re.compile(r"(?i)(x-api-key|authorization|proxy-authorization|x-els-apikey)(\"?\s*[:=]\s*\"?)((?:(?:Basic|Bearer|Digest|Token) )?[^\s\"',;]+)"), r"\1\2<REDACTED>"),
-    (re.compile(r"://([^/@\s:]+):([^/@\s]+)@"), "://<REDACTED>:<REDACTED>@"),
-    (re.compile(r"(?i)([?&](?:api[_-]?key|apikey|access[_-]token|token)=)[^&\s]+"), r"\1<REDACTED>"),
+    (re.compile(r"://([^/@\s:\"'<>]+):([^/@\s\"'<>]+)@"), "://<REDACTED>:<REDACTED>@"),
+    (re.compile(r"(?i)([?&](?:api[_-]?key|apikey|access[_-]token|token)=)[^&\s\"'<>\\]+"), r"\1<REDACTED>"),
 ]
 
 
@@ -67,6 +67,30 @@ def redact(obj):
         return {redact(k) if isinstance(k, str) else k: redact(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [redact(v) for v in obj]
+    return obj
+
+
+CREDENTIAL_NAME = re.compile(r"KEY|TOKEN|PASS|SECRET", re.I)
+
+
+def redact_data(obj):
+    """Para o dado de pesquisa (respostas das bases): mascara só credenciais, para não alterar o texto que será reprocessado.
+
+    `redact` mascara qualquer valor de variável sensível, mesmo curto ou comum (um nome de usuário, "true"), o que num log é
+    inofensivo e aqui corromperia a resposta.
+    """
+    if isinstance(obj, str):
+        s = obj
+        for v, name in sorted(_secret_values().items(), key=lambda kv: -len(kv[0])):
+            if len(v) >= 8 and CREDENTIAL_NAME.search(name):
+                s = s.replace(v, f"<REDACTED:{name}>")
+        for rx, rep in _PATTERNS:
+            s = rx.sub(rep, s)
+        return s
+    if isinstance(obj, dict):
+        return {k: redact_data(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [redact_data(v) for v in obj]
     return obj
 
 

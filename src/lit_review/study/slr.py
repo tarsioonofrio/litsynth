@@ -13,7 +13,7 @@ from ..agents.survey import StudyReport, write_survey
 from ..export import bibkey
 from ..llm import chat_model
 from ..task import Task
-from . import answers, citations
+from . import answers, citations, evidence
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import WORKERS, _parallel, included, require_screened, unchecked
 
@@ -232,10 +232,16 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
               "**Search queries**", "", "| Source | Query |", "|---|---|",
               *[f"| {x.source} | `{_cell(x.query)}` |" for x in p.queries], "",
               "**Study selection**", "", "| Step | Records |", "|---|---|",
-              f"| Retrieved from the databases | {sum(n['identified'].values())} |", f"| Unique records (including snowballing) | {n['unique']} |",
-              f"| Screened by title and abstract | {t['decided']} |", f"| Excluded by title and abstract | {t['excluded']} |",
-              f"| Full texts sought | {f['sought']} |", f"| Full texts not retrieved | {f['not_retrieved']} |",
-              f"| Excluded after full text | {f['excluded']} |", f"| Included primary studies | {f['included']} |", "",
+              f"| Retrieved from the databases | {sum(n['identified'].values())} |",
+              f"| Unique records (including snowballing) | {evidence.link(n['unique'], 'records')} |",
+              f"| Screened by title and abstract | {t['decided']} |",
+              f"| Excluded by title and abstract | {evidence.link(t['excluded'], 'excluded-title')} |",
+              f"| Full texts sought | {evidence.link(f['sought'], 'included-title')} |",
+              f"| Full texts not retrieved | {evidence.link(f['not_retrieved'], 'not-retrieved')} |",
+              f"| Excluded after full text | {evidence.link(f['excluded'], 'excluded-fulltext')} |",
+              f"| Included primary studies | {evidence.link(f['included'], 'included')} |", "",
+              "Records and quotations behind the numbers and tables: [evidence.md](evidence.md). Reporting checklists: "
+              "[prisma.md](prisma.md).", "",
               "**Quality checklist** (yes = 1, partial = 0.5, no = 0; two independent model assessors, disagreements resolved by a third)",
               "", *[f"- QA{i}: {x}" for i, x in enumerate(p.quality, 1)], "",
               "**Extraction form**", "", *[f"- F{i}: {x}" for i, x in enumerate(p.extraction, 1)], "",
@@ -247,14 +253,18 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
     for r in papers:
         rows = q.get(r["id"], {})
         cells = [(rows[i]["value"] + ("" if rows[i]["verified"] else "*")) if i in rows else "—" for i in items]
-        tables.append(f"| [@P{r['id']}] | " + " | ".join(cells) + f" | {total.get(r['id'], 0):g}/{len(items)} |")
+        score = f"{total.get(r['id'], 0):g}/{len(items)}"
+        shown = evidence.link(score, f"p{r['id']}-quality") if rows else score
+        tables.append(f"| [@P{r['id']}] | " + " | ".join(cells) + f" | {shown} |")
     tables += ["", "_\\* positive answer without a locatable quotation: not scored._", ""]
     for i, name in enumerate(p.extraction, 1):
         tables += [f"### F{i}: {_cell(name)}", "", "| Study | Value | Page |", "|---|---|---|"]
         for r in papers:
             a = data.get(r["id"], {}).get(f"F{i}")
             value = "—" if not a else a["value"] if a["verified"] else f"unconfirmed: {a['value']}"
-            tables.append(f"| [@P{r['id']}] | {_cell(value, 220)} | {(a or {}).get('page') or '—'} |")
+            page = (a or {}).get("page") or "—"
+            anchor = f"p{r['id']}-extraction"
+            tables.append(f"| [@P{r['id']}] | {_cell(value, 220)} | {evidence.link(page, anchor) if a else page} |")
         reported = sum(1 for r in papers if (a := data.get(r["id"], {}).get(f"F{i}")) and a["verified"] and a["value"] != "not reported")
         tables += ["", f"Reported and confirmed in {reported} of {len(papers)} studies.", ""]
     unconfirmed = sum(not a["verified"] for x in data.values() for a in x.values())

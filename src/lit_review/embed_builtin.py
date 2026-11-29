@@ -36,6 +36,13 @@ def downloaded(model: str) -> bool:
     return any(folder().glob(f"models--{repo.replace('/', '--')}/*snapshots/*/{onnx}"))
 
 
+def revision(model: str) -> str:
+    """Commit do repositório do modelo baixado (identifica os pesos usados)."""
+    repo, onnx, *_ = MODELS[canonical(model).removeprefix(PREFIX)]
+    found = sorted(folder().glob(f"models--{repo.replace('/', '--')}/*snapshots/*/{onnx}"))
+    return ",".join(f"{repo}@{p.parents[len(Path(onnx).parts) - 1].name}" for p in found)
+
+
 @lru_cache(maxsize=2)
 def _load(name: str):
     from fastembed import TextEmbedding

@@ -3,10 +3,10 @@ import argparse
 from pathlib import Path
 
 from .. import record
-from . import answers, citations, flow, mapping, package, protocol, screen, search, slr, snowball
+from . import answers, citations, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "next")
+           "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -24,7 +24,11 @@ study check FASE [csv]             confere a amostra preenchida
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
-study package [--pdfs]             zip arquivável: banco, chamadas aos modelos, saídas, manifesto e SHA-256
+study package [--pdfs]             zip arquivável: banco, respostas das bases, chamadas aos modelos, saídas, manifesto e SHA-256
+study replay [pacote.zip]          refaz o estudo só com o que está gravado (sem bases nem modelos) e compara: replay.html
+study stability FASE [--runs 2] [--sample 20]
+                                   repete uma amostra com os modelos (tem custo) e mede quanto muda: stability.html
+                                   FASE: title, fulltext, classification, quality, extraction
 study next                         diz qual é o próximo passo
 Snowballing:
 study snowball [--from-title]      uma iteração (referências e citações dos incluídos); depois triar e repetir
@@ -58,6 +62,8 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--from-title", action="store_true")
     ap.add_argument("--pdfs", action="store_true")
     ap.add_argument("--workers", type=int, default=screen.WORKERS)
+    ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--sample", type=int, default=20)
     return ap
 
 
@@ -144,9 +150,17 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
     if a.action == "package":
         say(f"Pacote salvo em {package.build(con, root, a.study, a.pdfs, say)}")
         return
+    if a.action == "replay":
+        given = Path(a.args[0]).expanduser() if a.args else None
+        say(f"Comparação salva em {replay.run(con, root, a.study, given, say)}")
+        return
     p = protocol.require(con, a.study)
     m = cfg.get("models", {})
     models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
+    if a.action == "stability":
+        path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample, say, a.workers)
+        say(f"Estabilidade salva em {path}")
+        return
     if a.action == "search":
         say(f"  {search.run_queries(con, cache, a.study, p, say)}")
         if p.known_papers:

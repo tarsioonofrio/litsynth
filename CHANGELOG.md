@@ -3,6 +3,12 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Respostas das bases gravadas com data e SHA-256 (`record/`), ligadas a cada busca e expansão; embeddings e hash do texto
+  extraído também; o pacote do estudo passa a incluí-los, com as versões das bibliotecas.
+- `study replay`: refaz o estudo a partir do gravado, sem bases nem modelos, e compara com os resultados.
+- `study stability`: repete uma amostra com os modelos e mede quanto as respostas mudam.
+- `evidence.html`: os números dos relatórios abrem os artigos, decisões e citações por trás deles.
+- `prisma.html`: apoio ao relato pelo PRISMA 2020 e PRISMA-S, com diagrama de fluxo.
 - Rastreabilidade: toda chamada a modelo fica em `record/calls.jsonl` (prompts, resposta, modelo e versões); decisões e
   respostas apontam para ela; o que é refeito fica na tabela `history` e os relatórios anteriores em `versions/`.
 - O mapeamento repete as respostas às perguntas quando os dados não mudam (`study map --force` pede novas).

@@ -11,7 +11,7 @@ from difflib import SequenceMatcher
 
 import httpx
 
-from .. import obs
+from .. import obs, record
 from ..tools.search import openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, norm_doi, norm_title
 from .protocol import Protocol, arxiv_ref, available
@@ -249,6 +249,9 @@ PRIMARY = {"scopus": scopus_neighbours}
 SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # alternativas (as duas são consultadas)
 
 
+NEIGHBOURS = {"scopus": scopus_neighbours, "semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # para a repetição
+
+
 def primary() -> dict:
     return {name: fn for name, fn in PRIMARY.items() if name in available()}
 
@@ -291,11 +294,20 @@ def resolve(con, ref: str) -> int | None:
     return None
 
 
-def _record(con, study: str, iteration: int, parent, direction: str, source: str, items, complete: bool, note: str = "") -> int:
+LOOKUP = ("id", "doi", "arxiv_id", "eid", "title")  # o que as fontes usam para achar o artigo
+
+
+def lookup_input(c: dict) -> str:
+    return json.dumps({k: c.get(k) for k in LOOKUP}, ensure_ascii=False)
+
+
+def _record(con, study: str, iteration: int, parent, direction: str, source: str, items, complete: bool, note: str = "",
+            responses: list | None = None, asked: str | None = None) -> int:
     ids: list[int] = []
     new, _ = add_candidates(con, items, ids) if items else (0, 0)
-    run = con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) VALUES(?,?,?,?,?,?,?,?)",
-                      (study, iteration, parent, direction, source, len(items), int(complete), note)).lastrowid
+    run = con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note,responses,input) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?)", (study, iteration, parent, direction, source, len(items), int(complete), note,
+                                                      record.dumped(responses or []), asked)).lastrowid
     con.executemany("INSERT OR IGNORE INTO snow_links(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids if i != parent])
     con.commit()
     return new
@@ -387,6 +399,11 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
 
             def ask(name, fn):
                 """True se a fonte deu a lista. Registra o resultado; falha deixa a consulta pendente."""
+                asked = lookup_input(c)
+                with record.collect_responses() as got:
+                    return consult(name, fn, asked, got)
+
+            def consult(name, fn, asked, got):
                 try:
                     items = _retrying(fn, c, direction, p.max_per_paper) if name == "scopus" else fn(c, direction, p.max_per_paper)
                 except NoAccess as e:
@@ -413,7 +430,7 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                 if name == "scopus" and items:
                     complete_records(items, say)
                 _record(con, study, iteration, c["id"], direction, name, items or [], True,
-                        "" if items is not None else UNAVAILABLE)
+                        "" if items is not None else UNAVAILABLE, got, asked)
                 return items is not None
 
             if answered.get("scopus") != "":

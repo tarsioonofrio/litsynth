@@ -4,7 +4,7 @@ import re
 
 import httpx
 
-from .. import obs
+from .. import obs, record
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title, throttle
 from .protocol import Protocol, Query, arxiv_ref
@@ -82,19 +82,21 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
     key = {"full": q.query} | ({"pilot": pilot} if pilot else {})
     hit = cache_get(cache_dir, f"{q.source}-full", key, ttl_days)
     if hit is not None:
+        record.add_responses(hit.get("responses") or [])
         return hit["items"], hit["total"]
     items, pos, total = [], None, None
-    while True:
-        page, total, pos = PAGES[q.source](q.query, pos)
-        if total > limit and not pilot:
-            raise TooMany(total)
-        items += page
-        if pos is None or len(items) >= (min(total, pilot) if pilot else total):
-            break
+    with record.collect_responses() as got:
+        while True:
+            page, total, pos = PAGES[q.source](q.query, pos)
+            if total > limit and not pilot:
+                raise TooMany(total)
+            items += page
+            if pos is None or len(items) >= (min(total, pilot) if pilot else total):
+                break
     if pilot:
         items = items[:pilot]
     if len(items) >= (min(total, pilot) if pilot else total):
-        cache_put(cache_dir, f"{q.source}-full", key, {"items": items, "total": total})
+        cache_put(cache_dir, f"{q.source}-full", key, {"items": items, "total": total, "responses": got})
     return items, total
 
 
@@ -108,7 +110,8 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
             done += 1
             continue
         try:
-            items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
+            with record.collect_responses() as got:
+                items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
         except TooMany as e:
             failed += 1
             say(f"  {q.source}: {e.total} resultados > {p.max_per_query}; refine a consulta ou aumente max_per_query: {q.query}")
@@ -123,8 +126,8 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         ids: list[int] = []
         new, _ = add_candidates(con, items, ids)
         complete = len(items) >= (min(total, p.pilot) if p.pilot else total)
-        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot) VALUES(?,?,?,?,?,?,?)",
-                          (study, q.source, q.query, total, len(items), int(complete), p.pilot)).lastrowid
+        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses) VALUES(?,?,?,?,?,?,?,?)",
+                          (study, q.source, q.query, total, len(items), int(complete), p.pilot, record.dumped(got))).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete

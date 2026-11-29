@@ -23,6 +23,8 @@ def _chars(messages: list[dict]) -> int:
 
 
 def chat(model: str, messages: list[dict], **kw) -> str:
+    if record.replay_now():
+        return record.replay_call(model, messages)
     with record.call(model, messages, kw) as rec:
         rec["response"] = _chat(model, messages, **kw)
     return rec["response"]
@@ -55,6 +57,8 @@ def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, m
     """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando".
     Se `meta` for dado, recebe `finish_reason` ("length" = resposta cortada; os CLIs hosted não informam)."""
     meta = {} if meta is None else meta
+    if record.replay_now():
+        return record.replay_call(model, messages)
     with record.call(model, messages, kw) as rec:
         rec["response"] = _stream(model, messages, on_token, on_wait, meta, **kw)
         rec["finish_reason"] = meta.get("finish_reason")

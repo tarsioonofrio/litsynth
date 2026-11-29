@@ -14,7 +14,8 @@ from mdit_py_plugins.dollarmath import dollarmath_plugin
 
 from . import obs
 
-REPORTS = ("mapping", "slr", "flow", "citations", "review", "review_checks", "report")  # links entre eles apontam para o .html
+# links entre eles apontam para o .html
+REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stability", "replay", "review", "review_checks", "report")
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png"}
 CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
@@ -24,7 +25,7 @@ STYLE = """
 body { background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; }
 main { max-width: 62rem; margin: 0 auto; padding: 2rem 1rem 4rem; overflow-wrap: break-word; }
 h1 { font-size: 1.7rem; line-height: 1.25; } h2 { margin-top: 2.4rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
-a { color: var(--link); }
+a { color: var(--link); } :target { background: var(--soft); outline: 2px solid var(--link); outline-offset: 3px; }
 blockquote { margin: 1rem 0; padding: .6rem 1rem; border-left: 4px solid #c98a1b; background: var(--soft); }
 nav { background: var(--soft); border-radius: 6px; padding: .6rem 1.2rem; font-size: .92rem; }
 nav ul { margin: .3rem 0; padding-left: 1.2rem; }
@@ -39,6 +40,9 @@ img.fit { max-width: 100%; height: auto; }
 math[display="block"] { margin: 1rem 0; overflow-x: auto; }
 @media print { nav { display: none; } .scroll, figure { overflow: visible; } img { max-width: 100%; } table { font-size: .7rem; } }
 """
+
+
+_ANCHOR = re.compile(r"\s*\{#([a-z0-9-]+)\}\s*$")
 
 
 def _math(content: str, display: bool) -> str:
@@ -77,19 +81,27 @@ def render(text: str, folder: Path) -> str:
     tokens = md.parse(text, env)
     title, toc = "Report", []
     for i, token in enumerate(tokens):
+        anchored = ""
+        if token.type == "heading_open" and (m := _ANCHOR.search(tokens[i + 1].content)):  # "## Título {#ancora}"
+            anchored = m.group(1)
+            token.attrSet("id", anchored)
+            inline = tokens[i + 1]
+            inline.content = _ANCHOR.sub("", inline.content)
+            if inline.children and inline.children[-1].type == "text":
+                inline.children[-1].content = _ANCHOR.sub("", inline.children[-1].content)
         if token.type == "heading_open" and token.tag in ("h1", "h2"):
             heading = tokens[i + 1].content
             if token.tag == "h1" and title == "Report":
                 title = heading
             elif token.tag == "h2":
-                anchor = f"s{len(toc) + 1}"
+                anchor = anchored or f"s{len(toc) + 1}"
                 token.attrSet("id", anchor)
-                toc.append((anchor, heading))
+                toc.append((anchor, re.sub(r"\\(.)", r"\1", heading)))
         for child in token.children or []:
             if child.type == "link_open":
                 href = str(child.attrGet("href") or "")
-                if (m := re.fullmatch(r"(\w+)\.md", href)) and m.group(1) in REPORTS:
-                    child.attrSet("href", f"{m.group(1)}.html")
+                if (m := re.fullmatch(r"(\w+)\.md(#[\w-]+)?", href)) and m.group(1) in REPORTS:
+                    child.attrSet("href", f"{m.group(1)}.html{m.group(2) or ''}")
     body = md.renderer.render(tokens, md.options, env)
     if len(toc) > 2:
         nav = "<nav><strong>Contents</strong><ul>" + "".join(

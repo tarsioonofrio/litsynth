@@ -4,7 +4,7 @@ import urllib.parse
 
 import httpx
 
-from ... import obs
+from ... import obs, record
 from .common import cache_get, cache_put, http, throttle
 
 URL = "https://api.elsevier.com/content/search/scopus"
@@ -21,13 +21,13 @@ def _proxy() -> str | None:
 def request(params: dict, url: str = URL) -> httpx.Response:
     """Uma chamada à API do Scopus (por padrão, a Search API), repetindo em 429."""
     key = os.environ.get("ELSEVIER_API_KEY", "")
-    if not key:
+    if not key and not record.replay_now():
         raise RuntimeError("ELSEVIER_API_KEY não configurada (.env do projeto)")
     for attempt in range(4):
         throttle("scopus", 0.5)  # ≤ 2 req/s
         with httpx.Client(proxy=_proxy(), timeout=60) as c:
             r = http("scopus", "GET", url, client=c, params=params, headers={"X-ELS-APIKey": key, "Accept": "application/json"})
-        if r.status_code != 429:
+        if r.status_code != 429 or record.replay_now():
             break
         throttle("scopus-backoff", 2.0 ** (attempt + 1))
     return r

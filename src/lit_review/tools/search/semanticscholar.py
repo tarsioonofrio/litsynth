@@ -5,6 +5,7 @@ import urllib.parse
 
 import httpx
 
+from ... import record
 from .common import cache_get, cache_put, http, throttle
 
 BASE = "https://api.semanticscholar.org/graph/v1"
@@ -19,7 +20,7 @@ def _request(method: str, path: str, **kw) -> httpx.Response:
     for wait in (*BACKOFF, None):
         throttle("s2", 1.1)
         r = http("semanticscholar", method, BASE + path, headers=headers, timeout=60, **kw)
-        if r.status_code != 429 or wait is None:
+        if r.status_code != 429 or wait is None or record.replay_now():
             break
         time.sleep(wait)
     return r

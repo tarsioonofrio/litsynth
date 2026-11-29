@@ -294,6 +294,7 @@ class Writer:
         html = fulltext.text(p["pdf_path"])
         content = ("(Text converted from the authors' LaTeX: it has no page numbers, so set page to null.)\n"
                    + html[:MAX_PAPER_CHARS]) if html else body_text(pages)
+        record.extracted(p["id"], content, "html" if html else "pdf")
         user = (f"Research question: {frame.question}\nInclusion: {frame.inclusion}\nExclusion: {frame.exclusion}\n"
                 f"Extraction fields:\n{fields}\n\nPAPER: {p['title']} ({p['year']})\n{content}")
         note = self.ask("note", self.reader, NOTE_SYS, user, Note).model_dump()

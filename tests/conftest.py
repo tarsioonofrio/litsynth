@@ -1,7 +1,14 @@
 """Isola os testes da máquina: sem credenciais globais e sem baixar ou carregar modelos de embeddings."""
+import re
+
 import pytest
 
 from lit_review import accounts, embed_builtin
+
+
+def unlinked(text: str) -> str:
+    """O texto do relatório sem as ligações para a evidência."""
+    return re.sub(r"\[([^\]]*)\]\(evidence\.md#[\w-]+\)", r"\1", text)
 
 
 @pytest.fixture(autouse=True)

@@ -5,6 +5,7 @@ import pytest
 
 from lit_review.db import connect
 from lit_review.study import commands, flow, protocol, screen, search
+from conftest import unlinked
 
 QUERIES = [{"source": "scopus", "query": 'TITLE-ABS-KEY("softmax" AND "accelerator")'},
            {"source": "openalex", "query": '("softmax") AND (accelerator OR hardware)'},
@@ -128,7 +129,7 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
         w.writerows([table[0]] + [[r[0], truth[int(r[0])][0], *r[2:]] for r in table[1:]])
     assert screen.check_sample(con, "main", "title", p, path)["passed"]
     assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["artigos"] == 0  # ainda sem PDFs
-    text = flow.write_flow(con, tmp_path, "main", p).read_text()
+    text = unlinked(flow.write_flow(con, tmp_path, "main", p).read_text())
     assert "| Unique records | 12 |" in text and "| Duplicates removed | 8 |" in text and "| Full texts not retrieved | 7 |" in text
     assert "NOT FOUND" in text and "passed" in text
     assert not screen.unchecked(con, "main", "title", p)

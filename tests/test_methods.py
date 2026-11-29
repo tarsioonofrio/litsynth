@@ -9,6 +9,7 @@ import pytest
 from lit_review.agents import survey
 from lit_review.db import connect
 from lit_review.study import answers, charts, commands, flow, mapping, protocol, screen, search, slr, snowball
+from conftest import unlinked
 
 SENT = "Our separable softmax unit reaches 12.5% lower energy on the frozen model."
 
@@ -182,7 +183,7 @@ def test_mapeamento(tmp_path, monkeypatch):
     res = mapping.classify(con, "main", p, models, quiet)
     assert res["classificados"] == 2 and res["respostas_sem_citacao_verificada"] == 1
     path = mapping.report(con, tmp_path, "main", p, models, quiet)
-    text = path.read_text()
+    text = unlinked(path.read_text())
     assert "| linear | 2 |" in text and "| unverified | 1 |" in text and "| ASIC | 1 |" in text and "Quantum" not in text
     assert "numbers 77 do not appear" in text and "not completed" in text and "### RQ9" not in text
     for svg in (path.parent / "figures").glob("*.svg"):

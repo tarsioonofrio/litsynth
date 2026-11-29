@@ -102,7 +102,9 @@ def _record(r) -> str:
 def _paper(r) -> tuple[str, list[str], str | None]:
     pages = pdf_pages(r["pdf_path"])
     html = fulltext.text(r["pdf_path"])
-    return (html[:150_000] if html else body_text(pages)), pages, html
+    text = html[:150_000] if html else body_text(pages)
+    record.extracted(r["id"], text, "html" if html else "pdf")
+    return text, pages, html
 
 
 def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:

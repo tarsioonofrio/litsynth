@@ -27,6 +27,7 @@ def source(con, paper: dict, limit: int = 150_000) -> tuple[str, list[str], str 
         return head, [], None
     pages, html = pdf_pages(path), fulltext.text(path)
     text = html or body_text(pages)
+    record.extracted(paper["id"], text, "html" if html else "pdf")
     if len(text) > limit:  # começo e fim: introdução, método e conclusão
         text = text[:limit * 3 // 4] + "\n[...]\n" + text[-limit // 4:]
     return f"{head}\n\nFULL TEXT:\n{text}", pages, html

@@ -432,21 +432,36 @@ gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF p
 listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
 
 **Rastreabilidade e arquivo.**
-- `record/calls.jsonl`: cada chamada a um modelo, com prompts, resposta (ou erro), modelo pedido, o nome exato quando o
-  provedor o informa, versão do CLI e versão/commit do lit-review. Segredos são redigidos. Só cresce.
-- As decisões da triagem, as respostas (classificação, qualidade, extração) e as saídas salvas apontam para essas chamadas
-  (coluna `calls`, também em `mapping.csv`, `quality.csv` e `extraction.csv`). Acordo entre os dois avaliadores é regra do
-  código e não tem chamada própria.
-- Refazer uma etapa não apaga o anterior: a tabela `history` guarda tudo o que foi gravado, e cada versão diferente dos
-  relatórios fica em `outputs/<estudo>/versions/<data>/`.
-- `study map` com os mesmos dados repete as respostas às perguntas; `study map --force` pede respostas novas.
-- `study package` gera `outputs/packages/<estudo>-<data>.zip`: banco, chamadas, saídas, configuração, `manifest.json` (versões,
-  protocolo, esquema, modelos, hashes dos PDFs, linhas sem chamada) e `SHA256SUMS` (`sha256sum -c SHA256SUMS`). `--pdfs` inclui
-  os PDFs. Anote o SHA-256 impresso ou deposite o zip (ex.: Zenodo) para provar que não mudou. **O pacote tem o banco inteiro,
-  o chat e trechos dos artigos: confira licenças e conteúdo pessoal antes de compartilhar.**
 
-Isto torna o estudo auditável. Não o torna reprodutível: chamar os modelos de novo pode dar outras respostas, e as bases mudam.
-Estudos feitos com versões anteriores não têm as chamadas registradas.
+O que fica gravado, sem comando nenhum:
+- `record/calls.jsonl`: cada chamada a um modelo (inclusive o agente de navegador), com prompts, resposta ou erro, modelo
+  pedido, o nome exato quando o provedor o informa, versão do CLI e versão/commit do lit-review.
+- `record/responses.jsonl` e `record/http/`: cada resposta das bases, com data, pedido (sem chaves nem e-mail) e SHA-256.
+  Buscas, snowballing e listas do grafo apontam para as suas respostas. PDFs entram só pelo hash.
+- `record/embeddings.jsonl` e `record/texts.jsonl`: vetores usados na revisão longa e hash do texto extraído de cada artigo.
+- No banco: decisões e respostas apontam para as chamadas (coluna `calls`, também nos CSVs); a tabela `history` guarda tudo o
+  que foi gravado, inclusive alterações nos registros; cada versão diferente dos relatórios fica em `versions/`.
+- `study map` com os mesmos dados repete as respostas às perguntas; `study map --force` pede respostas novas.
+
+Para conferir e relatar:
+- **`evidence.html`**: os números dos relatórios são ligações. Cada um abre os artigos por trás dele, com votos, motivos,
+  respostas e citações. Números escritos pelo modelo no texto corrido não têm ligação.
+- **`prisma.html`**: itens do PRISMA 2020 e do PRISMA-S preenchidos com o que está registrado, estratégias de busca, datas,
+  totais e diagrama de fluxo. O que a ferramenta não sabe aparece como “Authors”. É apoio à escrita, não prova de conformidade.
+- **`study replay [pacote.zip]`**: sem consultar bases nem modelos, refaz a partir do gravado os registros das buscas e do
+  snowballing, as decisões, as respostas e os relatórios, e diz o que saiu igual, diferente ou não verificável (`replay.html`).
+  Sem os PDFs, as respostas que dependem do texto completo não são verificáveis. Relatório gerado por outra versão da
+  ferramenta, ou antes da última mudança no estudo, aparece como diferente.
+- **`study stability FASE [--runs 2] [--sample 20]`**: pede de novo aos modelos as respostas de uma amostra, sem alterar o
+  estudo, e mede quanto mudam (`stability.html`). Tem custo. Mede estabilidade, não acerto.
+- **`study package [--pdfs]`**: `outputs/packages/<estudo>-<data>.zip` com banco, `record/`, saídas, configuração,
+  `manifest.json` (versões da ferramenta e das bibliotecas, protocolo, esquema, modelos, hashes) e `SHA256SUMS`. Anote o SHA-256
+  impresso ou deposite o zip (ex.: Zenodo) para provar que não mudou. **O pacote tem o banco inteiro, o chat, trechos dos
+  artigos e respostas das bases: confira licenças (os termos do Scopus em especial) e conteúdo pessoal antes de compartilhar.**
+
+Isto permite auditar o estudo e refazer os resultados a partir do gravado. Não garante que executá-lo de novo dê o mesmo:
+os modelos variam e as bases mudam. O que foi feito com versões anteriores não tem respostas nem chamadas gravadas e aparece
+como não verificável.
 
 **Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
 -> amostra `classification` -> `study map`: `mapping.html`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do

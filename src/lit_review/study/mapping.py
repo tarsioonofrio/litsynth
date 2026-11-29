@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .. import obs, record, report_html
 from ..export import _bib, bibkey
 from ..llm import chat_model
-from . import answers, charts, citations
+from . import answers, charts, citations, evidence
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import BATCH, WORKERS, _parallel, _record, included, require_screened
 
@@ -277,10 +277,11 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
          "than the number of studies. Answers whose quotation could not be located are counted as “unverified”.", ""]
     years = [(str(y), c["years"][y]) for y in c["year_list"]]
     (figs / "years.svg").write_text(charts.bars("Studies per year", years))
-    L += ["## Publication years", "", "![Studies per year](figures/years.svg)", "", *_table(["Year", "Studies"], years),
+    L += ["## Publication years", "", "![Studies per year](figures/years.svg)", "",
+          *_table(["Year", "Studies"], [[y, evidence.link(n, f"year-{y}")] for y, n in years]),
           "## Venues", "", *_table(["Venue", "Studies"], [[v, n] for v, n in c["venues"].most_common(15)])]
     data_lines = [f"years: {dict(years)}", f"studies: {c['classified']}"]
-    for f in s.facets:
+    for fi, f in enumerate(s.facets):
         rows = c["facets"][f.name]
         name = slug(f.name)
         (figs / f"{name}.svg").write_text(charts.bars(f.name, rows))
@@ -289,15 +290,18 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
             f"{f.name} by year", cats, [str(y) for y in c["year_list"]], {(x, str(y)): n for (x, y), n in c["by_year"][f.name].items()}))
         L += [f"## {f.name}", "", f"![{f.name}](figures/{name}.svg)", "",
               *_table(["Category", "Studies", *c["year_list"]],
-                      [[x, n, *[c["by_year"][f.name].get((x, y), 0) for y in c["year_list"]]] for x, n in rows]),
+                      [[x, evidence.link(n, evidence.category_anchor(fi, j)),
+                        *[evidence.link(c["by_year"][f.name].get((x, y), 0), evidence.category_anchor(fi, j, y)) for y in c["year_list"]]]
+                       for j, (x, n) in enumerate(rows)]),
               f"![{f.name} by year](figures/{name}-by-year.svg)", ""]
         data_lines.append(f"{f.name}: {dict(rows)}; by year: {dict(sorted(c['by_year'][f.name].items()))}")
-    for (a, b), cross in c["crosses"].items():
+    for k, ((a, b), cross) in enumerate(c["crosses"].items()):
         ra, rb = [x for x, _ in c["facets"][a]], [x for x, _ in c["facets"][b]]
         name = f"{slug(a)}-x-{slug(b)}"
         (figs / f"{name}.svg").write_text(charts.bubbles(f"{a} × {b}", ra, rb, cross))
         L += [f"## {a} × {b}", "", f"![{a} × {b}](figures/{name}.svg)", "",
-              *_table([f"{a} \\ {b}", *rb], [[x, *[cross.get((x, y), 0) for y in rb]] for x in ra])]
+              *_table([f"{a} \\ {b}", *rb], [[x, *[evidence.link(cross.get((x, y), 0), evidence.cross_anchor(k, i, j))
+                                                    for j, y in enumerate(rb)]] for i, x in enumerate(ra)])]
         data_lines.append(f"{a} x {b} (non-zero cells): {dict(sorted(cross.items()))}")
     graph = citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
@@ -318,7 +322,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
     refs = {r["id"]: r for r in papers}
     L += ["## Citation graph", "", *graph, ""]
     L += ["## Mapped studies", "", *_table(["Key", "Year", "Title", *[f.name for f in s.facets]], [
-        [bibkey(refs[i]), refs[i]["year"], refs[i]["title"], *["; ".join(sorted(v[f.name])) for f in s.facets]]
+        [f"[{bibkey(refs[i])}](evidence.md#p{i})", refs[i]["year"], refs[i]["title"], *["; ".join(sorted(v[f.name])) for f in s.facets]]
         for i, v in sorted(c["per_paper"].items())]),
         "## Threats to validity",
         "- Classification was done by one language model; the quotation check confirms that the sentence exists, not that the "
@@ -326,7 +330,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
                                  if p.human_check else NO_HUMAN),
         "- Studies without full text were classified from title and abstract only.",
         "- An empty or sparse cell is a candidate gap: it may also reflect the search, the scheme or a lack of benefit.", "",
-        f"Study selection: see [flow.md](flow.md)."]
+        "Study selection: see [flow.md](flow.md). Records and quotations behind each number: [evidence.md](evidence.md). "
+        "Reporting checklists: [prisma.md](prisma.md). The numbers written by the model in the answers above are not linked."]
     write_flow(con, root, study, p)
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "mapping", [r["id"] for r in papers], f"{protocol_version}:{s.version()}")

@@ -7,7 +7,7 @@ import time
 
 import httpx
 
-from . import embed_builtin, obs
+from . import embed_builtin, obs, record
 
 
 def headers() -> dict:
@@ -27,8 +27,12 @@ BACKOFF = (2, 5, 15, 30, 60)  # limite de taxa (429) e falhas passageiras de pro
 def embed(texts: list[str], batch: int = 32) -> list[list[float]]:
     base = os.environ.get("EMBED_BASE_URL", "http://localhost:11436/v1")
     model = os.environ.get("EMBED_MODEL", "bge-m3")
+    if record.replay_now():
+        return record.replay_vectors(model, texts)
     if model.startswith("builtin"):
-        return embed_builtin.embed(texts, model)
+        out = embed_builtin.embed(texts, model)
+        record.embeddings(model, texts, out, embed_builtin.revision(model))
+        return out
     out: list[list[float]] = []
     for i in range(0, len(texts), batch):
         for wait in (*BACKOFF, None):
@@ -42,4 +46,5 @@ def embed(texts: list[str], batch: int = 32) -> list[list[float]]:
             time.sleep(wait)
         r.raise_for_status()
         out += [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
+    record.embeddings(model, texts, out)
     return out

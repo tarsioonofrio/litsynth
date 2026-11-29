@@ -97,3 +97,28 @@ def citations(nodes: list[dict], edges: list[tuple]) -> str:
                  _text(x, y + r + 13, textwrap.shorten(n["key"], 30, placeholder="…"), "middle",
                        ' paint-order="stroke" stroke="#ffffff" stroke-width="3"')]
     return _svg(max(width, 260), height, body)
+
+
+def flow(main: list[tuple[str, list[str]]], side: dict[int, tuple[str, list[str]]]) -> str:
+    """Diagrama de fluxo: caixas principais de cima para baixo; `side[i]` é o que sai ao lado da caixa i."""
+    width, box, gap, line = 330, 20, 34, 17
+
+    def lines(content: list[str]) -> list[str]:
+        return [x for item in content for x in textwrap.wrap(item, 46) or [""]]
+
+    body, y = [], 20
+    for i, (title, content) in enumerate(main):
+        cells = [(20, title, lines(content))] + ([(20 + width + 60, side[i][0], lines(side[i][1]))] if i in side else [])
+        height = box + line * (1 + max(len(c[2]) for c in cells))
+        for x, head, rows in cells:
+            body.append(f'<rect x="{x}" y="{y}" width="{width}" height="{box + line * (1 + len(rows))}" rx="4" fill="#eef3f7" '
+                        f'stroke="{BLUE}"/>')
+            body.append(_text(x + width / 2, y + 22, head, "middle", ' font-weight="bold"'))
+            body += [_text(x + width / 2, y + 22 + line * (k + 1), r, "middle") for k, r in enumerate(rows)]
+        if i in side:
+            body.append(f'<path d="M{20 + width} {y + 28}H{20 + width + 52}m-7 -4l7 4l-7 4" fill="none" stroke="#5b6670"/>')
+        if i < len(main) - 1:
+            mid, bottom = 20 + width / 2, y + box + line * (1 + len(cells[0][2]))
+            body.append(f'<path d="M{mid} {bottom}V{y + height + gap - 1}m-4 -7l4 7l4 -7" fill="none" stroke="#5b6670"/>')
+        y += height + gap
+    return _svg(20 * 2 + width * 2 + 60, y, body)
