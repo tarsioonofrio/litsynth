@@ -279,6 +279,26 @@ def _linked(con, table: str, where: str = "", args: tuple = ()) -> set[str]:
     return {i for r in con.execute(f"SELECT calls FROM {table} WHERE calls IS NOT NULL{where}", args) for i in json.loads(r[0])}
 
 
+def _recorded_models(con, calls: dict, study: str, kind: str, version: str, cid: int, models: dict) -> dict:
+    """Os modelos que responderam sobre este artigo (podem não ser os do arquivo de configuração atual)."""
+    rows = con.execute("SELECT role, model, calls FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id=?",
+                       (study, kind, version, cid)).fetchall()
+    by = {r["role"]: r["model"] for r in rows}
+    if kind == "quality":
+        found = {"A": by.get("A"), "B": by.get("B"), "C": by.get("final")}
+    else:
+        found = {"A": by.get("final")}
+        if kind == "extraction":  # o Reviewer confere sem gravar resposta própria: está nas chamadas ligadas
+            linked = [calls[i]["model"] for r in rows for i in json.loads(r["calls"] or "[]") if i in calls]
+            found["B"] = next((m for m in reversed(linked) if m != found["A"]), None)
+    return {role: found.get(role) or model for role, model in models.items()}
+
+
+def _report_models(con, study: str, name: str, current: dict) -> dict:
+    row = con.execute("SELECT value FROM meta WHERE key=?", (f"report_models:{study}:{name}",)).fetchone()
+    return json.loads(row[0]) if row else current
+
+
 def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: Path, found: Results) -> None:
     kinds = []
     if "mapping" in p.methods and src.con.execute("SELECT 1 FROM schemes WHERE study=?", (study,)).fetchone():
@@ -299,20 +319,26 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
             con.close()
             continue
         before = {c: _answer_rows(con, study, kind, version, c) for c in todo}
-        con.execute(f"DELETE FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id IN ({','.join('?' * len(todo))})",
-                    (study, kind, version, *todo))
-        con.commit()
+        calls = {c["id"]: c for c in record.read_calls(src.records)}
+        groups: dict[tuple, list[int]] = {}
+        for cid in todo:
+            used = _recorded_models(con, calls, study, kind, version, cid, models)
+            groups.setdefault(tuple(sorted(used.items())), []).append(cid)
         said: list[str] = []
-        try:
-            if kind == "classification":
-                mapping.classify(con, study, p, models, said.append, 1)
-            elif kind == "quality":
-                slr.quality(con, study, p, models, said.append, 1, True)
-            else:
-                slr.extract(con, study, p, models, said.append, 1, True)
-        except (Exception, SystemExit) as e:  # noqa: BLE001
-            obs.error("study.replay.answers", e, kind=kind)
-            said.append(f"{type(e).__name__}: {e}")
+        for used, ids in groups.items():  # apaga e refaz um grupo de cada vez, com os modelos dele
+            con.execute(f"DELETE FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id IN ({','.join('?' * len(ids))})",
+                        (study, kind, version, *ids))
+            con.commit()
+            try:
+                if kind == "classification":
+                    mapping.classify(con, study, p, dict(used), said.append, 1)
+                elif kind == "quality":
+                    slr.quality(con, study, p, dict(used), said.append, 1, True)
+                else:
+                    slr.extract(con, study, p, dict(used), said.append, 1, True)
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                obs.error("study.replay.answers", e, kind=kind)
+                said.append(f"{type(e).__name__}: {e}")
         reason = next((s.strip() for s in said if "ERRO" in s or "Error" in s or "lit-review:" in s), "")
         for cid, rows in before.items():
             got = _answer_rows(con, study, kind, version, cid)
@@ -366,9 +392,11 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
     quiet = lambda *a: None  # noqa: E731
     steps = [("flow", lambda: flow.write_flow(con, base, study, p))]
     if (original / "mapping.md").is_file():
-        steps.append(("mapping", lambda: mapping.report(con, base, study, p, {"C": cfg.get("advisor")}, quiet)))
+        steps.append(("mapping", lambda: mapping.report(
+            con, base, study, p, _report_models(src.con, study, "mapping", {"C": cfg.get("advisor")}), quiet)))
     if (original / "slr.md").is_file():
-        steps.append(("slr", lambda: slr.report(con, base, study, p, {"models": cfg}, quiet, True)))
+        steps.append(("slr", lambda: slr.report(
+            con, base, study, p, {"models": _report_models(src.con, study, "slr", cfg)}, quiet, True)))
     if (original / "citations.md").is_file() and len(steps) == 1:
         steps.append(("citations", lambda: citations.build(con, base, study, p, quiet)))
     produced: set[str] = set()

@@ -281,6 +281,70 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[st
     return version, changed
 
 
+SETTINGS = {"anos": "publication years", "volume": "checkpoint", "detalhe": "deep_limit", "selecao": "selection_limit"}
+
+
+def change(con, root: Path, study: str, name: str, value: str) -> str:
+    """Muda uma configuração do protocolo aprovado e grava a versão nova, com o motivo no histórico."""
+    p = require(con, study)
+    name, value = name.lower(), value.strip().lower()
+    if name == "anos":
+        m = re.fullmatch(r"(\d{4})(?:-(\d{4})?)?", value)
+        first, last = (int(x) if x else None for x in m.groups()) if m else (None, None)
+        if (value != "todos" and not m) or (first and first < 1900) or (first and last and last < first):
+            raise SystemExit("lit-review: use um ano (2024 = de 2024 em diante), um intervalo (2024-2026) ou todos")
+        update = {"year_from": first, "year_to": last}
+        what = f"publication years set to {first or 'any'} to {last or 'any'}"
+    elif name in SETTINGS and value.isdigit():
+        update = {SETTINGS[name]: int(value)}
+        what = f"{SETTINGS[name]} set to {int(value)}"
+    else:
+        raise SystemExit(f"lit-review: use study set {'|'.join(SETTINGS)} <valor> (anos: 2024, 2024-2026 ou todos; os outros: número)")
+    new = p.model_copy(update=update)
+    path = folder(root, study) / "protocol.json"
+    if path.exists():
+        try:
+            draft = Protocol.model_validate_json(path.read_text())
+        except ValidationError:
+            draft = None
+        if draft not in (p, new):
+            raise SystemExit(f"lit-review: {path} tem edições não aprovadas; aprove-as (study approve --reason) ou desfaça antes")
+    if new == p:
+        return "Já está assim; nada mudou."
+    path.write_text(new.model_dump_json(indent=2))
+    seen = con.execute("SELECT 1 FROM decisions WHERE study=?", (study,)).fetchone()
+    version, _ = approve(con, root, study, f"{POST_HOC + ' (after screening)' if seen else 'Changed'} by the author: {what}")
+    return f"Protocolo v{version}: {what}."
+
+
+ROLES = ("candidate", "reviewer", "advisor")
+
+
+def pending_models(con, models: dict) -> list[tuple[str, str | None, str]]:
+    """[(papel, modelo registrado, modelo atual)] do que ainda não está no histórico."""
+    out = []
+    for role in ROLES:
+        row = con.execute("SELECT new FROM model_changes WHERE role=? ORDER BY id DESC LIMIT 1", (role,)).fetchone()
+        old, new = row[0] if row else None, models.get(role)
+        if new and new != old:
+            out.append((role, old, new))
+    return out
+
+
+def record_models(con, models: dict, reason: str = "") -> None:
+    for role, old, new in pending_models(con, models):
+        con.execute("INSERT INTO model_changes(role,old,new,reason) VALUES(?,?,?,?)", (role, old, new, reason.strip()))
+        if old:
+            obs.event("model_changed", role=role, old=old, new=new, reason=reason)
+    con.commit()
+
+
+def _model_changes(con) -> list[str]:
+    return [f"- Model change ({r['role']}): {r['old']} to {r['new']}, recorded on {r['ts'][:10]}. Reason: "
+            + (f"“{' '.join(r['reason'].split())}”." if r["reason"] else "not recorded.")
+            for r in con.execute("SELECT * FROM model_changes WHERE old IS NOT NULL ORDER BY id")]
+
+
 def amendments(con, study: str) -> list[str]:
     """O que mudou depois da primeira versão e afeta o conjunto de artigos, para as limitações dos relatórios."""
     rows = con.execute("SELECT version, reason, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
@@ -306,7 +370,7 @@ def amendments(con, study: str) -> list[str]:
         kind = "Post hoc amendment" if reason.startswith(POST_HOC) else "Protocol amendment"
         out.append(f"- {kind}, version {new['version']}: {'; '.join(changes) or 'protocol changed'}. Recorded reason: "
                    f"“{' '.join(reason.split())}”.")
-    return out
+    return out + _model_changes(con)
 
 
 def render(con, study: str) -> str:

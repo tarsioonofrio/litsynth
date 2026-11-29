@@ -51,6 +51,8 @@
   principal é um só comando, `/auto` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`), manual, o usuário gosta e deve ser mantido.
 - Volume (29/11/2026): `/auto` para acima de `checkpoint` artigos; antes de redigir, o Advisor recomenda quantos estudos discutir
   (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa.
+- Chat: o Advisor não executa nada. Ele só propõe (`PROPOSTA: /study ...`, lista fechada em `chat.PROPOSAL`) ajustes
+  reversíveis; o código executa depois de a pessoa confirmar. Não ampliar a lista sem pedido.
 - Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
   pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
@@ -65,6 +67,8 @@
   da Ai2 (MCP; trechos de ~500 palavras; limites não informados; https://allenai.org/asta/resources/mcp).
 
 ## Git e máquinas
+- Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
+  Tag e versão nova só quando pedidas.
 - Remoto: `git@github.com:tarsioonofrio/lit-review.git`. Clones: notebook `~/repos/lit-review`; workstation
   `/sim/tarsio.onofrio/etc/lit-review` (instalação editável com `uv tool`; `core.sshCommand` usa `~/.ssh/github`).
 - Sincronizar **só por git**. Antes de atualizar um clone, conferir `git status`, `git log` e processos em uso. Nunca `rsync`

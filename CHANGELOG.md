@@ -3,6 +3,10 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Troca de modelo fica no histórico, com o motivo, e aparece nas limitações dos relatórios. O `study replay` usa os modelos
+  que de fato responderam (e os de quando o relatório foi escrito), não os do arquivo atual.
+- `study set` muda anos, limite de volume, estudos em detalhe e tamanho da seleção. No chat, o Advisor propõe o comando e o
+  programa só executa se você confirmar.
 - `/status` e o Advisor do chat passam a ver o estudo do `/auto` (registros, incluídos por fase, próximo passo); antes
   viam só o fluxo antigo e diziam não haver plano.
 - O Advisor do chat recebe o que cada comando faz e as ações do `/study`, para orientar com o comando certo (ele não executa).

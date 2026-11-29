@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate
   ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
 -- metadados usados na seleção por prioridade (citações nulas: não encontradas)
 CREATE TABLE IF NOT EXISTS metrics(candidate_id INTEGER PRIMARY KEY, citations INTEGER, source TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
+-- modelo de cada papel ao longo do tempo (old nulo: o primeiro registrado)
+CREATE TABLE IF NOT EXISTS model_changes(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, role TEXT, old TEXT, new TEXT,
+  reason TEXT);
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 -- repetições feitas para medir quanto as respostas mudam (study stability); não alteram o estudo
 CREATE TABLE IF NOT EXISTS stability(id INTEGER PRIMARY KEY, study TEXT, experiment TEXT, phase TEXT, version TEXT, rep INTEGER,

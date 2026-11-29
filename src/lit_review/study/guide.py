@@ -1082,6 +1082,7 @@ class Guide:
             self.models = {"A": self.cfg["models"].get("candidate"), "B": self.cfg["models"].get("reviewer"),
                            "C": self.cfg["models"].get("advisor")}
             obs.event("study_model_switched", role=role, model=model, step=step)
+            protocol.record_models(self.con, self.cfg["models"], f"switched after a failure in step '{step}': {problem[:200]}")
             self.say(f"{role} agora é {model}.")
 
     def progress(self, study: str, code: str, arg: str | None) -> str:
@@ -1120,9 +1121,20 @@ class Guide:
                  f"Para arquivar com manifesto e hashes: lit-review study package --study {study}; para conferir o que está gravado: "
                  f"lit-review study replay --study {study}")
 
+    def note_models(self) -> None:
+        """Modelo trocado desde a última vez (ex.: à mão no lit-review.toml) entra no histórico, com o motivo."""
+        current = self.cfg.get("models", {})
+        changed = [c for c in protocol.pending_models(self.con, current) if c[1]]
+        reason = ""
+        if changed:
+            self.say("\nModelo trocado desde a última execução: " + "; ".join(f"{r}: {a} → {b}" for r, a, b in changed))
+            reason = self.ask("Por que trocou? (aparece nas limitações dos relatórios; Enter = não informar)\n> ")
+        protocol.record_models(self.con, current, reason)
+
     def run(self, name: str | None = None) -> None:
         try:
             study = self.pick(name)
+            self.note_models()
             retried: tuple | None = None
             while True:
                 if any((self.root / "inbox").glob("*.pdf")):

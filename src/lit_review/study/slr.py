@@ -337,6 +337,8 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
                                 a["page"], a["note"], a["model"], a["calls"]])
     question = p.question + " Research questions: " + " ".join(f"RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1))
     task = Task(question=question, inclusion=p.inclusion, exclusion=p.exclusion, extract_fields=p.extraction)
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"report_models:{study}:slr", json.dumps(cfg["models"])))
+    con.commit()  # o replay refaz o relatório com os modelos de quando foi escrito
     write_flow(con, root, study, p)
     graph = "\n".join(citations.build(con, root, study, p, say))
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(

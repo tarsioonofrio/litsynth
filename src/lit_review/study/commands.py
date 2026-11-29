@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import record
 from . import answers, citations, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
 
-ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "sample", "check", "fetch", "snowball", "facets",
+ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "sample", "check", "fetch", "snowball", "facets",
            "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
@@ -14,6 +14,8 @@ HELP = """Uso normal: lit-review auto (ou /auto no chat). Etapa por etapa:
 study new --methods slr,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
 study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
 study show                         protocolo aprovado e histórico
+study set CAMPO VALOR              muda a configuração: anos (2024, 2024-2026 ou todos), volume (parada do /auto),
+                                   detalhe (estudos discutidos na SLR), selecao (quantos priorizar; 0 desliga)
 study count                        total de resultados de cada consulta (piloto, nada é baixado para o banco)
 study search                       baixa todos os resultados das consultas aprovadas
 study abstracts                    completa resumos que faltam (Scopus, Semantic Scholar, OpenAlex)
@@ -132,6 +134,12 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         version, changed = protocol.approve(con, root, a.study, a.reason)
         say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
         return
+    if a.action == "set":
+        if len(a.args) != 2:
+            raise SystemExit("lit-review: use study set CAMPO VALOR (ex.: study set anos 2024)")
+        say(protocol.change(con, root, a.study, *a.args))
+        say(f"Próximo: {next_step(con, root, a.study)}")
+        return
     if a.action == "select":
         from .guide import ask_selection
         protocol.require(con, a.study)
@@ -166,6 +174,7 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         return
     p = protocol.require(con, a.study)
     m = cfg.get("models", {})
+    protocol.record_models(con, m)
     models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
     if a.action == "stability":
         path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample, say, a.workers)

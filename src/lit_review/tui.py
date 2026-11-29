@@ -182,6 +182,7 @@ class TuiChat(chat.Chat):
             return
         self.add("assistant", reply)
         app.ui(app.update_entry, entry, reply)
+        chat.offer(self, reply)
 
 
 class ChatApp(App):

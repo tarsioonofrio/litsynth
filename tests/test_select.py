@@ -2,8 +2,10 @@
 import json
 from types import SimpleNamespace
 
-from lit_review import project
-from lit_review.study import advice, answers, flow, guide, protocol, replay, screen, select
+import pytest
+
+from lit_review import chat, project
+from lit_review.study import advice, answers, flow, guide, protocol, replay, screen, select, slr
 
 from test_guide import CFG, _many
 
@@ -88,3 +90,57 @@ def test_replay_confere_as_notas_nas_respostas_gravadas(tmp_path, monkeypatch):
     found = replay.Results()
     replay._priorities(SimpleNamespace(con=con, records=tmp_path), "main", found)
     assert [row[1] for row in found.rows] == [replay.SAME, replay.DIFF]
+
+
+def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatch, capsys):
+    p, con = _many(tmp_path, monkeypatch)
+    protocol.change(con, tmp_path, "main", "anos", "2025")
+    assert protocol.require(con, "main").year_from == 2025 and len(screen.included(con, "main", protocol.require(con, "main"))[0]) == 2
+    with pytest.raises(SystemExit):
+        protocol.change(con, tmp_path, "main", "anos", "ontem")
+    reply = "Posso tirar o recorte.\n\nPROPOSTA: /study set anos todos"
+    c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "", history=lambda: [])
+    chat.offer(c, reply)  # Enter não confirma
+    assert protocol.require(con, "main").year_from == 2025
+    c.ask = lambda q: "s"
+    chat.offer(c, reply)
+    assert protocol.require(con, "main").year_from is None and guide.state(con, tmp_path, "main")[0] == "checkpoint"
+    assert protocol.amendments(con, "main")[-1].startswith("- Post hoc amendment, version 3: publication years changed")
+    for bad in ("PROPOSTA: /study approve --reason x", "PROPOSTA: /study set anos 2020; /quit", "use /study set anos 2020"):
+        assert not chat.PROPOSAL.findall(bad)
+
+
+def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_resposta(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    asked: list[str] = []
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda q: asked.append(q) or "cota esgotada", say=lambda *a: None)
+    g.note_models()
+    assert not asked and not protocol.amendments(con, "main")  # primeiro registro: não é troca
+    g.cfg = {"models": CFG["models"] | {"advisor": "C2"}}
+    g.note_models()
+    g.note_models()
+    assert len(asked) == 1
+    assert "Model change (advisor): C to C2" in protocol.amendments(con, "main")[-1] and "cota esgotada" in protocol.amendments(con, "main")[-1]
+
+    q = p.model_copy(update={"methods": ["slr"], "quality": ["ok?"], "extraction": []})
+    version = slr.versions(q)["quality"]
+    for cid, a in ((1, "old"), (2, "A")):
+        for role, model in (("A", a), ("B", "B"), ("final", "C")):
+            answers.save(con, "main", "quality", version, cid, role, model, [{"item": "Q1", "value": "no", "calls": '["x"]'}])
+    seen = []
+
+    def again(db, study, p_, models, say, workers, force):
+        have = answers.load(db, study, "quality", version)
+        for cid, a in ((1, "old"), (2, "A")):
+            if cid not in have:
+                seen.append((cid, models["A"], models["C"]))
+                for role, model in (("A", a), ("B", "B"), ("final", "C")):
+                    answers.save(db, study, "quality", version, cid, role, model, [{"item": "Q1", "value": "no"}])
+
+    monkeypatch.setattr(slr, "quality", again)
+    monkeypatch.setattr(slr, "extract", lambda *a: None)
+    monkeypatch.setattr(replay.record, "read_calls", lambda root: [])
+    found = replay.Results()
+    src = SimpleNamespace(con=con, records=tmp_path, pdf=lambda *a: None)
+    replay._answers(src, "main", q, {"A": "A", "B": "B", "C": "C2"}, SimpleNamespace(prefer=None), tmp_path, found)
+    assert seen == [(1, "old", "C"), (2, "A", "C")] and [row[1] for row in found.rows] == [replay.SAME] * 2

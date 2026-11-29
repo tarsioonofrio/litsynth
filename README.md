@@ -457,6 +457,13 @@ sequência. Com a conferência ligada (`c`), pede aprovações, amostras no pró
 Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
+**Mudar a configuração** de um estudo: `/study set anos 2024` (ou `2024-2026`, ou `todos`), e também `volume`, `detalhe` e
+`selecao` com um número. Cada mudança vira uma versão do protocolo, declarada no relatório. Pode pedir ao Advisor em palavras
+(“tire o recorte de ano”): ele propõe o comando e o programa só executa se você responder `s`.
+
+**Trocar de modelo** no meio de um estudo (em `lit-review.toml`) é registrado: na vez seguinte o `/auto` pergunta o motivo, e a
+troca aparece nas limitações dos relatórios.
+
 **Escolher os mais importantes** (opção `m` quando há muitos artigos; ou `study select` e depois `/auto`, com qualquer volume).
 Você escreve o que mais importa (ex.: `modelos de linguagem; resultados medidos em hardware`, ou Enter para usar só as perguntas
 de pesquisa). O Candidate dá nota de 0 a 2 pelo título e resumo; o Reviewer pontua uma amostra de 30 para medir a concordância.

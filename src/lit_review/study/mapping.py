@@ -306,6 +306,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
         data_lines.append(f"{a} x {b} (non-zero cells): {dict(sorted(cross.items()))}")
     graph = citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"report_models:{study}:mapping", json.dumps(models)))
+    con.commit()  # o replay refaz o relatório com os modelos de quando foi escrito
     say(f"  respostas às perguntas ({models['C']})")
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
     ask = f"{plan}\n\nDATA\n{text}"

@@ -3,6 +3,7 @@
 Comandos (registro COMMANDS; acrescente novos com @command). Texto livre vai para o Advisor.
 """
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -37,9 +38,12 @@ Como conversar:
   (recortar por ano); se a parada não aparecer, /study select e depois /auto. Mudar critérios refaz a triagem.
 - Você orienta; quem executa é o usuário. Escreva o comando exatamente como na lista abaixo, um passo por vez, dizendo o que
   ele faz e se gasta cota de modelos ou muda o protocolo. Não invente comandos nem opções: se nenhum faz o que foi pedido, diga.
-- Retirar ou mudar o recorte de anos: editar year_from/year_to em outputs/<estudo>/protocol.json (null = sem limite), rodar
-  /study approve --reason "Post hoc amendment: <o motivo>" e depois /auto. Mudar critérios: escrever a mudança em palavras
-  quando o /auto pedir aprovação ou parar no volume.
+- Quando o usuário PEDIR para mudar anos, volume, detalhe ou seleção, ou para escolher os artigos mais importantes, termine a
+  resposta com uma única linha, exatamente neste formato (o programa mostra e só executa se o usuário confirmar):
+  PROPOSTA: /study set anos 2024        (ou 2024-2026, ou todos; ou: set volume N, set detalhe N, set selecao N)
+  PROPOSTA: /study select
+  Acrescente --study NOME se o estudo não for 'main'. Depois da mudança o usuário chama /auto.
+- Mudar critérios: o usuário escreve a mudança em palavras quando o /auto pedir aprovação ou parar no volume.
 
 === COMANDOS DO CHAT ===
 {commands}
@@ -108,6 +112,7 @@ class Chat:
             return
         print("\n")
         self.add("assistant", reply)
+        offer(self, reply)
 
     def log(self, model, prompt, resp, secs):
         self.con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES('chat','llm',?,?,?,?)",
@@ -184,6 +189,23 @@ def _confirm(c: "Chat", msg: str) -> bool:
         return c.ask(f"{msg} [s/N] ").strip().lower() in ("s", "sim", "y", "yes")
     except EOFError:
         return False
+
+
+# o que o Advisor pode propor: só ajustes reversíveis do estudo, executados pelo código depois da confirmação
+PROPOSAL = re.compile(r"^[ \t>*`]*PROPOSTA:[ \t`]*(/study (?:set (?:anos|volume|detalhe|selecao) [0-9a-z-]+|select)"
+                      r"(?: --study [\w-]+)?)[ \t`*]*$", re.M)
+
+
+def offer(c: "Chat", reply: str) -> None:
+    found = PROPOSAL.findall(reply)
+    if not found:
+        return
+    line = found[-1]
+    if _confirm(c, f"O Advisor propõe executar: {line}  Executar?"):
+        obs.event("chat_proposal_accepted", command=line)
+        _handle(c, line)
+    else:
+        print("Não executei.")
 
 
 @command("run", "executa o pipeline: /run [etapas] [--force] [-y]  (etapas: " + ",".join(ORDER) + ")")
