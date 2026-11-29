@@ -52,12 +52,9 @@ def remaining(con, study: str, p: Protocol, rows: list, phase: str) -> list[str]
     if "slr" in p.methods:
         v = versions(p)
         graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")]
-        settled = ids & set(answers.load(con, study, "quality", v["quality"]))
         extracted = ids & set(answers.load(con, study, "extraction", v["extraction"]))
         if left := 2 * n - sum(map(len, graded)):
             out.append(f"  qualidade: {left} leituras")
-        if left := n - len(settled):
-            out.append(f"  desempate da qualidade: até {left} leituras do texto inteiro pelo Advisor")
         if left := n - len(extracted):
             out.append(f"  extração: {left} leituras e até {left * len(p.extraction)} conferências do Reviewer")
         deep = min(n, p.deep_limit or n)

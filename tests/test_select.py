@@ -125,7 +125,7 @@ def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_respost
     q = p.model_copy(update={"methods": ["slr"], "quality": ["ok?"], "extraction": []})
     version = slr.versions(q)["quality"]
     for cid, a in ((1, "old"), (2, "A")):
-        for role, model in (("A", a), ("B", "B"), ("final", "C")):
+        for role, model in (("A", a), ("B", "B"), ("final", slr.RULE)):
             answers.save(con, "main", "quality", version, cid, role, model, [{"item": "Q1", "value": "no", "calls": '["x"]'}])
     seen = []
 
@@ -134,7 +134,7 @@ def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_respost
         for cid, a in ((1, "old"), (2, "A")):
             if cid not in have:
                 seen.append((cid, models["A"], models["C"]))
-                for role, model in (("A", a), ("B", "B"), ("final", "C")):
+                for role, model in (("A", a), ("B", "B"), ("final", slr.RULE)):
                     answers.save(db, study, "quality", version, cid, role, model, [{"item": "Q1", "value": "no"}])
 
     monkeypatch.setattr(slr, "quality", again)
@@ -143,4 +143,4 @@ def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_respost
     found = replay.Results()
     src = SimpleNamespace(con=con, records=tmp_path, pdf=lambda *a: None)
     replay._answers(src, "main", q, {"A": "A", "B": "B", "C": "C2"}, SimpleNamespace(prefer=None), tmp_path, found)
-    assert seen == [(1, "old", "C"), (2, "A", "C")] and [row[1] for row in found.rows] == [replay.SAME] * 2
+    assert seen == [(1, "old", "C2"), (2, "A", "C2")] and [row[1] for row in found.rows] == [replay.SAME] * 2

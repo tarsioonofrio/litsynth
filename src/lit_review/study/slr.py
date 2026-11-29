@@ -2,6 +2,7 @@
 import csv
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -46,7 +47,6 @@ class Data(BaseModel):
 QUALITY_SYS = """You assess the quality of ONE primary study in a systematic literature review. For EVERY numbered question answer
 yes, partial or no, judging only what the paper reports. For yes or partial give `quote`: a sentence copied VERBATIM from the paper.
 `reason`: one short sentence. """ + UNTRUSTED
-RULE_SYS = QUALITY_SYS + " Two assessors disagreed on the questions listed; decide each of them."
 EXTRACT_SYS = """You fill the data extraction form of a systematic literature review for ONE paper. For EVERY numbered field give
 `value` (short, with units and the conditions under which it was obtained) and `quote`: a sentence copied VERBATIM from the paper
 that states it. `value` must contain ONLY what that sentence states (no extra names, qualifiers or conditions from elsewhere in
@@ -102,6 +102,29 @@ def ask_all(model: str, system: str, user: str, schema, field: str, wanted: list
 
 # ---------------------------------------------------------------- qualidade
 
+RULE, DIVERGENCE = "regra", "divergência"
+
+
+def _combine(x: dict, y: dict) -> dict:
+    """Iguais: a resposta com citação confirmada. Diferentes: conta a mais baixa, e as duas ficam anotadas."""
+    if x["value"] == y["value"]:
+        return dict(x if x["verified"] else y)
+    low = min(x, y, key=lambda r: SCORE[r["value"]])
+    return dict(low) | {"note": f"{DIVERGENCE}: A={x['value']}, B={y['value']}"}
+
+
+def disagreement(con, study: str, p: Protocol, ids: set[int]) -> str:
+    """Frase para o resumo e as limitações: quanto os dois avaliadores divergiram."""
+    a, b = (answers.load(con, study, "quality", versions(p)["quality"], role) for role in ("A", "B"))
+    pairs = [(c, a[c][i]["value"], b[c][i]["value"]) for c in sorted(ids) if c in a and c in b for i in a[c] if i in b[c]]
+    if not pairs:
+        return ""
+    diff = [x for x in pairs if x[1] != x[2]]
+    opposite = sum({x[1], x[2]} == {"yes", "no"} for x in diff)
+    return (f"The two quality assessors disagreed on {len(diff)} of {len(pairs)} answers ({opposite} between yes and no), in "
+            f"{len({x[0] for x in diff})} of {len({x[0] for x in pairs})} studies. Disagreements were not resolved: both answers are "
+            "reported and scores count the lower one.")
+
 def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, force: bool = False) -> dict:
     papers = studies(con, study, p, force)
     v = versions(p)["quality"]
@@ -137,26 +160,16 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
         errors += _parallel(todo, work, store, say, f"qualidade {role}", workers)
     a, b = (answers.load(con, study, "quality", v, r) for r in ("A", "B"))
     final = answers.load(con, study, "quality", v)
-    todo = [r for r in papers if r["id"] in a and r["id"] in b and r["id"] not in final]
-
-    def disputed(cid) -> list[int]:
-        return [n for n in all_n if a[cid][f"Q{n}"]["value"] != b[cid][f"Q{n}"]["value"]]
-
-    def settle(r):
-        cid, diff = r["id"], disputed(r["id"])
-        # concordância: fica a resposta de quem teve a citação confirmada
-        rows = {n: dict(a[cid][f"Q{n}"] if a[cid][f"Q{n}"]["verified"] else b[cid][f"Q{n}"]) for n in all_n if n not in diff}
-        if diff:
-            listing = "\n".join(f"{n}. {p.quality[n - 1]}\n   assessor 1: {a[cid][f'Q{n}']['value']} — {a[cid][f'Q{n}']['note']}\n"
-                                f"   assessor 2: {b[cid][f'Q{n}']['value']} — {b[cid][f'Q{n}']['note']}" for n in diff)
-            for row in graded(r, models["C"], RULE_SYS, f"QUESTIONS\n{listing}\n\n{texts[cid][0]}", diff):
-                rows[int(row["item"][1:])] = row | {"note": "desempate: " + row["note"]}
-        return [rows[n] for n in all_n]
-
-    def store_final(r, rows):
-        answers.save(con, study, "quality", v, r["id"], "final", models["C"], rows)
-
-    errors += _parallel(todo, settle, store_final, say, "desempate da qualidade", workers) if todo else 0
+    # sem desempate (decisão do usuário): o código junta as duas respostas e a divergência vai para o relatório
+    for r in papers:
+        cid = r["id"]
+        if cid not in a or cid not in b:
+            continue
+        rows = [_combine(a[cid][f"Q{n}"], b[cid][f"Q{n}"]) for n in all_n]
+        old = final.get(cid, {})
+        if any((x["item"], x["value"], x["note"], RULE) != tuple(old.get(x["item"], {}).get(k) for k in ("item", "value", "note", "model"))
+               for x in rows):
+            answers.save(con, study, "quality", v, cid, "final", RULE, rows)
     final = answers.load(con, study, "quality", v)
     return {"estudos": len(papers), "avaliados": sum(r["id"] in final for r in papers), "erros": errors}
 
@@ -213,6 +226,12 @@ def _cell(s, limit: int = 0) -> str:
     return s[:limit].rsplit(" ", 1)[0] + " …" if limit and len(s) > limit else s
 
 
+def _shown(row: dict) -> str:
+    """Na divergência, "avaliador 1/avaliador 2"; senão, a resposta."""
+    m = re.fullmatch(DIVERGENCE + r": A=(\w+), B=(\w+)", row["note"] or "")
+    return f"{m.group(1)}/{m.group(2)}" if m else row["value"]
+
+
 def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str, str, str]:
     """(metodologia, tabelas, ameaças à validade, resumo das notas), tudo calculado do banco."""
     from .flow import numbers
@@ -249,7 +268,8 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
               f"| Included primary studies | {evidence.link(f['included'], 'included')} |", "",
               "Records and quotations behind the numbers and tables: [evidence.md](evidence.md). Reporting checklists: "
               "[prisma.md](prisma.md).", "",
-              "**Quality checklist** (yes = 1, partial = 0.5, no = 0; two independent model assessors, disagreements resolved by a third)",
+              "**Quality checklist** (yes = 1, partial = 0.5, no = 0; two independent model assessors; disagreements are not resolved: "
+              "the table shows both answers and the score counts the lower one)",
               "", *[f"- QA{i}: {x}" for i, x in enumerate(p.quality, 1)], "",
               "**Extraction form**", "", *[f"- F{i}: {x}" for i, x in enumerate(p.extraction, 1)], "",
               *([rule_text(p), ""] if p.selection_limit else []),
@@ -260,7 +280,7 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
               "|---|" + "---|" * (len(items) + 1)]
     for r in papers:
         rows = q.get(r["id"], {})
-        cells = [(rows[i]["value"] + ("" if rows[i]["verified"] else "*")) if i in rows else "—" for i in items]
+        cells = [(_shown(rows[i]) + ("" if rows[i]["verified"] else "*")) if i in rows else "—" for i in items]
         score = f"{total.get(r['id'], 0):g}/{len(items)}"
         shown = evidence.link(score, f"p{r['id']}-quality") if rows else score
         tables.append(f"| [@P{r['id']}] | " + " | ".join(cells) + f" | {shown} |")
@@ -285,6 +305,7 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
     threats = [*(["- PILOT RUN: the search was truncated; no conclusion can be drawn."] if p.pilot else []),
                *limitation(con, study, p), *amended,
                *(checks if p.human_check else [f"- {NO_HUMAN}"]),
+               *([f"- {text}"] if (text := disagreement(con, study, p, {r["id"] for r in papers})) else []),
                f"- {f['not_retrieved']} studies selected by abstract could not be retrieved and are not covered.",
                f"- {unconfirmed} extracted values could not be confirmed and are marked as such."]
     summary = "; ".join(f"P{r['id']}={total.get(r['id'], 0):g}" for r in papers)
@@ -344,7 +365,8 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(
         ids=[r["id"] for r in papers], out=out, research_questions=p.research_questions, methodology=method, tables=tables,
         threats=threats, quality_scores=summary, quality_max=len(p.quality), citation_graph=graph,
-        note="" if p.human_check else NO_HUMAN, deep=deep))
+        note="" if p.human_check else NO_HUMAN, deep=deep,
+        abstract_note=disagreement(con, study, p, {r["id"] for r in papers})))
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "slr", [r["id"] for r in papers], str(protocol_version))
     return result

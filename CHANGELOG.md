@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Qualidade sem desempate pelo Advisor: quando os dois avaliadores divergem, o relatório informa (resumo, tabela com as duas
+  respostas e limitações) e a nota conta a mais baixa. Desempates feitos antes são substituídos pela mesma regra, sem custo.
 - Troca de modelo fica no histórico, com o motivo, e aparece nas limitações dos relatórios. O `study replay` usa os modelos
   que de fato responderam (e os de quando o relatório foi escrito), não os do arquivo atual.
 - `study set` muda anos, limite de volume, estudos em detalhe e tamanho da seleção. No chat, o Advisor propõe o comando e o

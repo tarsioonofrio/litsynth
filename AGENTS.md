@@ -41,7 +41,7 @@
 - `synthesize` = revisão longa em inglês (`agents/survey.py`). Decisão do usuário (29/11/2026; substitui a edição direta pelo
   Advisor): o Advisor nunca escreve. O Candidate lê e anota dúvidas; o Advisor lê as fichas e dúvidas e orienta; o Candidate
   redige; o Advisor lê o documento inteiro e as dúvidas e pede mudanças por trecho e de estrutura; o Candidate aplica; o Reviewer confere cada
-  parágrafo citado e o Candidate corrige (até 3 conferências). A qualidade ainda é desempatada pelo Advisor lendo o artigo. A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
+  parágrafo citado e o Candidate corrige (até 3 conferências). A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
 - Chat: colar parágrafos, Ctrl+J nova linha, Ctrl+C duas vezes sai, autocompletar, `/outline`, aviso de fila/pensando.
 - `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/lit-review/env` (ou `LIT_REVIEW_ENV`).
 - Teste real com hosted (1 artigo, 27/11): 18 min; o DeepSeek é o gargalo. Pendente: execução com o acervo completo.
@@ -56,8 +56,9 @@
 - Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
   pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
-- Ideias oferecidas e ainda não aprovadas: desempate da qualidade com trechos em vez do texto inteiro; parar a etapa quando a
-  cota de um modelo acaba.
+- Qualidade sem desempate (decisão do usuário, 29/11/2026): o código junta A e B (conta a mais baixa), e a divergência vai
+  para o resumo, a tabela e as limitações. A triagem continua com desempate do Advisor.
+- Ideia oferecida e ainda não aprovada: parar a etapa quando a cota de um modelo acaba.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

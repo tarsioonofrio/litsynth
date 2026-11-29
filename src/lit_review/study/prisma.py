@@ -157,7 +157,8 @@ def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str
     quality = con.execute("SELECT count(*) FROM answers WHERE study=? AND kind='quality'", (study,)).fetchone()[0]
     extraction = con.execute("SELECT count(*) FROM answers WHERE study=? AND kind='extraction'", (study,)).fetchone()[0]
     models = sorted({m for ph in (t, f) for m in ph["models"]})
-    judges = [r[0] for r in con.execute("SELECT DISTINCT model FROM answers WHERE study=? AND kind=? ORDER BY model", (study, "quality"))]
+    judges = [r[0] for r in con.execute("SELECT DISTINCT model FROM answers WHERE study=? AND kind=? AND role IN ('A','B') "
+                                        "ORDER BY model", (study, "quality"))]
     extractors = [r[0] for r in con.execute("SELECT DISTINCT model FROM answers WHERE study=? AND kind=? ORDER BY model",
                                             (study, "extraction"))]
     out = {
@@ -193,8 +194,9 @@ def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str
                      + ". Fields not stated in a paper are recorded as “not reported”."
         out["11"] = ((f"Quality checklist (not a validated risk-of-bias instrument unless the authors say which): "
                       + _join(f"QA{i}: {esc(x)}" for i, x in enumerate(p.quality, 1))
-                      + f". Two language models assessed each study independently and a third resolved disagreements "
-                      f"({_join(map(esc, judges))}). {checked('quality')}") if quality else "Not performed yet.")
+                      + f". Two language models assessed each study independently ({_join(map(esc, judges))}); disagreements were "
+                      f"not resolved: both answers are reported and scores count the lower one. {checked('quality')}")
+                     if quality else "Not performed yet.")
         out["13d"] = f"Narrative synthesis written and edited by language models; no meta-analysis. Rationale: {AUTHORS}"
         out["18"] = "Per study, in the quality table of [slr.md](slr.md) and in [evidence.md](evidence.md)."
         out["23c"] = f"The threats to validity section of [slr.md](slr.md) lists the limitations of the automated process. {AUTHORS}"

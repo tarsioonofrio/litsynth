@@ -549,6 +549,9 @@ como não verificável.
 -> amostra `classification` -> `study map`: `mapping.html`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
 código; só entram em categoria respostas com citação achada no texto.
 
+Na qualidade não há desempate: quando os dois avaliadores divergem, o resumo do relatório informa quanto, a tabela mostra as
+duas respostas (ex.: `yes/partial`) e a nota conta a mais baixa.
+
 **SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
 `extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.

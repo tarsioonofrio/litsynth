@@ -285,7 +285,7 @@ def _recorded_models(con, calls: dict, study: str, kind: str, version: str, cid:
                        (study, kind, version, cid)).fetchall()
     by = {r["role"]: r["model"] for r in rows}
     if kind == "quality":
-        found = {"A": by.get("A"), "B": by.get("B"), "C": by.get("final")}
+        found = {"A": by.get("A"), "B": by.get("B")}  # o resultado é calculado pelo código
     else:
         found = {"A": by.get("final")}
         if kind == "extraction":  # o Reviewer confere sem gravar resposta própria: está nas chamadas ligadas
@@ -319,6 +319,10 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
             con.close()
             continue
         before = {c: _answer_rows(con, study, kind, version, c) for c in todo}
+        earlier = set()  # qualidade decidida por um terceiro modelo (versões anteriores): confere só as duas avaliações
+        if kind == "quality":
+            earlier = {r[0] for r in con.execute("SELECT candidate_id FROM answers WHERE study=? AND kind=? AND version=? AND "
+                                                 "role='final' AND model!=?", (study, kind, version, slr.RULE))}
         calls = {c["id"]: c for c in record.read_calls(src.records)}
         groups: dict[tuple, list[int]] = {}
         for cid in todo:
@@ -342,6 +346,9 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
         reason = next((s.strip() for s in said if "ERRO" in s or "Error" in s or "lit-review:" in s), "")
         for cid, rows in before.items():
             got = _answer_rows(con, study, kind, version, cid)
+            if cid in earlier:
+                found.add("answers", UNKNOWN, f"{kind} paper {cid} final", "settled by a third model by an earlier tool version")
+                rows, got = ([x for x in group if x[0] != "final"] for group in (rows, got))
             if not got:
                 found.add("answers", UNKNOWN, f"{kind} paper {cid}", reason[:400] or "the step did not produce an answer")
             else:

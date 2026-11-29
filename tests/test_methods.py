@@ -207,8 +207,6 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
 
     def model(name, system, user, schema, **kw):
         if schema is slr.Grades:
-            if "Two assessors disagreed" in system:
-                return schema(grades=[slr.Grade(n=2, answer="partial", quote=SENT)])
             return schema(grades=[slr.Grade(n=1, answer="yes", quote=SENT),
                                   slr.Grade(n=2, answer="yes" if name == "A" else "no", quote=SENT)])
         if schema is slr.Data:
@@ -227,7 +225,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
 
     monkeypatch.setattr(slr, "chat_model", forgetful)
     assert slr.quality(con, "main", p, models, quiet)["avaliados"] == 2
-    assert slr.scores(con, "main", p) == {1: 1.5, 2: 1.5}
+    assert slr.scores(con, "main", p) == {1: 1.0, 2: 1.0}  # sim x não: sem desempate, conta a mais baixa
     res = slr.extract(con, "main", p, models, quiet)
     assert res["extraidos"] == 2 and res["valores_nao_confirmados"] == 0
     with pytest.raises(SystemExit, match="amostra"):
@@ -267,11 +265,13 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     assert "No human verification" not in (tmp_path / "outputs" / "main" / "slr.md").read_text()
     doc = (tmp_path / "outputs" / "main" / "slr.md").read_text()
     assert out["references"] == 2 and out["core"] == 0 and out["related"] == 2 and out["off"] == 0
-    for expected in ("Answers to the research questions", "Threats to validity", "### Study quality", "1.5/2", "### F1: energy reduction",
+    for expected in ("Answers to the research questions", "Threats to validity", "### Study quality", "1/2", "yes/no",
+                     "disagreed on 2 of 4 answers (2 between yes and no)", "### F1: energy reduction",
                      "No quantitative pooling", "Data extraction — Human verification sample: not completed"):
         assert expected in doc, expected
+    assert "disagreed on 2 of 4" in doc.split("## Abstract")[1].split("\n## ")[0]  # frase calculada, no resumo
     assert "Appendix B" not in doc and "included or undecided" not in doc and "flow.md" in doc
-    assert "@P" not in doc and any("STUDY QUALITY" in x and "P1=1.5" in x for x in prompts)
+    assert "@P" not in doc and any("STUDY QUALITY" in x and "P1=1" in x for x in prompts)
     assert (tmp_path / "outputs" / "main" / "quality.csv").exists() and not (tmp_path / "outputs" / "review.md").exists()
     titles = []
     monkeypatch.setattr(survey, "chat_model", lambda name, system, user, schema, log=None, **kw: (

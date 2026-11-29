@@ -43,7 +43,7 @@ study classify                     classifica cada incluído, com citação
 study map                          mapping.html (e .md), gráficos SVG, mapping.csv
                                    (mesmos dados = mesmas respostas; --force pede respostas novas)
 SLR (exige a triagem por texto completo):
-study quality                      avaliação de qualidade (dois modelos + desempate)
+study quality                      avaliação de qualidade (dois modelos; divergências ficam no relatório)
 study extract                      formulário de extração, conferido pelo Reviewer
 study slr                          síntese longa em slr.html (e .md)
 Opção comum: --study NOME (padrão: main)."""

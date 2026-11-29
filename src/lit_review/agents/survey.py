@@ -888,6 +888,7 @@ class StudyReport:
     note: str = ""  # ressalva obrigatória (ex.: sem verificação humana): vai no topo e orienta resumo e introdução
     citation_graph: str = ""  # seção calculada pelo código
     deep: list[int] | None = None  # só estes são lidos e discutidos no texto (None: todos)
+    abstract_note: str = ""  # frase calculada pelo código, acrescentada ao fim do resumo
 
 
 def _prepare(w: Writer):
@@ -971,6 +972,9 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     say("  o Advisor está lendo o documento inteiro")
     narrative = w.whole("\n\n".join(f"## {h}\n\n{t.strip()}" for h, t in draft if t.strip()), notes, set(used))
     narrative = w.review(narrative, notes, papers)
+    if study and study.abstract_note:
+        narrative = re.sub(r"(?ms)^(## Abstract\n.*?)\s*(?=^## |\Z)", lambda m: f"{m.group(1)}\n\n{study.abstract_note}\n\n",
+                           narrative, count=1)
 
     limitations = "\n".join([  # na SLR, seleção e textos não obtidos já estão em `study.threats`
         *([] if study else [
