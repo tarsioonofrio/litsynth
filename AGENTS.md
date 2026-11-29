@@ -50,7 +50,10 @@
   próprios, sem matplotlib) e SLR (a síntese é `agents/survey.py` com `StudyReport`). Decisão do usuário: a interface
   principal é um só comando, `/auto` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`), manual, o usuário gosta e deve ser mantido.
 - Volume (29/11/2026): `/auto` para acima de `checkpoint` artigos; antes de redigir, o Advisor recomenda quantos estudos discutir
-  (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa. Nunca cortar estudos por "relevância" dada por um modelo.
+  (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa.
+- Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
+  pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
+  dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
 - Ideias oferecidas e ainda não aprovadas: desempate da qualidade com trechos em vez do texto inteiro; parar a etapa quando a
   cota de um modelo acaba.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta

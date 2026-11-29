@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import obs, project, report_html
-from . import advice, answers, flow, mapping, protocol, querystring, recovery, screen, search, slr, snowball, workload
+from . import advice, answers, flow, mapping, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -104,6 +104,16 @@ def state(con, root: Path, study: str) -> tuple[str, str | None]:
 ASK_SIZE = 30  # a partir de quantos estudos a pessoa decide o tamanho da redação
 
 
+def _select_key(study: str) -> str:
+    return f"select:{study}"
+
+
+def ask_selection(con, study: str) -> None:
+    """Pedido de `study select`: o próximo /auto abre a seleção por prioridade."""
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (_select_key(study),))
+    con.commit()
+
+
 def _size_key(study: str, p) -> str:
     return f"size:{study}:{p.criteria_hash()}:{p.year_from}:{p.year_to}"
 
@@ -133,10 +143,14 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
     crit = p.criteria_hash()
     for phase in screen.PHASES:
         if phase == "fulltext":
+            if con.execute("SELECT 1 FROM meta WHERE key=?", (_select_key(study),)).fetchone():
+                return "select", None
+            if p.selection_limit and select.unscored(con, study, p):
+                return "prioritize", None
             title = screen.decisions(con, study, "title", crit)
             ids = {r["id"] for r in screen.eligible(con, study, "title", p)}
             wanted = {c for c, v in title.items() if c in ids and v.get("final", {}).get("decision") == "include"}
-            if wanted - {r[0] for r in con.execute("SELECT candidate_id FROM pdfs")}:
+            if wanted - select.deferred(con, study, p) - {r[0] for r in con.execute("SELECT candidate_id FROM pdfs")}:
                 return "fetch", None
         rows = screen.eligible(con, study, phase, p)
         d = screen.decisions(con, study, phase, crit)
@@ -186,6 +200,27 @@ def _facets_changed(root: Path, study: str, approved) -> bool:
         return True
 
 
+def summary(con, root: Path) -> list[str]:
+    """Situação de cada estudo com protocolo, para o /status e o Advisor do chat (que não vê o banco)."""
+    out = []
+    for (study,) in con.execute("SELECT DISTINCT study FROM protocols ORDER BY study").fetchall():
+        p = protocol.require(con, study)
+        d = {ph: screen.decisions(con, study, ph, p.criteria_hash()) for ph in screen.PHASES}
+        rows = search.records(con, study, p)
+        ids = {r["id"] for r in rows if screen.in_years(p, r["year"])}
+        title, full = ([v["final"]["decision"] for c, v in d[ph].items() if c in ids and "final" in v] for ph in screen.PHASES)
+        code, arg = state(con, root, study)
+        out += [f"  estudo '{study}' ({', '.join(p.methods)}; conduzido por /auto): {len(rows)} registros únicos",
+                *([f"    recorte de anos do protocolo: {p.year_from or '…'} a {p.year_to or '…'}; {len(ids)} registros dentro dele "
+                   "(as contagens abaixo são só deles)"] if p.year_from or p.year_to else []),
+                f"    título e resumo: {title.count('include')} incluídos, {title.count('exclude')} excluídos",
+                f"    texto completo: {full.count('include')} incluídos, {full.count('exclude')} excluídos",
+                *([f"    seleção por prioridade (até {p.selection_limit}): seguem {len(screen.included(con, study, p)[0])}"]
+                  if p.selection_limit else [f"    seguem para a análise: {len(screen.included(con, study, p)[0])}"]),
+                f"    próximo passo: {command_for(code, arg)}"]
+    return out
+
+
 def command_for(code: str, arg: str | None) -> str:
     """O mesmo passo como subcomando de `study` (para quem quer executar etapa por etapa)."""
     if code == "sample":
@@ -194,7 +229,8 @@ def command_for(code: str, arg: str | None) -> str:
         return ("study abstracts (se ainda não rodou), depois " if arg == "title" else "") + f"study screen {arg}"
     return {"new": 'study new --methods ... "pergunta"', "approve": "study approve (revise antes o protocol.json)",
             "start_set": "study snowball (registra o conjunto inicial)", "checkpoint": "/auto (decidir o que fazer com o volume)",
-            "size": "/auto (decidir o tamanho da redação)", "facets_approve": "study facets approve",
+            "size": "/auto (decidir o tamanho da redação)", "select": "/auto (escolher os artigos mais importantes)",
+            "prioritize": "/auto (pontuar os artigos novos)", "facets_approve": "study facets approve",
             "done": "concluído (study flow mostra os números)"}.get(code, f"study {code}")
 
 
@@ -419,7 +455,7 @@ class Guide:
         """O Advisor reescreve o rascunho a partir de um pedido em linguagem comum."""
         self.say("O Advisor está ajustando o plano...")
         kept = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check, "checkpoint": p.checkpoint,
-                "deep_limit": p.deep_limit}
+                "deep_limit": p.deep_limit, **{name: getattr(p, name) for name in protocol.SELECTION}}
         note = protocol.folder(self.root, study) / "request.txt"
         with note.open("a") as f:  # o pedido de mudança também é texto do usuário
             f.write(f"\nUSER: {change}")
@@ -655,13 +691,16 @@ class Guide:
                 total += years[year]
                 self.say(f"  de {year} em diante: {total}")
         self.say("\n".join(workload.remaining(self.con, study, p, rows, phase)))
-        options = {"s": f"seguir com os {n}", "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
+        options = {"s": f"seguir com os {n}", "m": "ficar com os mais importantes (título, resumo e metadados)",
+                   "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
         if "slr" in p.methods:
             self.say("Quantos estudos a redação vai discutir em detalhe eu pergunto antes de escrever, com a recomendação do Advisor.")
         self.say("Você também pode escrever um critério novo para restringir; isso refaz a triagem.")
         got, change = self.request("O que faço?", options)
         if got == "s":
             accept_volume(self.con, study, p, n)
+        elif got == "m":
+            self.select(study, p)
         elif got == "a":
             self.restrict_years(study, p, rows)
         elif got == "mudar":
@@ -684,6 +723,105 @@ class Guide:
                                          f"from {year} onwards")
         accept_volume(self.con, study, new, kept)
         self.say(f"Ficam {kept} artigos.")
+
+    # ---- seleção por prioridade ----
+    def select(self, study: str, p) -> None:
+        """O Candidate pontua, o código ordena, o Advisor recomenda quantos e a pessoa decide."""
+        con = self.con
+        rows = select.pool(con, study, p)
+        if not rows:
+            self.say("Não há artigos incluídos para priorizar.")
+            return self._selection_done(study)
+        saved = con.execute("SELECT value FROM meta WHERE key=?", (f"priorities:{study}",)).fetchone()
+        old = p.priorities or (saved[0].split("\n") if saved and saved[0] else [])
+        self.say(f"\nVou ordenar {len(rows)} artigos por aderência às perguntas de pesquisa e por metadados.")
+        self.say("O que mais importa para você? Ex.: modelos de linguagem; resultados medidos em hardware")
+        if old:
+            self.say("Prioridades atuais: " + "; ".join(old))
+        got = self.ask(f"Separe por ';'. Enter = {'manter' if old else 'só as perguntas de pesquisa'}; - = nenhuma\n> ")
+        priorities = [] if got == "-" else [x.strip() for x in got.split(";") if x.strip()] or old
+        con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"priorities:{study}", "\n".join(priorities)))
+        con.commit()
+        q = p.model_copy(update={"priorities": priorities})
+        if left := len(select.unscored(con, study, q, rows)):
+            self.go(f"Vou pontuar {left} artigos (cerca de {-(-left // screen.BATCH)} chamadas ao Candidate, mais uma amostra no Reviewer).")
+        select.fetch_metrics(con, self.root / "cache", rows, self.say)
+        if left := select.score(con, study, q, self.models, rows, self.say):
+            raise SystemExit(f"lit-review: {left} artigos ficaram sem nota")
+        ranked = select.ranking(con, study, q, rows)
+        if a := select.agreement(con, study, q):
+            self.say(f"Concordância com o segundo avaliador ({a['papers']} artigos): notas iguais em {a['same']:.0%}, "
+                     f"opostas em {a['far']:.0%}.")
+        limit = q.selection_limit
+        if not limit:
+            self.say("O Advisor está avaliando quantos manter...")
+            tip = advice.recommend_cut(q, ranked, self.models["C"])
+            limit = tip.studies if tip else min(100, len(ranked))
+            if tip:
+                self.say(textwrap.fill(tip.reason, 110, initial_indent=f"Advisor recomenda {limit}: ", subsequent_indent="  "))
+            else:
+                self.say(f"O Advisor não respondeu; o padrão é {limit}.")
+        limit = min(limit, len(ranked))
+        while True:
+            q = q.model_copy(update={"selection_limit": limit})
+            self.show_selection(study, q, ranked)
+            got = self.ask("a = aprovar; um número = quantidade; +12 força a entrada do #12; -7 força a saída; peso 0.8 = peso "
+                           "da aderência; 0 = não selecionar; p = pausar\n> ").lower().strip()
+            known = {r["id"] for r in ranked}
+            if got == "p":
+                raise Pause
+            if got in ("a", "0"):
+                break
+            if got.isdigit():
+                limit = min(int(got), len(ranked))
+            elif m := re.fullmatch(r"peso\s+(0(?:[.,]\d+)?|1(?:[.,]0+)?)", got):
+                q = q.model_copy(update={"selection_weight": float(m.group(1).replace(",", "."))})
+                ranked = select.ranking(con, study, q, rows)
+            elif re.fullmatch(r"(?:[+-]#?\d+[\s,]*)+", got):
+                inside, outside = list(q.force_in), list(q.force_out)
+                for sign, number in re.findall(r"([+-])#?(\d+)", got):
+                    cid = int(number)
+                    if cid not in known:
+                        self.say(f"#{cid} não está entre os artigos a priorizar.")
+                        continue
+                    add, drop = (inside, outside) if sign == "+" else (outside, inside)
+                    if cid in drop:
+                        drop.remove(cid)
+                    if cid not in add:
+                        add.append(cid)
+                q = q.model_copy(update={"force_in": inside, "force_out": outside})
+            else:
+                self.say("Não entendi.")
+        if got == "0":
+            q = p.model_copy(update={"selection_limit": 0})
+        if q != p:
+            what = (f"priority selection of {q.selection_limit} of {len(rows)} records" if q.selection_limit
+                    else "priority selection removed")
+            self.change_protocol(study, q, f"{POST_HOC} (after seeing {len(rows)} included records): {what}")
+        self._selection_done(study)
+        if q.selection_limit:
+            n = len(screen.included(con, study, q)[0])
+            if q.checkpoint and n > q.checkpoint:
+                accept_volume(con, study, q, n)
+            self.say(f"Seguem {n} artigos. Lista completa: {select.write_list(con, self.root, study, q)}")
+
+    def _selection_done(self, study: str) -> None:
+        self.con.execute("DELETE FROM meta WHERE key=?", (_select_key(study),))
+        self.con.commit()
+
+    def show_selection(self, study: str, p, ranked: list) -> None:
+        chosen = select.cut(ranked, p)
+        path = select.write_list(self.con, self.root, study, p, p.selection_limit)
+        years = Counter(r["year"] or 0 for r in ranked if r["id"] in chosen)
+        total = Counter(r["year"] or 0 for r in ranked)
+        self.say(f"\n{len(chosen)} de {len(ranked)} selecionados (aderência {p.selection_weight:.0%}). Por ano: "
+                 + ", ".join(f"{y or 's/ano'}: {years[y]} de {total[y]}" for y in sorted(total, reverse=True)[:6]))
+        outside = [r for r in ranked if r["id"] not in chosen][:5]
+        if outside:
+            self.say("Logo abaixo do corte (confira):")
+            for r in outside:
+                self.say(f"  #{r['id']} {r['score']:.2f} ({r['year']}) {r['title'][:90]}")
+        self.say(f"Lista com notas e justificativas: {path}")
 
     def size(self, study: str, p, n: int) -> None:
         """Antes de escrever: o Advisor recomenda quantos estudos discutir e a pessoa decide."""
@@ -727,6 +865,13 @@ class Guide:
             self.checkpoint(study, p, int(arg))
         elif code == "size":
             self.size(study, p, int(arg))
+        elif code == "select":
+            self.select(study, p)
+        elif code == "prioritize":
+            rows = select.pool(con, study, p)
+            self.go(f"Vou pontuar {len(select.unscored(con, study, p, rows))} artigos novos para a seleção por prioridade.")
+            select.fetch_metrics(con, root / "cache", rows, say)
+            select.score(con, study, p, models, rows, say)
         elif code == "search":
             self.search(study, p)
         elif code == "start_set":
@@ -751,12 +896,26 @@ class Guide:
             d = screen.decisions(con, study, arg, p.criteria_hash())
             n = sum("final" not in d.get(r["id"], {}) for r in screen.eligible(con, study, arg, p))
             self.go(f"Vou triar {n} artigos por {'título e resumo' if arg == 'title' else 'texto completo'} (dois modelos + desempate).")
-            say(f"  {screen.screen(con, study, p, arg, models, say, force=force)}")
+            while True:
+                res = screen.screen(con, study, p, arg, models, say, force=force)
+                say(f"  {res}")
+                if arg != "fulltext" or not p.selection_limit or res["erros"]:
+                    break
+                # excluído na leitura abre vaga para o próximo da ordem; se o PDF já existe, é lido agora
+                have = screen.decisions(con, study, arg, p.criteria_hash())
+                if all("final" in have.get(r["id"], {}) for r in screen.eligible(con, study, arg, p)):
+                    break
         elif code == "fetch":
             from .commands import fetch_included
             self.go("Vou baixar os PDFs dos artigos incluídos por título e resumo.")
-            res = fetch_included(con, root, self.cfg, study, p, say)
-            say(f"  {res}")
+            while True:
+                tried = con.execute("SELECT count(*) FROM pdfs").fetchone()[0]
+                res = fetch_included(con, root, self.cfg, study, p, say)
+                say(f"  {res}")
+                # com seleção por prioridade, PDF indisponível abre vaga: baixa o próximo da ordem
+                if not p.selection_limit or state(con, root, study) != ("fetch", None) \
+                        or con.execute("SELECT count(*) FROM pdfs").fetchone()[0] == tried:
+                    break
             if res["faltam"] and not self.attended:
                 say(f"  {res['faltam']} PDFs não vieram; sigo sem eles (constam no relatório). Para incluí-los depois, ponha em "
                     f"{root / 'inbox'} e chame /auto.")
@@ -932,7 +1091,7 @@ class Guide:
         stages = ["Plano", "Busca", "Triagem por resumo", "Triagem por texto completo",
                   *(["Snowballing"] if "snowballing" in methods else []), *(["Mapeamento"] if "mapping" in methods else []),
                   *(["Revisão sistemática"] if "slr" in methods else [])]
-        stage = {"new": "Plano", "approve": "Plano", "checkpoint": "Triagem por texto completo", "size": "Revisão sistemática", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
+        stage = {"new": "Plano", "approve": "Plano", "checkpoint": "Triagem por texto completo", "size": "Revisão sistemática", "select": "Triagem por texto completo", "prioritize": "Triagem por texto completo", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
                  "snowball": "Snowballing", "facets": "Mapeamento", "facets_approve": "Mapeamento", "classify": "Mapeamento",
                  "map": "Mapeamento", "quality": "Revisão sistemática", "extract": "Revisão sistemática", "slr": "Revisão sistemática"}.get(code)
         if code in ("screen", "sample"):
@@ -991,7 +1150,7 @@ class Guide:
                     self.troubleshoot(code, f"{type(e).__name__}: {e}")
                     continue
                 # etapa automática que não avançou (erros do modelo ou da rede): repete uma vez sozinha, depois pergunta
-                if code not in ("new", "approve", "checkpoint", "size", "facets_approve", "sample", "search", "start_set") \
+                if code not in ("new", "approve", "checkpoint", "size", "select", "facets_approve", "sample", "search", "start_set") \
                         and state(self.con, self.root, study) == (code, arg):
                     if retried != (code, arg):
                         retried = (code, arg)
@@ -1006,7 +1165,7 @@ class Guide:
             self.say(f"Parou: {e}\n{RESUME}")
 
 
-LABELS = {"checkpoint": "volume de artigos", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
+LABELS = {"checkpoint": "volume de artigos", "select": "seleção dos mais importantes", "prioritize": "notas de prioridade", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
           "screen": "triagem", "fetch": "download dos PDFs", "sample": "sua conferência", "snowball": "snowballing",
           "facets": "facetas", "facets_approve": "aprovação das facetas", "classify": "classificação", "map": "mapeamento",
           "quality": "qualidade", "extract": "extração", "slr": "síntese da SLR"}

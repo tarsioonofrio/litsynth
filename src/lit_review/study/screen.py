@@ -81,10 +81,13 @@ def eligible(con, study: str, phase: str, p: Protocol) -> list:
     rows = [r for r in records(con, study, p) if in_years(p, r["year"])]
     if phase == "title":
         return rows
+    from .select import deferred
     title = decisions(con, study, "title", p.criteria_hash())
+    # não priorizado e ainda sem leitura: não é lido (quem já foi julgado continua no registro)
+    skip = deferred(con, study, p) - {c for c, v in decisions(con, study, "fulltext", p.criteria_hash()).items() if "final" in v}
     with_pdf = {r[0]: r[1] for r in con.execute("SELECT candidate_id, path FROM pdfs WHERE status='ok'")}
     return [dict(r) | {"pdf_path": with_pdf[r["id"]]} for r in rows
-            if title.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] in with_pdf]
+            if title.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] in with_pdf and r["id"] not in skip]
 
 
 def _save(con, study, phase, crit, cid, role, model, v, quote_ok=None) -> None:
@@ -377,10 +380,15 @@ def require_screened(con, study: str, p: Protocol) -> None:
 
 
 def included(con, study: str, p: Protocol) -> tuple[list[dict], str]:
-    """Artigos incluídos: pela leitura completa quando ela já começou; senão, pelo título/resumo. Devolve (registros, fase)."""
+    """Artigos incluídos: pela leitura completa quando ela já começou; senão, pelo título/resumo. Devolve (registros, fase).
+
+    Com seleção por prioridade, só os selecionados."""
+    from .select import deferred
     crit = p.criteria_hash()
     full = decisions(con, study, "fulltext", crit)
     phase = "fulltext" if any("final" in v for v in full.values()) else "title"
     d = full if phase == "fulltext" else decisions(con, study, "title", crit)
-    rows = [dict(r) for r in eligible(con, study, phase, p) if d.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    skip = deferred(con, study, p)
+    rows = [dict(r) for r in eligible(con, study, phase, p)
+            if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     return rows, phase

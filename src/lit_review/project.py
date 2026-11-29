@@ -134,8 +134,14 @@ def status_text(con, cfg: dict, root: Path) -> str:
     done = [r[0].split(":")[1] for r in con.execute("SELECT key FROM meta WHERE key LIKE 'done:%' AND value='1'")]
     plan_txt = "nenhum" if not plan else (f"#{plan[0]} aprovado" if plan[1] else f"#{plan[0]} rascunho (não aprovado)")
     pdfs = n("SELECT count(*) FROM pdfs WHERE status='ok'")
+    from .study.guide import summary
+    studies = summary(con, root)
+    old = plan or done or not studies  # sem fluxo antigo, "nenhum plano" e candidatos "new" só confundiriam
+    if not old:
+        return "\n".join([f"{cfg['name']} ({root})", *studies, f"  pdfs ok: {pdfs}"])
     return "\n".join([
         f"{cfg['name']} ({root})",
+        *studies,
         f"  plano: {plan_txt}",
         f"  etapas concluídas: {', '.join(done) or 'nenhuma'}",
         f"  candidatos: {n('SELECT count(*) FROM candidates')} {by or ''}",

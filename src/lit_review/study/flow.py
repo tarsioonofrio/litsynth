@@ -45,13 +45,24 @@ def numbers(con, study: str, p: Protocol) -> dict:
             "models": sorted({x["model"] for c in ids for r, x in d.get(c, {}).items() if r != "final"}),
             "sample": sample_result(con, study, phase, p)}
     t = out["phases"]
-    t["fulltext"]["sought"] = t["title"]["included"]
-    t["fulltext"]["not_retrieved"] = t["title"]["included"] - t["fulltext"]["eligible"]
+    from .select import deferred
+    skip = deferred(con, study, p)
+    full = decisions(con, study, "fulltext", crit)
+    unread = {c for c in skip if "final" not in full.get(c, {})}
+    after = sum(full[c]["final"]["decision"] == "include" for c in skip - unread)
+    t["fulltext"]["not_prioritised"] = len(unread)
+    t["fulltext"]["not_prioritised_after_reading"] = after
+    t["fulltext"]["included"] -= after
+    t["fulltext"]["sought"] = t["title"]["included"] - len(unread)
+    t["fulltext"]["not_retrieved"] = t["fulltext"]["sought"] - t["fulltext"]["eligible"]
     return out
 
 
 def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
     from . import evidence, prisma
+    from .select import limitation, write_list
+    if p.selection_limit:
+        write_list(con, root, study, p)
     n = numbers(con, study, p)
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
     link = evidence.link
@@ -62,10 +73,14 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
          f"| Screened by title and abstract | {t['decided']} of {t['eligible']} |",
          f"| Without abstract | {link(n['without_abstract'], 'no-abstract')} |",
          f"| Excluded by title and abstract | {link(t['excluded'], 'excluded-title')} |",
+         *([f"| Not prioritised, not read (see [selection.md](selection.md)) | {link(f['not_prioritised'], 'not-prioritised')} |"]
+           if p.selection_limit else []),
          f"| Full texts sought | {link(f['sought'], 'included-title')} |",
          f"| Full texts not retrieved | {link(f['not_retrieved'], 'not-retrieved')} |",
          f"| Full texts assessed | {f['decided']} of {f['eligible']} |",
          f"| Excluded after full text | {link(f['excluded'], 'excluded-fulltext')} |",
+         *([f"| Passed full text, not prioritised | {link(f['not_prioritised_after_reading'], 'not-prioritised')} |"]
+           if p.selection_limit else []),
          f"| **Included** | {link(f['included'], 'included')} |", "",
          "Each linked number opens the records behind it. Reporting checklists: [prisma.md](prisma.md).", ""]
     if n["queries_complete"] < n["queries"]:
@@ -92,7 +107,7 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
         L += ["## Known papers found by the search", *(f"- {'found' if ok else '**NOT FOUND**'}: {k}" for k, ok in found), ""]
     L += ["## Limitations", "- Screening was performed by language models with human verification of a random sample only; this is not "
           "equivalent to independent screening by two human reviewers." if p.human_check else f"- {NO_HUMAN}",
-          *amendments(con, study), ""]
+          *limitation(con, study, p), *amendments(con, study), ""]
     if "snowballing" in p.methods:
         rows = table(con, study, p)
         expansions = served(con, study)

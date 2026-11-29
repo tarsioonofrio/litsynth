@@ -84,6 +84,19 @@ def cached(c, cache_dir, ttl_days: float = 30) -> bool:
     return any(cache_get(cache_dir, "s2", {"path": path, "fields": FIELDS}, ttl_days) for _, path in _paths(c))
 
 
+def citations(cands, cache_dir) -> dict[int, int]:
+    """{id: citações} dos artigos com DOI ou arXiv ID achados na base (consulta em lote)."""
+    prefetch(cands, cache_dir, ttl_days=7)
+    out = {}
+    for c in cands:
+        for _, path in _paths(c):
+            n = (cache_get(cache_dir, "s2", {"path": path, "fields": FIELDS}, 7) or {}).get("citationCount")
+            if n is not None:
+                out[c["id"]] = n
+                break
+    return out
+
+
 def _norm(p: dict | None) -> dict:
     if not p:
         return {"found": False}

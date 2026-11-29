@@ -5,7 +5,7 @@ from pathlib import Path
 from .. import record
 from . import answers, citations, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
 
-ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "sample", "check", "fetch", "snowball", "facets",
+ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "sample", "check", "fetch", "snowball", "facets",
            "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
@@ -18,6 +18,7 @@ study count                        total de resultados de cada consulta (piloto,
 study search                       baixa todos os resultados das consultas aprovadas
 study abstracts                    completa resumos que faltam (Scopus, Semantic Scholar, OpenAlex)
 study screen title|fulltext        dois modelos + desempate (--force ignora a amostra pendente)
+study select                       ficar só com os artigos mais importantes (o próximo /auto abre a escolha)
 study sample FASE                  sorteia a amostra para você conferir (CSV)
 study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
@@ -85,7 +86,10 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print) -> dict
     from ..tools.fetch.browser import BrowserAgent
     say(f"  inbox: {import_inbox(con, root, say)}")
     d = screen.decisions(con, study, "title", p.criteria_hash())
-    wanted = [r for r in screen.eligible(con, study, "title", p) if d.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    from .select import deferred
+    skip = deferred(con, study, p)
+    wanted = [r for r in screen.eligible(con, study, "title", p)
+              if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
     todo = [r for r in wanted if r["id"] not in have]
     agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"]) if todo else None
@@ -127,6 +131,12 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
             raise SystemExit(f"lit-review: {protocol.NO_SCOPUS}.")
         version, changed = protocol.approve(con, root, a.study, a.reason)
         say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
+        return
+    if a.action == "select":
+        from .guide import ask_selection
+        protocol.require(con, a.study)
+        ask_selection(con, a.study)
+        say("Chame /auto (ou lit-review auto) para escolher os artigos mais importantes.")
         return
     if a.action == "show":
         say(protocol.render(con, a.study))

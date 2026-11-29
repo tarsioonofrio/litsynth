@@ -457,8 +457,19 @@ sequência. Com a conferência ligada (`c`), pede aprovações, amostras no pró
 Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
+**Escolher os mais importantes** (opção `m` quando há muitos artigos; ou `study select` e depois `/auto`, com qualquer volume).
+Você escreve o que mais importa (ex.: `modelos de linguagem; resultados medidos em hardware`, ou Enter para usar só as perguntas
+de pesquisa). O Candidate dá nota de 0 a 2 pelo título e resumo; o Reviewer pontua uma amostra de 30 para medir a concordância.
+O código ordena: 70% aderência e 30% metadados (citações comparadas dentro do mesmo ano, publicado ou preprint, em quantas
+consultas apareceu), reservando vagas por pergunta e por ano. O Advisor recomenda quantos manter, e você decide: um número,
+`+12` força a entrada, `-7` a saída, `peso 0.8` muda o peso, `0` desfaz, `a` aprova. Nada disso repete as notas. A lista
+completa fica em `outputs/<estudo>/selection.html` (e `.csv`). Quem for excluído na leitura completa ou ficar sem PDF abre vaga
+para o próximo. Os demais aparecem como **não priorizados** (não são excluídos), e o relatório declara a regra e que a revisão
+não é exaustiva. Um resumo pode prometer mais que o artigo: confira a lista logo abaixo do corte.
+
 **Quando são muitos artigos** (mais de 200), o `/auto` para antes das etapas caras, mesmo no modo autônomo. Mostra quantos
-sobraram, quantos ficam a partir de cada ano e as chamadas a modelos que faltam. Você segue (`s`), recorta por ano (`a`,
+sobraram, quantos ficam a partir de cada ano e as chamadas a modelos que faltam. Você segue (`s`), fica com os mais
+importantes (`m`), recorta por ano (`a`,
 reaproveita o que já foi feito) ou escreve um critério mais restrito (refaz a triagem). O recorte vira uma versão nova do
 protocolo e o relatório o declara como mudança feita depois de ver os resultados. O limite é `checkpoint` no `protocol.json`
 (0 desliga).

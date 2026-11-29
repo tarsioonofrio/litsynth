@@ -20,7 +20,7 @@ from ..agents.survey import MAX_PAPER_CHARS, body_text
 from ..index import pdf_pages
 from ..llm import _extract_json
 from ..project import embedding_settings
-from . import answers, citations, flow, mapping, protocol, screen, search, slr, snowball
+from . import answers, citations, flow, mapping, protocol, screen, search, select, slr, snowball
 from .evidence import esc
 from .stability import copy_database
 
@@ -233,6 +233,29 @@ def _decisions(src: Source, study: str, found: Results) -> None:
             found.compare("decisions", what, r["decision"], got)
 
 
+def _priorities(src: Source, study: str, found: Results) -> None:
+    """As notas da seleção por prioridade são as que estão nas respostas gravadas?"""
+    calls = {c["id"]: c for c in record.read_calls(src.records)}
+    rows: dict = {}
+    for r in src.con.execute("SELECT * FROM answers WHERE study=? AND kind=? ORDER BY candidate_id, role, item", (study, select.KIND)):
+        rows.setdefault((r["candidate_id"], r["role"], r["version"]), []).append(r)
+    for (cid, role, _), group in rows.items():
+        what = f"priority scores paper {cid} role {role}"
+        got = None
+        for i in reversed(json.loads(group[0]["calls"] or "[]")):
+            try:
+                papers = select.Scores.model_validate_json(_extract_json(calls[i]["response"])).papers
+                paper = next(x for x in papers if x.id == cid)
+                got = {s.item.strip().upper(): str(max(0, min(s.score, 2))) for s in paper.scores}
+                break
+            except (ValueError, StopIteration, KeyError) as e:
+                obs.event("replay_priority_unreadable", call=i, error=type(e).__name__)
+        if got is None:
+            found.add("decisions", UNKNOWN, what, "no readable recorded model call")
+        else:
+            found.compare("decisions", what, {r["item"]: r["value"] for r in group}, {r["item"]: got.get(r["item"]) for r in group})
+
+
 def _workspace(src: Source, target: Path):
     """Cópia do banco com os PDFs apontando para onde estão nesta repetição."""
     con = copy_database(src.con, target)
@@ -407,6 +430,7 @@ def run(con, root: Path, study: str, given: Path | None = None, say=print) -> Pa
                          ("snowballing", lambda: _snowball(src, study, rep, tmp, found)),
                          ("listas do grafo", lambda: _citation_lists(src, study, rep, found)),
                          ("decisões", lambda: _decisions(src, study, found)),
+                         ("seleção por prioridade", lambda: _priorities(src, study, found)),
                          ("classificação, qualidade e extração", lambda: _answers(src, study, p, models, rep, tmp, found)),
                          ("textos", lambda: _texts(src, found)),
                          ("relatórios", lambda: _reports(src, study, p, cfg, rep, tmp, found))]

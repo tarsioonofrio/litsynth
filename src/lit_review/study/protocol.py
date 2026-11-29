@@ -64,6 +64,11 @@ class Protocol(BaseModel):
     pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
     checkpoint: int = 200  # /auto para e pergunta quando mais artigos que isto iriam para as etapas caras (0: nunca)
     deep_limit: int = 60  # SLR: estudos discutidos em detalhe na redação; os demais ficam nas tabelas (0: todos)
+    selection_limit: int = 0  # >0: só os N mais prioritários seguem para a leitura completa (study/select.py)
+    selection_weight: float = 0.7  # peso da aderência (notas do modelo); o resto são metadados
+    priorities: list[str] = Field(default_factory=list)  # o que a pessoa considera mais importante
+    force_in: list[int] = Field(default_factory=list)  # ids que a pessoa manda entrar na seleção
+    force_out: list[int] = Field(default_factory=list)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # SLR: campos do formulário de extração
@@ -203,6 +208,9 @@ def apply_user_queries(p: "Protocol", bases: tuple[str, ...]) -> None:
     p.queries = out
 
 
+SELECTION = ("selection_limit", "selection_weight", "priorities", "force_in", "force_out")  # só a pessoa define
+
+
 def propose(root: Path, study: str, methods: list[str] | None, request: str, model: str, log=None,
             previous: "Protocol | None" = None) -> Path:
     """`methods` None: o Advisor infere do texto. `previous`: o plano que está sendo ajustado (seus itens continuam válidos)."""
@@ -228,7 +236,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     if dropped := [k for k in asked if k not in p.known_papers]:
         obs.event("protocol_known_dropped", papers=dropped)
     defaults = Protocol(methods=p.methods, question="x")
-    for f in ("human_check", "pilot", "checkpoint", "deep_limit", "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("human_check", "pilot", "checkpoint", "deep_limit", *SELECTION, "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
@@ -286,8 +294,9 @@ def amendments(con, study: str) -> list[str]:
         if any(q not in after and q[0] not in gone for q in before) or any(q not in before for q in after):
             changes.append("search queries changed")
         for label, name in (("known papers", "known_papers"), ("inclusion or exclusion criteria", "criteria"),
-                            ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits")):
+                            ("priority selection rule", "selection"), ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits")):
             fields = {"criteria": ("question", "research_questions", "inclusion", "exclusion"), "years": ("year_from", "year_to"),
+                      "selection": SELECTION,
                       "limits": ("pilot", "max_per_query", "max_per_paper")}.get(name, (name,))
             if any(getattr(a, f) != getattr(b, f) for f in fields):
                 changes.append(f"{label} changed")
@@ -316,6 +325,10 @@ def render(con, study: str) -> str:
             L += [f"## {title}", *([f"- {prefix}{i}: {t}" for i, t in enumerate(items, 1)] or ["- none"]), ""]
     if any(p.picoc.model_dump().values()):
         L += ["## PICOC", *(f"- {k}: {v or '—'}" for k, v in p.picoc.model_dump().items()), ""]
+    if p.selection_limit:
+        L += ["## Priority selection", f"At most {p.selection_limit} records carried forward to full-text reading; weight of the fit "
+              f"scores: {p.selection_weight:.0%}. Forced in: {p.force_in or 'none'}; forced out: {p.force_out or 'none'}.",
+              *(f"- P{i}: {t}" for i, t in enumerate(p.priorities, 1)), ""]
     L += ["## Search strings written by the author", *(f"- `{q}`" for q in p.user_queries), ""] if p.user_queries else []
     L += ["## Queries", *(f"- {q.source}: `{q.query}`" + (" (adapted by the model)" if q.origin == "adapted" else "")
                           for q in p.queries), "",

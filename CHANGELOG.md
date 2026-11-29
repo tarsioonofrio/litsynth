@@ -3,6 +3,12 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- `/status` e o Advisor do chat passam a ver o estudo do `/auto` (registros, incluídos por fase, próximo passo); antes
+  viam só o fluxo antigo e diziam não haver plano.
+- O Advisor do chat recebe o que cada comando faz e as ações do `/study`, para orientar com o comando certo (ele não executa).
+- Seleção por prioridade (`m` na parada de volume, ou `study select`): notas pelo título e resumo, ordem e corte por regra
+  declarada (com metadados e citações do Semantic Scholar), quantidade recomendada pelo Advisor e decidida por você, com entrada
+  e saída forçadas. Os relatórios separam “não priorizados” de excluídos e declaram a revisão como não exaustiva.
 - Redação: o Advisor não escreve mais. Ele lê as fichas e as dúvidas do Candidate e orienta, depois lê o documento inteiro e pede
   mudanças no texto e na estrutura, que o Candidate aplica; as correções pedidas pelo Reviewer também são do Candidate.
 - A busca do fluxo antigo (`/run`) envia a chave do OpenAlex; recusa de acesso ou cota esgotada dizem como configurá-la.

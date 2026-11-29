@@ -359,7 +359,10 @@ def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dic
             raise SystemExit(f"lit-review: {len(pending)} artigos sem triagem por texto completo; rode study screen fulltext "
                              "(ou use study snowball --from title).")
     d = decisions(con, study, phase, crit)
-    rows = [r for r in eligible(con, study, phase, p) if d.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    from .select import deferred
+    skip = deferred(con, study, p)  # não priorizado não é expandido
+    rows = [r for r in eligible(con, study, phase, p)
+            if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     done = expanded(con, study)
     return [dict(r) for r in rows if any((r["id"], x) not in done for x in DIRECTIONS)]
 

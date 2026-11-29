@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidat
   PRIMARY KEY(study, kind, version, candidate_id, item, role));
 CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, human INTEGER,
   ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
+-- metadados usados na seleção por prioridade (citações nulas: não encontradas)
+CREATE TABLE IF NOT EXISTS metrics(candidate_id INTEGER PRIMARY KEY, citations INTEGER, source TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 -- repetições feitas para medir quanto as respostas mudam (study stability); não alteram o estudo
 CREATE TABLE IF NOT EXISTS stability(id INTEGER PRIMARY KEY, study TEXT, experiment TEXT, phase TEXT, version TEXT, rep INTEGER,
@@ -60,7 +62,7 @@ CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history BEGIN SE
 CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
 """
 
-HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "survey")
+HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "survey", "metrics")
 
 
 MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0"),
