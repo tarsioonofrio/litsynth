@@ -249,8 +249,6 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     def fake_stream(name, messages, meta=None, **kw):
         system, user = messages[0]["content"], messages[1]["content"]
         prompts.append(user)
-        if system == survey.EDIT_SYS:
-            return f"DECISION: APPROVE\n{survey.MARK}\n{survey.END}"
         if "comparative synthesis" in user:
             return "Overview [@P1].\n===\nSynthesis [@P1; @P2]."
         if "Answers to the research questions" in user:

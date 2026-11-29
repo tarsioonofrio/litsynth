@@ -86,6 +86,10 @@ def answer(system, user, state):
         return {"relevance": "core", "technique": "unit", "findings": [{"claim": "c", "quote": SENT}]}
     if system.startswith(survey.OUTLINE_SYS):
         return {"sections": [{"heading": "Units", "focus": "f", "papers": re.findall(r"^(P\d+) ", user, re.M)}]}
+    if system.startswith(survey.GUIDE_SYS):
+        return {"general": ["Compare units."]}
+    if system.startswith(survey.ORIENT_SYS):
+        return {"changes": []}
     if system.startswith(survey.CHECK_SYS):
         return {"problems": []}
     raise AssertionError(system[:80])
@@ -108,8 +112,6 @@ def world(tmp_path, monkeypatch):
         from lit_review.agents import survey
         state["calls"] += 1
         system = messages[0]["content"]
-        if system == survey.EDIT_SYS:
-            return f"DECISION: APPROVE\n{survey.MARK}\n{survey.END}"
         if "comparative synthesis" in messages[1]["content"]:
             return "Overview.\n===\nSynthesis."
         return "Text."

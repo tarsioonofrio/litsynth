@@ -354,7 +354,7 @@ verificações nem declare a instalação concluída com linhas obrigatórias em
 ## Fluxo
 Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (citação literal verificada)
-→ review (gate) → verify → synthesize (revisão em inglês: Candidate escreve → Advisor edita/reescreve → Reviewer revisa).
+→ review (gate) → verify → synthesize (revisão em inglês: Candidate escreve → Advisor lê e orienta → Candidate corrige → Reviewer revisa).
 
 ## Princípios
 - Cada papel usa um modelo hosted (pelo CLI oficial) ou local; embeddings também podem ser hosted.
@@ -428,12 +428,16 @@ Documento em inglês em `outputs/review.html` (fonte em `review.md`; mais `revie
    (listados no Apêndice A).
 2. **Sumário** por famílias de método em `outputs/outline.json`. No chat, `/outline` mostra (e `/outline <instruções>` refaz); dá para editar o
    arquivo antes de `/run synthesize`.
-3. O **Candidate** redige cada seção, com citações restritas aos artigos fornecidos ao modelo.
-4. O **Advisor** edita cada parte com liberdade total (aprova, acrescenta, corta ou reescreve) e, no fim, o documento inteiro,
-   podendo mudar a estrutura. Se a resposta vier cortada ou fora do formato, fica a versão anterior e o `run` avisa.
-5. O **Reviewer** confere cada parágrafo citado contra as fontes (e o código confere números). Defeitos voltam ao Advisor, em até
-   3 conferências; o que sobrar vai para `review_checks.html` e o documento é marcado como não aprovado por inteiro.
-6. Metodologia, tabelas comparativas, limitações, referências e apêndices são montados pelo código (o Advisor não os reescreve).
+3. O **Advisor** lê as fichas e as dúvidas que o Candidate registrou nelas (20 por vez) e orienta a redação.
+4. O **Candidate** redige cada seção seguindo a orientação, com citações restritas aos artigos fornecidos ao modelo, e anota
+   o que ficou em dúvida.
+5. O **Advisor** lê o documento inteiro, as dúvidas e as fichas e lista as mudanças por trecho e, se for o caso, de
+   estrutura (reordenar, juntar, dividir, renomear, criar ou remover seções); o **Candidate** as aplica. O Advisor não escreve
+   o texto. Uma reorganização que perderia artigos citados, resumo, introdução, conclusão ou respostas é recusada; se uma
+   mudança falhar, fica a versão anterior e o `run` avisa.
+6. O **Reviewer** confere cada parágrafo citado contra as fontes (e o código confere números). O Candidate corrige os defeitos,
+   em até 3 conferências; o que sobrar vai para `review_checks.html` e o documento é marcado como não aprovado por inteiro.
+7. Metodologia, tabelas comparativas, limitações, referências e apêndices são montados pelo código.
 
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
@@ -531,7 +535,7 @@ código; só entram em categoria respostas com citação achada no texto.
 `extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.
 
-Papéis na redação: o Candidate lê os artigos e escreve, o Advisor orienta e edita, o Reviewer revisa. Com mais de 30 estudos,
+Papéis na redação: o Candidate lê os artigos e escreve, o Advisor lê as fichas e o documento e orienta, o Reviewer revisa. Com mais de 30 estudos,
 o `/auto` pergunta antes de escrever quantos discutir em detalhe; o Advisor recomenda um número (vendo só as contagens) e você
 decide. Entram os de maior nota de qualidade (empate: o mais recente); os outros continuam nas tabelas de qualidade e de
 extração, e o relatório declara a regra. Sem passar pelo `/auto`, vale `deep_limit` do `protocol.json` (60; 0: todos).

@@ -38,9 +38,10 @@
 - Papéis (`[models]`, formato `provedor:modelo[@esforço]`; sem prefixo = broker local): Advisor `claude:sonnet`, Candidate
   `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Navegador só local; embeddings por padrão
   `builtin:bge-m3-int8` (FastEmbed na CPU, `embed_builtin.py`; decisão do usuário), com servidor ou hosted por configuração. Projetos antigos mantêm os modelos do próprio toml.
-- `synthesize` = revisão longa em inglês (`agents/survey.py`): Candidate lê e redige; Advisor edita cada parte e o documento
-  inteiro, com liberdade total dentro das regras de evidência; Reviewer confere cada parágrafo citado; defeitos voltam ao
-  Advisor (até 3 conferências). A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
+- `synthesize` = revisão longa em inglês (`agents/survey.py`). Decisão do usuário (29/11/2026; substitui a edição direta pelo
+  Advisor): o Advisor nunca escreve. O Candidate lê e anota dúvidas; o Advisor lê as fichas e dúvidas e orienta; o Candidate
+  redige; o Advisor lê o documento inteiro e as dúvidas e pede mudanças por trecho e de estrutura; o Candidate aplica; o Reviewer confere cada
+  parágrafo citado e o Candidate corrige (até 3 conferências). A qualidade ainda é desempatada pelo Advisor lendo o artigo. A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
 - Chat: colar parágrafos, Ctrl+J nova linha, Ctrl+C duas vezes sai, autocompletar, `/outline`, aviso de fila/pensando.
 - `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/lit-review/env` (ou `LIT_REVIEW_ENV`).
 - Teste real com hosted (1 artigo, 27/11): 18 min; o DeepSeek é o gargalo. Pendente: execução com o acervo completo.

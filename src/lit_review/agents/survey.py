@@ -1,8 +1,9 @@
 """Revisão de estado da arte (em inglês), escrita em partes e retomável.
 
-fichas (texto completo, citações conferidas) -> sumário (editável em outputs/outline.json) -> o Candidate redige cada parte ->
-o Advisor edita ou reescreve cada parte e, no fim, o documento inteiro -> o Reviewer confere cada parágrafo citado e os
-defeitos voltam ao Advisor (até MAX_CHECKS conferências) -> montagem (tabelas, metodologia e referências pelo código).
+fichas do Candidate (texto completo, citações conferidas, com dúvidas) -> o Advisor lê fichas e dúvidas e orienta -> sumário
+(editável em outputs/outline.json) -> o Candidate redige cada parte -> o Advisor lê o documento inteiro e as dúvidas e pede
+mudanças -> o Candidate as aplica -> o Reviewer confere cada parágrafo citado e o Candidate corrige os defeitos (até
+MAX_CHECKS conferências) -> montagem (tabelas, metodologia e referências pelo código). O Advisor nunca escreve o texto.
 
 No texto intermediário as citações são [@P<id>]; o código só aceita ids fornecidos ao modelo e numera no final.
 Cada chamada ao modelo fica na tabela `survey`, indexada pela entrada: repetir o comando continua de onde parou.
@@ -29,9 +30,9 @@ from .extract import locate_quote
 MAX_PAPER_CHARS = 150_000  # ~40k tokens; cabe com folga no contexto do modelo
 BATCH_PAPERS = 4  # artigos discutidos por chamada de redação
 NOTE_WORKERS = 4  # fichas pedidas ao mesmo tempo
-WHOLE_LIMIT = 260_000  # caracteres: acima disto o documento não cabe numa resposta do Advisor
-MAX_CHECKS = 3  # conferências do Reviewer: a primeira + 2 depois de correções do Advisor
-MARK, END = "===TEXT===", "===END==="
+GUIDE_PAPERS = 20  # fichas que o Advisor lê por vez
+WHOLE_LIMIT = 260_000  # caracteres: um documento maior é lido pelo Advisor em partes
+MAX_CHECKS = 3  # conferências do Reviewer: a primeira + 2 depois de correções do Candidate
 
 
 # ---------------------------------------------------------------- esquemas
@@ -70,6 +71,7 @@ class Note(BaseModel):
     limitations: str = ""
     findings: list[Finding] = Field(default_factory=list)
     criteria: list[Criterion] = Field(default_factory=list)
+    doubts: list[str] = Field(default_factory=list)
 
 
 class Section(BaseModel):
@@ -80,6 +82,37 @@ class Section(BaseModel):
 
 class Outline(BaseModel):
     sections: list[Section]
+
+
+class PaperGuide(BaseModel):
+    paper: str
+    instruction: str
+
+
+class Guidance(BaseModel):
+    general: list[str] = Field(default_factory=list)
+    papers: list[PaperGuide] = Field(default_factory=list)
+
+
+class Change(BaseModel):
+    block: int
+    instruction: str
+
+
+class Orientation(BaseModel):
+    changes: list[Change] = Field(default_factory=list)
+    structure: list[str] = Field(default_factory=list)
+
+
+class Part(BaseModel):
+    heading: str
+    blocks: list[int] = Field(default_factory=list)
+    write: str = ""  # texto novo a escrever no fim da seção
+
+
+class Plan(BaseModel):
+    sections: list[Part]
+    removed: list[int] = Field(default_factory=list)
 
 
 class Problem(BaseModel):
@@ -110,6 +143,8 @@ NOTE_SYS = """You read ONE scientific paper in full and write a structured readi
   precise and detailed; keep equations and numbers exactly as written; write "not reported" when the paper does not say.
 - findings: 4 to 10 key results or claims, each with `quote` = a sentence copied VERBATIM from the paper, and its page.
 - criteria: one item per numbered extraction field (n = its number). For answers yes/partial give a VERBATIM `quote`.
+- doubts: up to 3 specific things you are unsure about (an ambiguous result, a condition you could not find, how the paper
+  relates to the question); your editor will read them. Empty if none.
 Never use outside knowledge and never guess. """ + UNTRUSTED
 
 OUTLINE_SYS = """You design the thematic sections of a state-of-the-art survey, in English, from reading notes of the papers.
@@ -126,6 +161,10 @@ Rules:
   reported, say so. Attribute claims to the authors ("the authors report"); label your own inferences as such.
 - Do not compare hardware or accuracy numbers obtained under different conditions without saying so.
 - Plain Markdown prose; equations in $...$. Do not write a reference list. Do not use headings of level 1 or 2.
+- When you receive ADVISOR GUIDANCE, follow it where the material supports it; never add a fact only because the guidance
+  mentions it.
+- If you are unsure about something you wrote, add after the text one line per doubt starting with "DOUBT: " (these lines are
+  removed from the survey and read by your editor).
 """ + UNTRUSTED
 
 CHECK_SYS = """You are the independent Reviewer of a literature survey. You receive a PARAGRAPH with citation keys and the SOURCE
@@ -134,35 +173,42 @@ support, or that is attributed to the wrong paper. Copy the offending sentence i
 Statements explicitly labelled as the survey's own inference are acceptable if they follow from the sources.
 Return an empty list if the paragraph is supported. """ + UNTRUSTED
 
-EDIT_SYS = """You are the Advisor: the editor in charge of a rigorous state-of-the-art survey in formal English. A junior author
-(the Candidate) wrote a draft. You have total freedom over it: approve it as is, adjust, add, cut, reorganise or rewrite
-everything from scratch, with no commitment to the draft. Only the evidence rules bind you:
-- Use ONLY the material provided. No outside knowledge.
-- Cite with keys exactly like [@P12] or [@P12; @P30], right after the claim. Use only keys that appear in the draft or material.
-- Keep numbers, units, metrics and conditions exactly; label your own inferences; say when something is not reported.
-- Do not compare numbers obtained under different conditions without saying so.
-- Plain Markdown; equations in $...$; no reference list.
-""" + UNTRUSTED + f"""
-
-Answer in exactly this format, with nothing before it:
-DECISION: APPROVE or REWRITE
-{MARK}
-(the complete new text; empty if APPROVE)
-{END}"""
-
 FIX_SYS = WRITE_SYS + """
-You are the Advisor revising ONE paragraph after review. Fix every listed problem by correcting the claim from the sources,
-rewriting the paragraph or deleting the claim. Output only the revised paragraph."""
+You are revising ONE paragraph after review. Fix every listed problem by correcting the claim from the sources, rewriting the
+paragraph or deleting the claim. Output only the revised paragraph."""
 
+GUIDE_SYS = """You are the Advisor of a state-of-the-art survey. A junior author (the Candidate) read each paper and wrote a note,
+with doubts. You do NOT write the survey: you read the notes and doubts and guide the Candidate.
+- general: up to 6 instructions for the whole survey (framing, comparisons to make or avoid, terminology, evidence strength).
+- papers: only where it matters, one instruction per paper key: answer its doubts, point out what to check, stress or leave out.
+Base everything on the notes; never add facts from outside them. Write in English. """ + UNTRUSTED
 
-def parse_edit(raw: str, current: str) -> str | None:
-    """Texto escolhido pelo Advisor, ou None se a resposta estiver fora do formato ou cortada."""
-    m = re.search(r"DECISION:\W*(APPROVE|REWRITE)", raw, re.I)
-    if not m or MARK not in raw or END not in raw.split(MARK, 1)[1]:
-        return None
-    if m.group(1).upper() == "APPROVE":
-        return current
-    return raw.split(MARK, 1)[1].rsplit(END, 1)[0].strip() or None
+ORIENT_SYS = """You are the Advisor of a state-of-the-art survey. You read the document written by the Candidate, the Candidate's
+doubts and the reading notes. You do NOT rewrite anything: you list the changes the Candidate must make.
+The document is split into blocks marked [B1], [B2]... Return `changes`: block number and a precise instruction (what is wrong
+or missing and what to do), answering the doubts that concern the block. At most one entry per block; omit blocks that are good.
+`structure`: only when the organisation should change, instructions to reorder, merge, split, rename, add or remove sections or
+to move blocks between them, naming sections and blocks. Abstract, Introduction, Conclusion and "Answers to the research
+questions" keep their names and their text blocks.
+Ask only for what the notes support: unsupported claims, wrong attributions, non-comparable numbers compared, missing caveats,
+repetition, structure and clarity. Write in English. """ + UNTRUSTED
+
+STRUCTURE_SYS = """You are the Candidate reorganising your survey as your editor asked. You receive the current blocks (number,
+section, beginning of the text, papers cited) and the instructions. Return the NEW organisation:
+- sections: in order, each with `heading` and `blocks` (the numbers of the existing blocks it contains, in order). `write`: only
+  when new text is needed in that section, what to write there.
+- removed: numbers of blocks deleted because the instructions require it.
+Every block number appears exactly once, in a section or in `removed`. Never lose a paper: each cited paper must remain cited
+in some kept block. Abstract, Introduction, Conclusion and "Answers to the research questions" keep their heading and blocks.
+""" + UNTRUSTED
+
+REVISE_SYS = WRITE_SYS + """
+You are revising ONE block of the survey following your editor's instruction. Keep what the instruction does not touch. Output
+only the revised block, without its heading line."""
+
+PROTECTED = ("abstract", "introduction", "conclusion", "answers to the research questions")
+
+_DOUBT = re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?\**DOUBT\**[ \t]*:\**[ \t]*(.*)$")
 
 
 # ---------------------------------------------------------------- utilidades
@@ -232,7 +278,11 @@ class Writer:
         self.writer, self.reader, self.reviewer = models["writer"], models["reader"], models["reviewer"]
         self.editor = models["editor"]
         self.editor_warnings: list[str] = []
-        self.stats = {"invalid_citations": 0, "unverified_quotes": 0, "paragraphs_checked": 0, "revised": 0, "edited_by_advisor": 0}
+        self.stats = {"invalid_citations": 0, "unverified_quotes": 0, "paragraphs_checked": 0, "revised": 0, "changes_requested": 0,
+                      "changes_applied": 0, "restructured": 0}
+        self.doubts: list[tuple[str, str]] = []  # (onde, dúvida do Candidate)
+        self.general: list[str] = []  # orientações do Advisor
+        self.per_paper: dict[str, str] = {}
         self.open_issues: list[dict] = []
         self.skipped: list[str] = []
 
@@ -245,8 +295,9 @@ class Writer:
             model, system, user, schema, log=self.log, reasoning_effort=effort, max_tokens=12000).model_dump())
         return schema.model_validate(out)
 
-    def write(self, kind: str, system: str, user: str, model: str | None = None, max_tokens: int = 12000) -> str:
-        model = model or self.writer
+    def write(self, kind: str, system: str, user: str, about: str = "", max_tokens: int = 12000) -> str:
+        """Texto do Candidate, sem as linhas de dúvida (guardadas para o Advisor)."""
+        model = self.writer
 
         def make():
             meta: dict = {}
@@ -257,24 +308,14 @@ class Writer:
                 raise RuntimeError(f"redação ({kind}) vazia ou cortada: {meta} [artefatos: {art}]")
             return text
 
-        return self.cached(kind, [model, system, user], make)
+        raw = self.cached(kind, [model, system, user], make)
+        self.doubts += [(about or kind, d.strip()) for d in _DOUBT.findall(raw) if d.strip()]
+        return _DOUBT.sub("", raw).strip()
 
-    def edit(self, what: str, draft: str, material: str, max_tokens: int = 16000) -> str:
-        """O Advisor aprova ou reescreve `draft`. Se a resposta vier fora do formato ou cortada, o rascunho fica e é avisado."""
-        if not draft.strip():
-            return draft
-        user = f"PART: {what}\n\nDRAFT:\n{draft}\n\nMATERIAL:\n{material}"
-        for attempt in ("edit", "edit-retry"):
-            ask = user if attempt == "edit" else user + f"\n\nFollow the format exactly, ending with {END}."
-            raw = self.write(attempt, EDIT_SYS, ask, self.editor, max_tokens)
-            new = parse_edit(raw, draft)
-            if new is not None:
-                self.stats["edited_by_advisor"] += new != draft
-                return new
-        art = obs.capture("survey-edit-format", {"user.txt": user, "response.txt": raw})
-        self.editor_warnings.append(f"o Advisor não devolveu uma edição válida de '{what}'; ficou a versão anterior")
-        obs.event("survey_edit_invalid", part=what, artifact=str(art))
-        return draft
+    def advice(self, keys: list[str] = ()) -> str:
+        """Orientações do Advisor para colar num pedido de redação."""
+        lines = [*(f"- {g}" for g in self.general), *(f"- {k}: {self.per_paper[k]}" for k in keys if k in self.per_paper)]
+        return "ADVISOR GUIDANCE:\n" + "\n".join(lines) + "\n\n" if lines else ""
 
     def cite_checked(self, text: str, allowed: set[str]) -> str:
         text, bad = clean_citations(text, allowed)
@@ -372,6 +413,25 @@ class Writer:
                 raise
         return {key_of(p["id"]): done[p["id"]] for p in papers if p["id"] in done}
 
+    def compact(self, k: str, notes: dict, doubts: bool = False) -> str:
+        fields = ("technique", "evaluated_on", "hardware", "limitations", "findings", *(("relevance", "problem", "doubts") if doubts else ()))
+        return f"{k}: " + json.dumps({f: notes[k].get(f) for f in fields}, ensure_ascii=False)
+
+    def guide(self, notes: dict, papers: dict, frame: Frame) -> None:
+        """O Advisor lê as fichas e as dúvidas do Candidate, em lotes, e orienta a redação."""
+        keys = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
+        for i in range(0, len(keys), GUIDE_PAPERS):
+            part = keys[i:i + GUIDE_PAPERS]
+            listing = "\n".join(f"{papers[k]['title']} ({papers[k]['year']})\n{self.compact(k, notes, True)}" for k in part)
+            asked = f"Research questions: {'; '.join(self.study.research_questions)}\n" if self.study else ""
+            self.say(f"  orientação do Advisor: fichas {i + 1} a {i + len(part)} de {len(keys)}")
+            got = self.ask("guide", self.editor, GUIDE_SYS,
+                           f"Research question: {frame.question}\n{asked}\nREADING NOTES AND DOUBTS\n{listing}", Guidance)
+            self.general += [g.strip() for g in got.general if g.strip() and g.strip() not in self.general]
+            for g in got.papers:
+                if (key := g.paper.strip().lstrip("@")) in part and g.instruction.strip():
+                    self.per_paper[key] = g.instruction.strip()
+
     # ---- 2. sumário ----
     def outline(self, notes: dict, papers: dict, frame: Frame, instructions: str = "", regenerate: bool = False) -> list[Section]:
         path = self.out / "outline.json"
@@ -387,7 +447,8 @@ class Writer:
             if self.study:
                 instructions = f"{instructions} Organise the sections so that, together, they answer the research questions: " \
                                f"{'; '.join(self.study.research_questions)}".strip()
-            user = f"Research question: {frame.question}\n{'Author instructions: ' + instructions if instructions else ''}\n\nPAPERS:\n{listing}"
+            user = (f"Research question: {frame.question}\n{'Author instructions: ' + instructions if instructions else ''}\n\n"
+                    f"{self.advice()}PAPERS:\n{listing}")
             sections = self.ask("outline", self.writer, OUTLINE_SYS, user, Outline, "medium").sections
         placed: set[str] = set()
         for s in sections:  # cada artigo em uma única seção; ids desconhecidos saem
@@ -430,28 +491,23 @@ class Writer:
                     "idea and formulation, evaluation setup, quantitative results, limitations, and relation to the research "
                     "question. A related paper gets ONE paragraph (120-220 words). Do not repeat in every paragraph that some "
                     "evidence is missing; state it once per work. "
-                    f"Relevance: {', '.join(k + '=' + notes[k]['relevance'] for k in part)}. Cite every paper listed.\n\n{mats}")
-            text = self.write("discussion", WRITE_SYS, user)
+                    f"Relevance: {', '.join(k + '=' + notes[k]['relevance'] for k in part)}. Cite every paper listed.\n\n"
+                    f"{self.advice(part)}{mats}")
+            text = self.write("discussion", WRITE_SYS, user, s.heading)
             missing = [k for k in part if k not in cited_keys(text)]
             if missing:
-                text += "\n\n" + self.write("discussion-missing", WRITE_SYS, f"{user}\n\nWrite ONLY the paragraphs for: {', '.join(missing)}.")
+                text += "\n\n" + self.write("discussion-missing", WRITE_SYS,
+                                              f"{user}\n\nWrite ONLY the paragraphs for: {', '.join(missing)}.", s.heading)
             discussion.append(self.cite_checked(text, set(part)))
         compact = "\n".join(self.material(k, notes, papers, "", 0) for k in order)
         user = (f"Research question: {frame.question}\nSection: {s.heading}\nFocus: {s.focus}\n\nWrite two parts separated by a line "
                 "containing only === . Part 1: an overview of the section (150-300 words). Part 2: a comparative synthesis across the "
                 "papers (agreements, trade-offs, conflicting or non-comparable evidence, what remains open), 300-600 words, "
-                f"with no subheading.\n\n{compact}")
-        parts = re.split(r"\n\s*===+\s*\n", self.write("section-frame", WRITE_SYS, user), maxsplit=1)
+                f"with no subheading.\n\n{self.advice(order)}{compact}")
+        parts = re.split(r"\n\s*===+\s*\n", self.write("section-frame", WRITE_SYS, user, s.heading), maxsplit=1)
         overview, synthesis = (parts + [""])[:2] if len(parts) == 2 else ("", parts[0])
         allowed = set(order)
-        edited = []
-        for i, text in enumerate(discussion):
-            part = order[i * BATCH_PAPERS:(i + 1) * BATCH_PAPERS]
-            new = self.edit(f"section '{s.heading}', discussion of {', '.join(part)}", text, "\n".join(material[k] for k in part))
-            edited.append(self.cite_checked(new, set(part)))
-        overview, synthesis = (self.edit(f"section '{s.heading}', {name}", text, compact)
-                               for name, text in (("overview", overview), ("comparative synthesis", synthesis)))
-        return {"heading": s.heading, "overview": self.cite_checked(overview, allowed), "discussion": "\n\n".join(edited),
+        return {"heading": s.heading, "overview": self.cite_checked(overview, allowed), "discussion": "\n\n".join(discussion),
                 "synthesis": self.cite_checked(synthesis, allowed)}
 
     def background(self, notes: dict, papers: dict, frame: Frame) -> str:
@@ -468,13 +524,14 @@ class Writer:
             return ""
         ctx = "\n".join(f"### {k}: {h['title']} ({h['year']}){' p.' + str(h['page']) if h['page'] else ''}\n{h['text']}" for k, h in picked)
         text = self.write("background", WRITE_SYS, f"Research question: {frame.question}\n\nWrite the Background section (600-1000 "
-                          f"words): the concepts, notation and formulations a reader needs, strictly from these excerpts.\n\n{ctx}")
-        return self.cite_checked(self.edit("Background", text, ctx), {k for k, _ in picked})
+                          "words): the concepts, notation and formulations a reader needs, strictly from these excerpts.\n\n"
+                          f"{self.advice()}{ctx}", "Background")
+        return self.cite_checked(text, {k for k, _ in picked})
 
     def closing(self, sections: list[dict], frame: Frame, overview_counts: str) -> dict:
         digest = "\n\n".join(f"## {s['heading']}\n{s['synthesis']}" for s in sections)
         allowed = set(cited_keys(digest))
-        base = f"Research question: {frame.question}\n{overview_counts}\n\nSECTION SYNTHESES:\n{digest}\n\nTASK: "
+        base = f"Research question: {frame.question}\n{overview_counts}\n\n{self.advice()}SECTION SYNTHESES:\n{digest}\n\nTASK: "
         tasks = {
             "discussion": "Write a cross-cutting Discussion (600-1000 words) answering the research question as far as the evidence "
                           "allows, comparing families and stating the strength of the evidence.",
@@ -489,31 +546,137 @@ class Writer:
             tasks["answers"] = ("Write 'Answers to the research questions': one '### RQn' subsection per question, each answering it "
                                 "only as far as the evidence allows and saying how strong that evidence is, considering study quality."
                                 f"\n{numbered}\nSTUDY QUALITY (score out of {self.study.quality_max}): {self.study.quality_scores}")
-        out = {name: self.cite_checked(self.edit(name, self.write(name, WRITE_SYS, base + t), digest), allowed)
-               for name, t in tasks.items()}
+        out = {name: self.cite_checked(self.write(name, WRITE_SYS, base + t, name), allowed) for name, t in tasks.items()}
         abstract = self.write("abstract", WRITE_SYS, f"{base}Write the Abstract (150-250 words), with no citations.\n\n"
-                              f"DISCUSSION:\n{out['discussion']}")
-        abstract = self.edit("Abstract (no citations)", abstract, out["discussion"])
+                              f"DISCUSSION:\n{out['discussion']}", "Abstract")
         out["abstract"] = self.cite_checked(abstract, set()).strip()
         return out
 
-    # ---- 4. passagem final do Advisor pelo documento inteiro ----
+    # ---- 4. o Advisor lê o documento inteiro e o Candidate aplica as mudanças ----
     def whole(self, body: str, notes: dict, allowed: set[str]) -> str:
-        if len(body) > WHOLE_LIMIT:
-            self.editor_warnings.append("o documento é grande demais para a passagem final do Advisor; ficaram as partes já editadas")
-            obs.event("survey_whole_skipped", chars=len(body))
-            return body
-        material = "\n".join(f"{k}: " + json.dumps({f: notes[k][f] for f in ("technique", "evaluated_on", "hardware", "limitations",
-                                                                              "findings")}, ensure_ascii=False) for k in sorted(allowed))
-        new = self.edit("the WHOLE survey (keep '## ' section headings; do not number them)", body, material, max_tokens=64000)
-        return self.cite_checked(new, allowed)
+        blocks = [b.strip() for b in re.split(r"(?m)^(?=###? )", body) if b.strip()]
+        pieces: list[list[int]] = [[]]
+        size = 0
+        for i, b in enumerate(blocks):  # um documento grande é lido em partes seguidas
+            if pieces[-1] and size + len(b) > WHOLE_LIMIT:
+                pieces.append([])
+                size = 0
+            pieces[-1].append(i)
+            size += len(b)
+        doubts = "\n".join(f"- ({where}) {d}" for where, d in dict.fromkeys(self.doubts)) or "none"
+        changes: dict[int, list[str]] = {}
+        structure: list[str] = []
+        for n, piece in enumerate(pieces, 1):
+            text = "\n\n".join(f"[B{i + 1}]\n{blocks[i]}" for i in piece)
+            cited = sorted(set(cited_keys(text)) & allowed)
+            material = "\n".join(self.compact(k, notes) for k in cited)
+            part = f" (part {n} of {len(pieces)})" if len(pieces) > 1 else ""
+            got = self.ask("orient", self.editor, ORIENT_SYS,
+                           f"DOCUMENT{part}\n{text}\n\nCANDIDATE DOUBTS\n{doubts}\n\nREADING NOTES\n{material}", Orientation, "medium")
+            structure += [x.strip() for x in got.structure if x.strip() and x.strip() not in structure]
+            for c in got.changes:
+                if c.block - 1 in piece and c.instruction.strip():
+                    changes.setdefault(c.block - 1, []).append(c.instruction.strip())
+        self.stats["changes_requested"] = len(changes)
+        self.say(f"  o Advisor pediu mudanças em {len(changes)} de {len(blocks)} trechos")
+        for n, (i, asked) in enumerate(sorted(changes.items()), 1):
+            blocks[i] = self.apply(blocks, i, " ".join(asked), notes, allowed)
+            if n % 10 == 0 or n == len(changes):
+                self.say(f"  correções do Candidate: {n}/{len(changes)}")
+        if structure:
+            return self.restructure(blocks, structure, notes, allowed)
+        return "\n\n".join(blocks)
+
+    def restructure(self, blocks: list[str], instructions: list[str], notes: dict, allowed: set[str]) -> str:
+        """O Candidate reorganiza o documento como o Advisor pediu; um plano que perderia texto protegido ou artigos é recusado."""
+        sections, current = [], ""
+        for b in blocks:
+            if b.startswith("## "):
+                current = b.partition("\n")[0][3:].strip()
+            sections.append(current)
+        bodies = [b.partition("\n")[2].strip() if b.startswith("## ") else b for b in blocks]
+        listing = "\n".join(f"[B{i}] section “{s}” ({len(body.split())} words; cites {', '.join(dict.fromkeys(cited_keys(body))) or 'none'}): "
+                             f"{' '.join(body.split())[:200]}" for i, (s, body) in enumerate(zip(sections, bodies), 1))
+        user = "INSTRUCTIONS FROM YOUR EDITOR\n" + "\n".join(f"- {x}" for x in instructions) + f"\n\nBLOCKS\n{listing}"
+        self.say("  o Advisor pediu mudar a estrutura; o Candidate está reorganizando")
+        ask, why = user, ""
+        for _ in range(2):
+            try:
+                plan = self.ask("structure", self.writer, STRUCTURE_SYS, ask, Plan, "medium")
+            except httpx.TransportError:
+                raise
+            except Exception as e:  # noqa: BLE001  (sem o plano, o documento fica como está)
+                obs.error("survey.structure", e)
+                why = type(e).__name__
+                break
+            why = _plan_problem(plan, sections, bodies)
+            if not why:
+                break
+            obs.event("survey_structure_rejected", reason=why, plan=plan.model_dump())
+            ask = f"{user}\n\nYour previous plan was rejected: {why}. Return a corrected plan."
+        if why:
+            self.editor_warnings.append(f"a mudança de estrutura pedida não foi aplicada ({why})")
+            return "\n\n".join(blocks)
+        out = []
+        for part in plan.sections:
+            texts = [bodies[i - 1] for i in part.blocks if bodies[i - 1]]
+            if part.write.strip():
+                if new := self.compose(part, texts, notes, allowed):
+                    texts.append(new)
+            if texts:
+                out.append(f"## {part.heading.strip().lstrip('# ')}\n\n" + "\n\n".join(texts))
+        self.stats["restructured"] = 1
+        return "\n\n".join(out)
+
+    def compose(self, part: Part, texts: list[str], notes: dict, allowed: set[str]) -> str:
+        """Texto novo que a reorganização pediu numa seção."""
+        keys = [k for k in dict.fromkeys(re.findall(r"P\d+", part.write) + cited_keys("\n".join(texts))) if k in allowed]
+        context = "\n\n".join(texts)[:20_000]
+        user = (f"SECTION: {part.heading}\nWrite ONLY the new text requested for this section: {part.write}\n\n"
+                f"TEXT ALREADY IN THE SECTION:\n{context}\n\nSOURCES:\n" + "\n".join(self.compact(k, notes) for k in keys))
+        try:
+            new = self.write("compose", WRITE_SYS, user, part.heading)
+        except httpx.TransportError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            obs.error("survey.compose", e, section=part.heading)
+            self.editor_warnings.append(f"o texto novo pedido em '{part.heading}' não foi escrito ({type(e).__name__})")
+            return ""
+        return self.cite_checked(re.sub(r"(?m)^##?[ \t].*$\n?", "", new), allowed).strip()
+
+    def apply(self, blocks: list[str], i: int, instruction: str, notes: dict, allowed: set[str]) -> str:
+        """O Candidate reescreve um trecho; se falhar, fica o anterior e o relatório de execução avisa."""
+        block = blocks[i]
+        heading, _, text = block.partition("\n") if block.startswith("##") else ("", "", block)
+        section = next((b.partition("\n")[0] for b in reversed(blocks[:i + 1]) if b.startswith("## ")), "")
+        keys = [k for k in dict.fromkeys(cited_keys(block) + re.findall(r"P\d+", instruction)) if k in allowed]
+        material = "\n".join(self.compact(k, notes) for k in keys)
+        user = (f"SECTION: {section.lstrip('# ')}\n{heading}\nINSTRUCTION FROM YOUR EDITOR: {instruction}\n\n"
+                f"BLOCK:\n{text.strip()}\n\nSOURCES:\n{material}")
+        try:
+            new = self.write("revise", REVISE_SYS, user, section.lstrip("# "), max_tokens=32000)
+        except httpx.TransportError:
+            raise
+        except Exception as e:  # noqa: BLE001  (um trecho sem correção não derruba a revisão)
+            obs.error("survey.revise", e, section=section)
+            self.editor_warnings.append(f"uma mudança pedida em '{section.lstrip('# ')}' não foi aplicada ({type(e).__name__})")
+            return block
+        new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)  # o Candidate não cria nem repete seções
+        if heading.startswith("### ") and new.lstrip().startswith(heading):
+            new = new.lstrip()[len(heading):]
+        new = self.cite_checked(new, set() if "abstract" in section.lower() else allowed).strip()
+        if not new and text.strip():
+            self.editor_warnings.append(f"uma mudança pedida em '{section.lstrip('# ')}' voltou vazia; ficou o texto anterior")
+            return block
+        self.stats["changes_applied"] += new != text.strip()
+        return f"{heading}\n\n{new}".strip() if heading else new
 
     # ---- 5. revisão ----
     def sources(self, keys: list[str], paragraph: str, notes: dict, papers: dict) -> str:
         return "\n".join(self.material(k, notes, papers, paragraph[:1500], 4) for k in keys[:8])
 
     def review(self, body: str, notes: dict, papers: dict) -> str:
-        """Confere cada parágrafo citado; os com defeito voltam ao Advisor, até MAX_CHECKS conferências."""
+        """Confere cada parágrafo citado; o Candidate corrige os com defeito, até MAX_CHECKS conferências."""
         paras = re.split(r"\n\s*\n", body)
         heading, items = "", []
         for i, p in enumerate(paras):
@@ -563,7 +726,7 @@ class Writer:
                 fixed = None
                 if round_ < MAX_CHECKS:
                     fixed = safe(self.write, "fix", "fix", FIX_SYS,
-                                 f"PARAGRAPH:\n{paras[i]}\n\nPROBLEMS:\n{listing}\n\nSOURCES:\n{src}", self.editor)
+                                 f"PARAGRAPH:\n{paras[i]}\n\nPROBLEMS:\n{listing}\n\nSOURCES:\n{src}", where)
                 if not fixed:
                     self.open_issues.append({"section": where, "paragraph": paras[i],
                                              "problems": [f"{p.sentence}: {p.issue}" for p in problems]})
@@ -575,6 +738,25 @@ class Writer:
             if not pending:
                 break
         return "\n\n".join(p for p in paras if p.strip())
+
+
+def _plan_problem(plan: Plan, sections: list[str], bodies: list[str]) -> str:
+    """Por que o plano de reorganização não pode ser aplicado ("" se pode)."""
+    every = set(range(1, len(bodies) + 1))
+    used = [i for part in plan.sections for i in part.blocks]
+    if len(used) != len(set(used)) or set(used) & set(plan.removed) or set(used) | set(plan.removed) != every:
+        return "every block number must appear exactly once, in a section or in removed"
+    kept = {k for i in used for k in cited_keys(bodies[i - 1])}
+    if lost := sorted({k for body in bodies for k in cited_keys(body)} - kept):
+        return f"these papers would no longer be cited: {', '.join(lost)}"
+    new = {part.heading.strip().lstrip("# ").lower(): part.blocks for part in plan.sections}
+    for name in PROTECTED:
+        own = [i for i, s in enumerate(sections, 1) if s.lower() == name]
+        if own and not set(own) <= set(new.get(name, [])):
+            return f"the section “{name}” must keep its heading and blocks"
+    if sections and sections[0].lower() == "abstract" and plan.sections[0].heading.strip().lstrip("# ").lower() != "abstract":
+        return "the Abstract must come first"
+    return ""
 
 
 # ---------------------------------------------------------------- montagem (sem LLM)
@@ -615,7 +797,7 @@ def methodology(con, frame: Frame, counts: dict, models: dict) -> str:
          f"{counts['off']} as off-topic.", "", "**Inclusion criteria**", "", *[f"- {c}" for c in frame.inclusion], "",
          "**Exclusion criteria**", "", *[f"- {c}" for c in frame.exclusion], "", "**Search queries**", "",
          "| Source | Query | Results |", "|---|---|---|", *[f"| {s} | `{_cell(q)}` | {n} |" for s, q, n in unique], "",
-         f"Reading notes and drafting: `{models['writer']}`. Editing: `{models['editor']}`. Independent paragraph review: `{models['reviewer']}`."]
+         f"Reading notes and drafting: `{models['writer']}`. Guidance (reads and instructs, does not write): `{models['editor']}`. Independent paragraph review: `{models['reviewer']}`."]
     return "\n".join(L)
 
 
@@ -650,7 +832,7 @@ def _reference(i: int, p: dict, ref: str) -> str:
 # ---------------------------------------------------------------- execução
 
 def pick_models(cfg_models: dict) -> dict:
-    """Candidate lê e redige, Advisor edita, Reviewer confere."""
+    """Candidate lê e redige, Advisor orienta, Reviewer confere."""
     candidate = os.environ.get("CANDIDATE_MODEL") or cfg_models["candidate"]
     return {"reader": candidate, "writer": candidate, "editor": os.environ.get("ADVISOR_MODEL") or cfg_models["advisor"],
             "reviewer": os.environ.get("REVIEWER_MODEL") or cfg_models["reviewer"]}
@@ -751,6 +933,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     if not used:
         raise SystemExit("lit-review: nenhum artigo relevante após a leitura do texto completo.")
     sections = []
+    w.guide(notes, papers, frame)
     outline = w.outline(notes, papers, frame)
     materials = [w.section_material(s, notes, papers, frame) for s in outline]  # embeddings antes de carregar o modelo de redação
     background = None
@@ -785,21 +968,21 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
              *[(s["heading"], f"{s['overview']}\n\n{s['discussion']}\n\n### Synthesis\n\n{s['synthesis']}") for s in sections],
              *([("Answers to the research questions", extra["answers"])] if study else []),
              ("Discussion", extra["discussion"]), ("Research gaps and directions", extra["gaps"]), ("Conclusion", extra["conclusion"])]
-    say("  passagem final do Advisor pelo documento inteiro")
+    say("  o Advisor está lendo o documento inteiro")
     narrative = w.whole("\n\n".join(f"## {h}\n\n{t.strip()}" for h, t in draft if t.strip()), notes, set(used))
     narrative = w.review(narrative, notes, papers)
 
     limitations = "\n".join([  # na SLR, seleção e textos não obtidos já estão em `study.threats`
         *([] if study else [
             f"- {no_pdf} included or undecided records are not covered because their full text was not obtained (Appendix B).",
-            "- Screening, reading, writing, editing and review were performed by language models; no human double screening."]),
+            "- Screening, reading, writing, guidance and review were performed by language models; no human double screening."]),
         f"- Text came from the arXiv HTML (converted from the authors' LaTeX) for {from_html} works and from PDF text extraction "
         "for the others. Figures were not read; tables and equations may be garbled in PDF-extracted text.",
         f"- {len(w.open_issues)} paragraphs still carry reviewer or number-check warnings (see review_checks.md).",
         *([f"- {len(w.skipped)} papers could not be processed and are not covered: " + "; ".join(w.skipped)] if w.skipped else [])])
     ordered = [k for s in outline for k in s.papers]
     how = methodology(con, frame, counts, models) if not study else (
-        f"{study.methodology}\n\nReading notes and drafting: `{models['writer']}`. Editing: `{models['editor']}`. "
+        f"{study.methodology}\n\nReading notes and drafting: `{models['writer']}`. Guidance (reads and instructs, does not write): `{models['editor']}`. "
         f"Independent paragraph review: `{models['reviewer']}`.")
     comparison = tables(ordered, notes, papers, frame, task.extract_fields)
     if study:

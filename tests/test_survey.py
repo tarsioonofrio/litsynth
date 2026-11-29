@@ -46,38 +46,49 @@ def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
     con.execute("INSERT INTO candidates(id,title,year,status,source) VALUES(4,'Missing paper',2025,'maybe','x')")
     calls = []
 
+    guided: list[str] = []
+
     def fake_model(model, system, user, schema, log=None, **kw):
         calls.append(schema.__name__)
         if schema is survey.Frame:
             return schema(title="Separable Attention: A Survey", question="Can softmax be replaced?", field_labels=["Kernel"])
         if schema is survey.Note:
+            assert model == "c"
             return schema(relevance="off_topic" if "Unrelated" in user else "core", technique="kernel", findings=[
                 {"claim": "ok", "quote": SENT}, {"claim": "fake", "quote": "this sentence is not in the paper at all"}],
-                criteria=[{"n": 1, "answer": "yes", "quote": "not in the paper either, invented"}])
+                criteria=[{"n": 1, "answer": "yes", "quote": "not in the paper either, invented"}], doubts=["which precision?"])
+        if schema is survey.Guidance:
+            assert model == "a" and "which precision?" in user
+            guided.append(user)
+            return schema(general=["Separate kernels from hardware."], papers=[{"paper": "P1", "instruction": "Say precision is unknown."},
+                                                                               {"paper": "P99", "instruction": "invented"}])
         if schema is survey.Outline:
+            assert model == "c" and "Separate kernels from hardware." in user
             return schema(sections=[{"heading": "Kernel methods", "focus": "f", "papers": ["P1", "P99"]}])
+        if schema is survey.Orientation:
+            assert model == "a" and "is the gain measured?" in user and "READING NOTES" in user
+            blocks = dict(re.findall(r"\[B(\d+)\]\n(.*)", user))
+            group = next(int(n) for n, line in blocks.items() if line.startswith("### Group"))
+            return schema(changes=[{"block": group, "instruction": "Add the caveat about P1."}, {"block": 999, "instruction": "x"}])
         bad = "99.9%" in user.split("SOURCES:")[0]
         return schema(problems=[{"sentence": "99.9%", "issue": "unsupported"}] if bad else [])
 
-    editor_calls = []
+    revisions: list[str] = []
 
     def fake_stream(model, messages, meta=None, **kw):
         system, user = messages[0]["content"], messages[1]["content"]
-        if system == survey.EDIT_SYS:
-            assert model == "a"
-            editor_calls.append(user.split("\n")[0])
-            if "WHOLE survey" in user.split("\n")[0]:  # o Advisor reescreve o documento: nova seção e título
-                body = user.split("DRAFT:\n")[1].split("\n\nMATERIAL:")[0]
-                return f"DECISION: REWRITE\n{survey.MARK}\n{body}\n\n## Advisor outlook\n\nAdded by the editor [@P1].\n{survey.END}"
-            return f"DECISION: APPROVE\n{survey.MARK}\n{survey.END}"
-        assert model == ("a" if system == survey.FIX_SYS else "c")
+        assert model == "c"  # o Advisor nunca escreve
+        if system == survey.REVISE_SYS:
+            revisions.append(user)
+            return "## Invented section\n\nRevised with the caveat [@P1; @P55].\nDOUBT: still unsure"
         if system == survey.FIX_SYS:
             return "The authors report 12.5% lower perplexity " + re.search(r"\[@P\d+\]", user).group(0) + "."
         if "comparative synthesis" in user:
             return "Overview [@P1].\n===\nSynthesis [@P1; @P2; @P77]."
         if "detailed discussion" in user or "Write ONLY" in user:
+            assert "ADVISOR GUIDANCE:" in user and ("P1" not in user or "Say precision is unknown." in user)
             first = re.search(r"### (P[0-9]+):", user).group(1)
-            return f"### Group\n\nThe authors claim 99.9% gains [@{first}]."
+            return f"### Group\n\nThe authors claim 99.9% gains [@{first}].\n\n**DOUBT:** is the gain measured?"
         return "Text [@P1]." if "Abstract" not in user else "An abstract."
 
     monkeypatch.setattr(survey, "chat_model", fake_model)
@@ -95,8 +106,10 @@ def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
     assert "Missing paper" in doc and "Unrelated vision application (2024)" in doc
     assert re.search(r"^\[1\] Silva A\.", doc, re.M) and "silva2024_1" in (tmp_path / "outputs" / "review.bib").read_text()
     assert json.loads((tmp_path / "outputs" / "outline.json").read_text())["sections"][1]["papers"] == ["P2"]
-    assert "Advisor outlook" in doc and "Approved by the independent reviewer" in doc and res["editor_warning"] == ""
-    assert any("WHOLE survey" in c for c in editor_calls) and len(editor_calls) > 5
+    assert "Revised with the caveat" in doc and "Invented section" not in doc and "DOUBT" not in doc and "P55" not in doc
+    assert "Approved by the independent reviewer" in doc and res["editor_warning"] == ""
+    assert res["changes_requested"] == 1 and res["changes_applied"] == 1 and len(guided) == 1
+    assert "INSTRUCTION FROM YOUR EDITOR: Add the caveat about P1." in revisions[0] and "invented" not in revisions[0]
     heads = re.findall(r"^## (.+)$", doc, re.M)
     assert heads[:3] == ["Abstract", "1. Introduction", "2. Review methodology"]
     assert heads.index(next(h for h in heads if "Comparative analysis" in h)) < heads.index(next(h for h in heads if "Conclusion" in h))
@@ -105,8 +118,64 @@ def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
     assert len(calls) == n  # tudo veio do cache
 
 
-def test_edicao_do_advisor_exige_formato_completo():
-    ok = f"DECISION: REWRITE\n{survey.MARK}\nnew\n{survey.END}"
-    assert survey.parse_edit(ok, "old") == "new"
-    assert survey.parse_edit(f"DECISION: APPROVE\n{survey.MARK}\n{survey.END}", "old") == "old"
-    assert survey.parse_edit(f"DECISION: REWRITE\n{survey.MARK}\ncut off", "old") is None
+def test_documento_grande_e_lido_em_partes_e_falha_preserva_o_texto(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    seen: list[str] = []
+
+    def advisor(model, system, user, schema, **kw):
+        seen.append(user)
+        first = int(re.search(r"\[B(\d+)\]", user).group(1))
+        return schema(changes=[{"block": first, "instruction": "tighten"}])
+
+    def candidate(model, messages, meta=None, **kw):
+        if "Alpha" in messages[1]["content"]:
+            raise RuntimeError("cota")
+        return "Shorter."
+
+    monkeypatch.setattr(survey, "chat_model", advisor)
+    monkeypatch.setattr(survey, "chat_stream", candidate)
+    monkeypatch.setattr(survey, "WHOLE_LIMIT", 30)
+    w = survey.Writer(con, tmp_path, Task(question="q"), {"reader": "c", "writer": "c", "editor": "a", "reviewer": "r"}, lambda *a: None)
+    out = w.whole("## One\n\nAlpha text that is long.\n\n## Two\n\nBeta text that is long.", {}, set())
+    assert len(seen) == 2 and "part 2 of 2" in seen[1]
+    assert out == "## One\n\nAlpha text that is long.\n\n## Two\n\nShorter." and "não foi aplicada" in w.editor_warnings[0]
+
+
+def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
+    con = connect(tmp_path / "x.db")
+    doc = ("## Abstract\n\nShort.\n\n## Linear units\n\nLinear [@P1].\n\n## Lookup units\n\nLookup [@P2].\n\n"
+           "### Synthesis\n\nBoth are cheap [@P2].\n\n## Conclusion\n\nDone.")
+    plans = [
+        {"sections": [{"heading": "Abstract", "blocks": [1]}], "removed": [2, 3, 4, 5]},  # perderia artigos: recusado
+        {"sections": [{"heading": "Abstract", "blocks": [1]},
+                      {"heading": "Hardware units", "blocks": [3, 2], "write": "Compare them [P1] [P2]."},
+                      {"heading": "Conclusion", "blocks": [5]}], "removed": [4]},
+    ]
+    asked: list[str] = []
+
+    def model(name, system, user, schema, **kw):
+        if schema is survey.Orientation:
+            assert name == "a"
+            return schema(structure=["Merge the two unit sections and drop the synthesis."])
+        assert name == "c" and schema is survey.Plan
+        asked.append(user)
+        return schema(**plans[min(len(asked), len(plans)) - 1])
+
+    def candidate(name, messages, meta=None, **kw):
+        assert name == "c"
+        return "## Extra\n\nCompared side by side [@P1; @P2; @P9].\nDOUBT: units differ"
+
+    monkeypatch.setattr(survey, "chat_model", model)
+    monkeypatch.setattr(survey, "chat_stream", candidate)
+    notes = {k: {} for k in ("P1", "P2")}
+    w = survey.Writer(con, tmp_path, Task(question="q"), {"reader": "c", "writer": "c", "editor": "a", "reviewer": "r"}, lambda *a: None)
+    out = w.whole(doc, notes, {"P1", "P2"})
+    assert "rejected: these papers would no longer be cited: P1, P2" in asked[1]
+    assert out == ("## Abstract\n\nShort.\n\n## Hardware units\n\nLookup [@P2].\n\nLinear [@P1].\n\n"
+                   "Compared side by side [@P1; @P2].\n\n## Conclusion\n\nDone.")
+    assert w.stats["restructured"] == 1 and not w.editor_warnings
+
+    plans[:] = [{"sections": [{"heading": "Summary", "blocks": [1, 2, 3, 4, 5]}]}]  # renomeia o resumo: sempre recusado
+    con.execute("DELETE FROM survey")
+    asked.clear()
+    assert w.whole(doc, notes, {"P1", "P2"}) == doc and "estrutura pedida não foi aplicada" in w.editor_warnings[-1]

@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Redação: o Advisor não escreve mais. Ele lê as fichas e as dúvidas do Candidate e orienta, depois lê o documento inteiro e pede
+  mudanças no texto e na estrutura, que o Candidate aplica; as correções pedidas pelo Reviewer também são do Candidate.
 - A busca do fluxo antigo (`/run`) envia a chave do OpenAlex; recusa de acesso ou cota esgotada dizem como configurá-la.
   O modelo de `.env` (projeto e `.env.example`) lista as chaves atuais, e o `doctor` confere a do OpenAlex.
 - README: como obter as chaves do Scopus, do Semantic Scholar e do OpenAlex, para a pessoa e para o agente.
