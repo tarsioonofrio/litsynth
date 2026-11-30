@@ -696,7 +696,7 @@ class Guide:
             for year in sorted(years, reverse=True)[:6]:
                 total += years[year]
                 self.say(f"  de {year} em diante: {total}")
-        self.say("\n".join(workload.remaining(self.con, study, p, rows, phase)))
+        self.say("\n".join(workload.remaining(self.con, study, p, rows, phase, self.models["B"] == "none")))
         self.quota(study, p)
         options = {"s": f"seguir com os {n}", "m": "ficar com os mais importantes (título, resumo e metadados)",
                    "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
@@ -979,7 +979,8 @@ class Guide:
                     search.fill_abstracts(con, rows, say)
             d = screen.decisions(con, study, arg, p.criteria_hash())
             n = sum("final" not in d.get(r["id"], {}) for r in screen.eligible(con, study, arg, p))
-            self.go(f"Vou triar {n} artigos por {'título e resumo' if arg == 'title' else 'texto completo'} (dois modelos + desempate).")
+            self.go(f"Vou triar {n} artigos por {'título e resumo' if arg == 'title' else 'texto completo'} ("
+                    + ("um modelo, sem revisor)." if models["B"] == "none" else "dois modelos + desempate)."))
             while True:
                 res = screen.screen(con, study, p, arg, models, say, force=force)
                 say(f"  {res}")

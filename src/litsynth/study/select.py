@@ -171,7 +171,7 @@ def score(con, study: str, p: Protocol, models: dict, rows: list, say=print, wor
     ids = sorted(scored)
     sample = set(random.Random(p.seed).sample(ids, min(SAMPLE, len(ids))))
     need = SAMPLE if len(ids) >= SAMPLE else len(ids)
-    if len(second) < need and models.get("B"):
+    if len(second) < need and models.get("B") not in (None, "none"):
         todo = [r for r in rows if r["id"] in sample and r["id"] not in second][:need - len(second)]
         if todo:
             run("B", todo, "amostra do segundo avaliador")

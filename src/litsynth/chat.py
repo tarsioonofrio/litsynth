@@ -79,7 +79,7 @@ class Chat:
         self.con = connect(names.database(root))
         self.model = os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
         os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
-        os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+        os.environ.setdefault("REVIEWER_MODEL", backends.checker(cfg["models"]))
         self.ask = input  # a tela cheia (tui.py) troca pela própria pergunta
         self.can_edit = True  # se um comando pode abrir o editor no terminal
 

@@ -164,6 +164,20 @@ def answers_of(con, study: str, kind: str) -> list[int]:
     return [r[0] for r in con.execute("SELECT DISTINCT candidate_id FROM answers WHERE study=? AND kind=?", (study, kind))]
 
 
+def without_reviewer(need: dict) -> dict:
+    """Sem revisor: não há segundo voto, desempate nem amostra de prioridade; as conferências passam ao Advisor."""
+    out = {}
+    for stage, roles in need.items():
+        roles = dict(roles)
+        second = roles.pop("B", 0)
+        if stage in ("title", "fulltext"):
+            roles.pop("C", None)
+        elif stage in ("extraction", "writing") and second:
+            roles["C"] = roles.get("C", 0) + second
+        out[stage] = roles
+    return out
+
+
 def usage(need: dict, models: dict, caps: list) -> dict[str, tuple[float | None, float | None, float]]:
     """{provedor: (janelas no melhor caso, no pior, caracteres)}; None = não se sabe."""
     out: dict[str, list] = {}
@@ -245,9 +259,12 @@ def report(con, root, study: str, p: Protocol, models: dict, limits: list[int] |
     size, measured = sizes(root)
     caps = capacity()
     total, _ = remaining(con, study, p, None, size)
+    solo = models.get("B") == "none"
     wanted = limits or [*SCOPES, *([p.selection_limit] if p.selection_limit else [])]
     scopes = [*sorted({n for n in wanted if 0 < n < total}), None]
     needs = [(limit, *remaining(con, study, p, limit, size)) for limit in scopes]
+    if solo:
+        needs = [(limit, n, without_reviewer(need)) for limit, n, need in needs]
     biggest = needs[-1][2]
     providers = [k for k in NAMES if k in usage(biggest, models, caps)]
     if not providers:
@@ -341,7 +358,9 @@ def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: 
     muda o consumo, a mesma conta para outras quantidades."""
     size, measured = sizes(root)
     limit = p.selection_limit if limit is None else limit
-    part = lambda n: _stage_need(con, study, p, name, size, n, records)  # noqa: E731
+    def part(n):
+        volume, need, available = _stage_need(con, study, p, name, size, n, records)
+        return volume, without_reviewer(need) if models.get("B") == "none" else need, available
     keep = lambda need: {k: v for k, v in need.items() if k in PARTS[name] and sum(v.values()) >= 1}  # noqa: E731
     volume, need, available = part(limit)
     need = keep(need)

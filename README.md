@@ -394,6 +394,11 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 Com só um programa disponível, o projeto novo distribui os papéis nele. Só com o Codex: Advisor `codex:gpt-6.1-terra@high`, Candidate
 e Reviewer `codex:gpt-6-luna@high`.
 
+**Sem revisor** (`reviewer = "none"`): oferecido ao criar o projeto quando só um programa está pronto, ou escrito no
+`litsynth.toml`. Triagem e qualidade passam a ter uma avaliação, sem desempate (dúvida no resumo segue para a leitura completa);
+o Advisor confere as citações da extração e do texto; os relatórios declaram que não houve segundo avaliador. Gasta bem menos
+cota, mas erros ocasionais deixam de aparecer como divergência. A troca no meio do estudo fica registrada.
+
 Troque em `[models]` no `litsynth.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
 mantêm os modelos antigos até você editar o arquivo.
 

@@ -18,6 +18,7 @@ from .search import records, runs
 
 PHASES = ("title", "fulltext")
 BATCH, WORKERS = 10, 4
+SINGLE = "único"  # decisão final de um só avaliador (projeto sem revisor): regra do código
 
 
 class Vote(BaseModel):
@@ -90,7 +91,7 @@ def eligible(con, study: str, phase: str, p: Protocol) -> list:
 
 
 def _save(con, study, phase, crit, cid, role, model, v, quote_ok=None) -> None:
-    calls = None if model == "acordo" else record.attached()  # acordo é regra do código, não resposta de um modelo
+    calls = None if model in ("acordo", SINGLE) else record.attached()  # regras do código, não respostas de um modelo
     con.execute("INSERT OR REPLACE INTO decisions(study,phase,crit,candidate_id,role,model,decision,criterion,reason,quote,quote_ok,calls) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (study, phase, crit, cid, role, model, v.decision, v.criterion, v.reason,
                                                     getattr(v, "quote", None), quote_ok, calls))
@@ -149,7 +150,8 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
     crit, plan = p.criteria_hash(), plan_text(p)
     rows = {r["id"]: r for r in eligible(con, study, phase, p)}
     errors = 0
-    for role in ("A", "B"):
+    solo = models.get("B") == backends.NO_REVIEWER
+    for role in ("A",) if solo else ("A", "B"):
         have = decisions(con, study, phase, crit)
         todo = [r for r in rows.values() if role not in have.get(r["id"], {})]
         if not todo:
@@ -187,6 +189,13 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
     disputed = []
     for cid, r in rows.items():
         d = have.get(cid, {})
+        if solo and "final" not in d and "A" in d and "B" not in d:  # quem já teve dois votos segue a regra dos dois
+            a = d["A"]
+            unsure = a["decision"] == "unsure"  # dúvida pelo resumo: segue para a leitura completa
+            v = Ruling(decision="include" if unsure else a["decision"], criterion="" if unsure else a["criterion"] or "",
+                       reason=(a["reason"] or "") + (" (unsure: carried forward)" if unsure else ""))
+            _save(con, study, phase, crit, cid, "final", SINGLE, v)
+            continue
         if "final" in d or not {"A", "B"} <= d.keys():
             continue
         a, b = d["A"], d["B"]

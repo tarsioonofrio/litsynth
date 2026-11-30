@@ -17,13 +17,14 @@ def prepare(here: Path, ask=input, say=print) -> tuple[Path, str | None] | None:
             say("Entre na pasta que quer usar e rode litsynth de novo.")
             return None
         say("Verificando os programas de modelos...")
-        models, notes = accounts.choose_models(accounts.detect())
+        states = accounts.detect()
+        models, notes = accounts.choose_models(states)
         if not models:
             say("Nenhum programa de modelos está pronto. Rode litsynth setup para ver como instalar e entrar:")
             for note in notes[1:]:
                 say(f"  {note}")
             return None
-        root = project.init(here, models=models)
+        root = project.init(here, models=accounts.offer_solo(states, models, ask))
         say(f"Projeto criado em {root}.")
     return root, first_message(root)
 

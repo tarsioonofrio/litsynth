@@ -39,21 +39,22 @@ def estimate(p: Protocol, records: int) -> list[str]:
     return out
 
 
-def remaining(con, study: str, p: Protocol, rows: list, phase: str) -> list[str]:
+def remaining(con, study: str, p: Protocol, rows: list, phase: str, solo: bool = False) -> list[str]:
     """Chamadas a modelos que faltam para estes artigos (máximos: nem todo item gera conferência ou desempate)."""
     from .slr import versions
     n = len(rows)
+    each = 1 if solo else 2  # avaliadores por artigo
     ids = {r["id"] for r in rows}
     out = []
     if phase == "title":
-        out.append(f"  texto completo: baixar {n} PDFs e {2 * n} leituras, mais os desempates")
+        out.append(f"  texto completo: baixar {n} PDFs e {each * n} leituras" + ("" if solo else ", mais os desempates"))
     if "mapping" in p.methods:
         out.append(f"  mapeamento: leitura e classificação de {n} artigos")
     if "review" in p.methods:
         v = versions(p)
-        graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")]
+        graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")[:each]]
         extracted = ids & set(answers.load(con, study, "extraction", v["extraction"]))
-        if left := 2 * n - sum(map(len, graded)):
+        if left := each * n - sum(map(len, graded)):
             out.append(f"  qualidade: {left} leituras")
         if left := n - len(extracted):
             out.append(f"  extração: {left} leituras e até {left * len(p.extraction)} conferências do Reviewer")

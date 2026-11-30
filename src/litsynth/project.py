@@ -101,6 +101,8 @@ def load(root: Path) -> dict:
         os.environ.pop(k, None)
     obs.register_secrets({k: v for k, v in dotenv_values(root / ".env").items() if v})
     cfg = tomllib.loads(names.config(root).read_text())
+    if str(cfg.get("models", {}).get("reviewer", "x")).strip().lower() in ("", "none", "nenhum"):
+        cfg["models"]["reviewer"] = "none"
     for f in cfg.get("env", {}).get("files", []):
         load_dotenv(Path(f).expanduser())  # não sobrescreve o que o projeto já definiu
         obs.register_secrets({k: v for k, v in dotenv_values(Path(f).expanduser()).items() if v})  # mascara em logs, qualquer nome

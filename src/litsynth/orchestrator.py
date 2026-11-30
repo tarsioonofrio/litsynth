@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from . import names, obs
+from . import backends, names, obs
 from .agents import advisor
 from .db import connect
 
@@ -27,7 +27,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
     _, task, _ = cur
     os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
     os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
-    os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+    os.environ.setdefault("REVIEWER_MODEL", backends.checker(cfg["models"]))
 
     def log(model, prompt, resp, secs):
         con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES(?,?,?,?,?,?)",

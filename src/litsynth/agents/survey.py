@@ -795,7 +795,7 @@ def methodology(con, frame: Frame, counts: dict, models: dict) -> str:
          f"{counts['off']} as off-topic.", "", "**Inclusion criteria**", "", *[f"- {c}" for c in frame.inclusion], "",
          "**Exclusion criteria**", "", *[f"- {c}" for c in frame.exclusion], "", "**Search queries**", "",
          "| Source | Query | Results |", "|---|---|---|", *[f"| {s} | `{_cell(q)}` | {n} |" for s, q, n in unique], "",
-         f"Reading notes and drafting: `{models['writer']}`. Guidance (reads and instructs, does not write): `{models['editor']}`. Independent paragraph review: `{models['reviewer']}`."]
+         f"Reading notes and drafting: `{models['writer']}`. Guidance (reads and instructs, does not write): `{models['editor']}`. {_who_checks(models)}"]
     return "\n".join(L)
 
 
@@ -832,8 +832,17 @@ def _reference(i: int, p: dict, ref: str) -> str:
 def pick_models(cfg_models: dict) -> dict:
     """Candidate lê e redige, Advisor orienta, Reviewer confere."""
     candidate = os.environ.get("CANDIDATE_MODEL") or cfg_models["candidate"]
-    return {"reader": candidate, "writer": candidate, "editor": os.environ.get("ADVISOR_MODEL") or cfg_models["advisor"],
-            "reviewer": os.environ.get("REVIEWER_MODEL") or cfg_models["reviewer"]}
+    advisor = os.environ.get("ADVISOR_MODEL") or cfg_models["advisor"]
+    reviewer = os.environ.get("REVIEWER_MODEL") or cfg_models["reviewer"]
+    return {"reader": candidate, "writer": candidate, "editor": advisor,
+            "reviewer": backends.checker({"reviewer": reviewer, "advisor": advisor})}  # sem revisor, o Advisor confere
+
+
+def _who_checks(models: dict) -> str:
+    if models["reviewer"] == models["editor"]:
+        return (f"Paragraph citation check: `{models['reviewer']}`, the same model that guides the writing; there is no separate "
+                "reviewer.")
+    return f"Independent paragraph review: `{models['reviewer']}`."
 
 
 def insert_fixed(body: str, fixed: list[tuple[str, str, str]]) -> str:
@@ -985,7 +994,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     ordered = [k for s in outline for k in s.papers]
     how = methodology(con, frame, counts, models) if not study else (
         f"{study.methodology}\n\nReading notes and drafting: `{models['writer']}`. Guidance (reads and instructs, does not write): `{models['editor']}`. "
-        f"Independent paragraph review: `{models['reviewer']}`.")
+        f"{_who_checks(models)}")
     comparison = tables(ordered, notes, papers, frame, task.extract_fields)
     if study:
         comparison = f"{study.tables}\n\n{comparison}"

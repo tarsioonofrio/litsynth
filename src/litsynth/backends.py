@@ -50,6 +50,15 @@ class _LimitReached(BackendError):
 
 # ---------------------------------------------------------------- cota do Claude
 
+NO_REVIEWER = "none"  # [models] reviewer: sem segundo avaliador (escolha da pessoa, declarada nos relatórios)
+
+
+def checker(models: dict) -> str:
+    """Quem confere citações e parágrafos: o Reviewer ou, sem ele, o Advisor. Aceita {"B", "C"} ou os nomes dos papéis."""
+    reviewer = models.get("B", models.get("reviewer"))
+    return reviewer if reviewer != NO_REVIEWER else models.get("C", models.get("advisor"))
+
+
 QUOTA_DEFAULT = 80  # % da janela de 5 h a partir do qual as chamadas esperam; a sobra fica para o resto do seu uso
 RESET_MARGIN = 60  # segundos depois do horário informado de renovação
 _quota = {"max": QUOTA_DEFAULT / 100, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0}
@@ -311,6 +320,8 @@ def _stagger(provider: str) -> None:
 
 
 def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
+    if spec == NO_REVIEWER:  # quem chama tem de pular o segundo avaliador; nunca virar um modelo local
+        raise BackendError("este projeto está sem revisor ([models] reviewer = \"none\"); esta etapa pediu um")
     waits = iter(RETRY_WAITS)
     while True:
         if parse(spec)[0] == "claude":

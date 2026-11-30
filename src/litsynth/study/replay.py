@@ -216,6 +216,11 @@ def _decisions(src: Source, study: str, found: Results) -> None:
             a, b = (by.get((r["phase"], r["crit"], r["candidate_id"], role)) for role in ("A", "B"))
             found.compare("decisions", what, (r["decision"],) * 2, tuple(x["decision"] if x else None for x in (a, b)))
             continue
+        if r["model"] == screen.SINGLE:
+            a = by.get((r["phase"], r["crit"], r["candidate_id"], "A"))
+            expected = None if not a else "include" if a["decision"] == "unsure" else a["decision"]
+            found.compare("decisions", what, r["decision"], expected)
+            continue
         used = [calls[i] for i in json.loads(r["calls"] or "[]") if i in calls and "response" in calls[i]]
         if not used:
             found.add("decisions", UNKNOWN, what, "no recorded model call")
@@ -285,7 +290,7 @@ def _recorded_models(con, calls: dict, study: str, kind: str, version: str, cid:
                        (study, kind, version, cid)).fetchall()
     by = {r["role"]: r["model"] for r in rows}
     if kind == "quality":
-        found = {"A": by.get("A"), "B": by.get("B")}  # o resultado é calculado pelo código
+        found = {"A": by.get("A"), "B": by.get("B") or "none"}  # o resultado é calculado pelo código; sem B, um só avaliou
     else:
         found = {"A": by.get("final")}
         if kind == "extraction":  # o Reviewer confere sem gravar resposta própria: está nas chamadas ligadas

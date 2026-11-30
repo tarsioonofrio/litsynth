@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .. import obs, record
+from .. import backends, obs, record
 from ..agents.review import Verdict
 from ..agents.survey import StudyReport, write_survey
 from ..export import bibkey
@@ -122,13 +122,15 @@ def disagreement(con, study: str, p: Protocol, ids: set[int]) -> str:
     """Frase para o resumo e as limitações: quanto os dois avaliadores divergiram."""
     a, b = (answers.load(con, study, "quality", versions(p)["quality"], role) for role in ("A", "B"))
     pairs = [(c, a[c][i]["value"], b[c][i]["value"]) for c in sorted(ids) if c in a and c in b for i in a[c] if i in b[c]]
+    alone = len(ids & (set(a) - set(b)))
+    one = (f"Quality was assessed by a single model, without a second assessor, for {alone} of {len(ids)} studies." if alone else "")
     if not pairs:
-        return ""
+        return one
     diff = [x for x in pairs if x[1] != x[2]]
     opposite = sum({x[1], x[2]} == {"yes", "no"} for x in diff)
     return (f"The two quality assessors disagreed on {len(diff)} of {len(pairs)} answers ({opposite} between yes and no), in "
             f"{len({x[0] for x in diff})} of {len({x[0] for x in pairs})} studies. Disagreements were not resolved: both answers are "
-            "reported and scores count the lower one.")
+            "reported and scores count the lower one." + (f" {one}" if one else ""))
 
 def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, force: bool = False) -> dict:
     papers = studies(con, study, p, force)
@@ -148,7 +150,8 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
 
     errors = 0
     all_n = list(range(1, len(p.quality) + 1))
-    for role in ("A", "B"):
+    solo = models.get("B") == backends.NO_REVIEWER
+    for role in ("A",) if solo else ("A", "B"):
         done = answers.load(con, study, "quality", v, role)
         todo = [r for r in papers if r["id"] not in done]
         if not todo:
@@ -168,9 +171,9 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
     # sem desempate (decisão do usuário): o código junta as duas respostas e a divergência vai para o relatório
     for r in papers:
         cid = r["id"]
-        if cid not in a or cid not in b:
+        if cid not in a or (cid not in b and not solo):
             continue
-        rows = [_combine(a[cid][f"Q{n}"], b[cid][f"Q{n}"]) for n in all_n]
+        rows = [_combine(a[cid][f"Q{n}"], b[cid][f"Q{n}"]) if cid in b else dict(a[cid][f"Q{n}"]) for n in all_n]
         old = final.get(cid, {})
         if any((x["item"], x["value"], x["note"], RULE) != tuple(old.get(x["item"], {}).get(k) for k in ("item", "value", "note", "model"))
                for x in rows):
@@ -208,7 +211,7 @@ def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int 
             ok, page = answers.verify(d.quote, r, pages, html)
             note = "" if ok else "citação não localizada no artigo"
             if ok:
-                verdict = chat_model(models["B"], JUDGE_SYS, f"FIELD: {field}\nVALUE: {d.value}\nQUOTE: {d.quote}", Verdict)
+                verdict = chat_model(backends.checker(models), JUDGE_SYS, f"FIELD: {field}\nVALUE: {d.value}\nQUOTE: {d.quote}", Verdict)
                 if verdict.supported != "yes":
                     ok, note = False, f"revisor: {verdict.supported}: {verdict.issue}"
             rows.append({"item": f"F{n}", "value": str(d.value), "quote": d.quote, "page": page, "verified": ok, "note": note})
@@ -217,7 +220,7 @@ def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int 
     def store(r, rows):
         answers.save(con, study, "extraction", v, r["id"], "final", models["A"], rows)
 
-    say(f"  extração ({models['A']}, conferida por {models['B']}): {len(todo)} estudos")
+    say(f"  extração ({models['A']}, conferida por {backends.checker(models)}): {len(todo)} estudos")
     errors = _parallel(todo, work, store, say, "extração", workers) if todo else 0
     data = answers.load(con, study, "extraction", v)
     return {"estudos": len(papers), "extraidos": sum(r["id"] in data for r in papers), "erros": errors,
@@ -273,8 +276,10 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
               f"| Included primary studies | {evidence.link(f['included'], 'included')} |", "",
               "Records and quotations behind the numbers and tables: [evidence.md](evidence.md). Reporting checklists: "
               "[prisma.md](prisma.md).", "",
-              "**Quality checklist** (yes = 1, partial = 0.5, no = 0; two independent model assessors; disagreements are not resolved: "
-              "the table shows both answers and the score counts the lower one)",
+              "**Quality checklist** (yes = 1, partial = 0.5, no = 0; " + (
+                  "two independent model assessors; disagreements are not resolved: the table shows both answers and the score "
+                  "counts the lower one)" if answers.load(con, study, "quality", v["quality"], "B") else
+                  "a single model assessor, without a second assessment)"),
               "", *[f"- QA{i}: {x}" for i, x in enumerate(p.quality, 1)], "",
               "**Extraction form**", "", *[f"- F{i}: {x}" for i, x in enumerate(p.extraction, 1)], "",
               *([rule_text(p), ""] if p.selection_limit else []),

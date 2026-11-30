@@ -315,6 +315,23 @@ def _model_changes(con) -> list[str]:
             for r in con.execute("SELECT * FROM model_changes WHERE old IS NOT NULL ORDER BY id")]
 
 
+def _single_assessor(con, study: str) -> list[str]:
+    """Quantas avaliações vigentes saíram de um modelo só (projeto sem revisor)."""
+    out = []
+    cur = latest(con, study)
+    for phase, label in (("title", "Title and abstract"), ("fulltext", "Full-text")):
+        n = con.execute("SELECT count(*) FROM decisions WHERE study=? AND phase=? AND crit=? AND role='final' AND model='único'",
+                        (study, phase, cur[1].criteria_hash() if cur else "")).fetchone()[0]
+        if n:
+            out.append(f"- {label} screening: {n} records were decided by a single model, without a second assessor or adjudication.")
+    n = con.execute("SELECT count(DISTINCT candidate_id) FROM answers a WHERE study=? AND kind='quality' AND role='final' AND NOT "
+                    "EXISTS (SELECT 1 FROM answers b WHERE b.study=a.study AND b.kind=a.kind AND b.version=a.version AND "
+                    "b.candidate_id=a.candidate_id AND b.role='B')", (study,)).fetchone()[0]
+    if n:
+        out.append(f"- Quality assessment: {n} studies were assessed by a single model, without a second assessor.")
+    return out
+
+
 def amendments(con, study: str) -> list[str]:
     """O que mudou depois da primeira versão e afeta o conjunto de artigos, para as limitações dos relatórios."""
     rows = con.execute("SELECT version, reason, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
@@ -340,7 +357,7 @@ def amendments(con, study: str) -> list[str]:
         kind = "Post hoc amendment" if reason.startswith(POST_HOC) else "Protocol amendment"
         out.append(f"- {kind}, version {new['version']}: {'; '.join(changes) or 'protocol changed'}. Recorded reason: "
                    f"“{' '.join(reason.split())}”.")
-    return out + _model_changes(con)
+    return out + _model_changes(con) + _single_assessor(con, study)
 
 
 def render(con, study: str) -> str:

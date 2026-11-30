@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .. import report_html
 from .protocol import NO_HUMAN, Protocol, amendments, folder
-from .screen import decisions, eligible, in_years, kappa, sample_result
+from .screen import SINGLE, decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
 from .snowball import ACCEPTED, NO_ACCESS, UNAVAILABLE, served, table
 
@@ -40,7 +40,8 @@ def numbers(con, study: str, p: Protocol) -> dict:
             "excluded": sum(v["decision"] == "exclude" for v in final.values()),
             "excluded_by_criterion": dict(sorted(Counter(v["criterion"] or "not stated" for v in final.values()
                                                          if v["decision"] == "exclude").items())),
-            "disagreements": sum(v["model"] != "acordo" for v in final.values()),
+            "disagreements": sum(v["model"] not in ("acordo", SINGLE) for v in final.values()),
+            "single": sum(v["model"] == SINGLE for v in final.values()),
             "kappa": kappa(pairs), "unverified_quotes": sum(x.get("quote_ok") == 0 for c in ids for x in d.get(c, {}).values()),
             "models": sorted({x["model"] for c in ids for r, x in d.get(c, {}).items() if r != "final"}),
             "sample": sample_result(con, study, phase, p)}
@@ -89,6 +90,7 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
         if not ph["decided"]:
             continue
         L += [f"## {title}", f"- Screening models: {', '.join(ph['models'])}; disagreements resolved by a third model: {ph['disagreements']}.",
+              *([f"- Decided by a single model, without a second assessor: {ph['single']}."] if ph["single"] else []),
               f"- Agreement between the two models (Cohen's kappa): "
               f"{'not defined' if ph['kappa'] is None else format(ph['kappa'], '.2f')}.",
               "- Exclusions by criterion: " + (", ".join(

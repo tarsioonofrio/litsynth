@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import names, obs, project
+from . import backends, names, obs, project
 from .db import connect
 
 
@@ -159,7 +159,10 @@ def _main() -> None:
         if not a.default_models and not names.config(Path(a.path)).exists():
             from . import accounts
             print("Verificando os programas de modelos...")
-            models, notes = accounts.choose_models(accounts.detect())
+            states = accounts.detect()
+            models, notes = accounts.choose_models(states)
+            if sys.stdin.isatty():
+                models = accounts.offer_solo(states, models, input)
         try:
             p = project.init(Path(a.path), a.name, models)
         except FileExistsError as e:
@@ -283,7 +286,7 @@ def _main() -> None:
         con = connect(names.database(root))
         cur = advisor.latest(con)
         os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
-        os.environ.setdefault("REVIEWER_MODEL", cfg["models"]["reviewer"])
+        os.environ.setdefault("REVIEWER_MODEL", backends.checker(cfg["models"]))
 
         def log(model, prompt, resp, secs, _s=a.cmd):
             con.execute("INSERT INTO runs(stage,role,model,prompt,response,seconds) VALUES(?,?,?,?,?,?)",

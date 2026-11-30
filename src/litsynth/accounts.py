@@ -79,5 +79,15 @@ def choose_models(states: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     return models, notes
 
 
+def offer_solo(states: dict[str, str], models: dict, ask) -> dict:
+    """Com um só programa pronto, a pessoa pode dispensar o revisor ao criar o projeto."""
+    if models and sum(s == "ok" for s in states.values()) == 1:
+        got = ask("Só um programa de modelos está pronto. Criar o projeto sem revisor? Gasta bem menos cota, mas cada artigo é "
+                  "avaliado por um modelo só, e os relatórios declaram isso [s/N] ").strip().lower()
+        if got in ("s", "sim", "y", "yes"):
+            return models | {"reviewer": backends.NO_REVIEWER}
+    return models
+
+
 def detect() -> dict[str, str]:
     return {p: status(p) for p in backends.PROVIDERS}
