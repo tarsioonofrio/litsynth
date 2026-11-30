@@ -3,6 +3,8 @@
 Decisões do usuário: aprovar o protocolo e as facetas, conferir amostras (um item por vez, no terminal) e resolver problemas.
 Tudo é salvo a cada resposta: interromper e chamar de novo continua do mesmo ponto.
 """
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -16,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import obs, project, report_html
-from . import advice, answers, estimate, flow, mapping, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
+from . import advice, answers, estimate, flow, mapping, overview, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -862,6 +864,38 @@ class Guide:
         self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_size_key(study, p), str(limit)))
         self.con.commit()
 
+    # ---- parada antes das etapas ----
+    def gate(self, study: str, p, code: str, arg: str | None) -> None:
+        """Antes de começar a busca em bases, cada rodada de snowballing, o mapeamento e a revisão: mostra o consumo
+        estimado e espera a pessoa, também no modo autônomo."""
+        name = STAGE_OF.get(code)
+        if code == "screen" and p.queries and not screen.decisions(self.con, study, "title", p.criteria_hash()):
+            name = "base"  # a busca foi feita fora do /auto
+        if not name or (name == "base" and not p.queries) or (code == "start_set" and p.queries):
+            return  # com buscas, o conjunto inicial faz parte da etapa das bases
+        extra = snowball.next_iteration(self.con, study) if code == "snowball" else 0 if code == "start_set" else None
+        what = [name, study, p.criteria_hash(), p.year_from, p.year_to, p.selection_limit, extra]
+        if name == "base":
+            what.append(p.summary_key())
+        key = "estimate:" + hashlib.sha256(json.dumps(what, default=str).encode()).hexdigest()[:16]
+        if self.con.execute("SELECT 1 FROM meta WHERE key=?", (key,)).fetchone():
+            return
+        title = estimate.STAGES[name] + (f" (rodada {extra})" if code == "snowball" else "")
+        self.say(f"\nAntes de começar {title}:")
+        try:
+            records = self.count(p)[0] if name == "base" and not screen.eligible(self.con, study, "title", p) else None
+            self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records)))
+        except Exception as e:  # noqa: BLE001  (sem estimativa a pessoa ainda decide)
+            obs.error("study.estimate.stage", e, study=study, stage=name)
+            self.say(f"Não consegui estimar o consumo ({type(e).__name__}: {str(e)[:150]}); diagnóstico: /debug.")
+        if self.ask("Enter para começar, p para pausar > ").lower().startswith("p"):
+            raise Pause
+        self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key,))
+        self.con.commit()
+        obs.event("study_stage_started", study=study, stage=name, iteration=extra)
+        # a confirmação vale também para o aviso da própria etapa (modo com conferência)
+        self.auto_confirm = code in ("screen", "snowball", "facets", "classify", "quality", "extract", "slr")
+
     # ---- passos ----
     def step(self, study: str, code: str, arg: str | None) -> None:
         con, root, say, models = self.con, self.root, self.say, self.models
@@ -871,6 +905,7 @@ class Guide:
             return self.approve(study)
         p = protocol.require(con, study)
         force = forced(con, study)
+        self.gate(study, p, code, arg)
         if code == "checkpoint":
             self.checkpoint(study, p, int(arg))
         elif code == "size":
@@ -1115,6 +1150,7 @@ class Guide:
     def deliver(self, study: str, p) -> None:
         """Entrega: o resumo do relatório na tela e onde estão os arquivos."""
         folder = self.root / "outputs" / study
+        self.say(f"\nRelatório do estudo, com uma seção por etapa: {overview.build(self.con, self.root, study, p).with_suffix('.html')}")
         for name in ("slr.md", "mapping.md"):
             report = folder / name
             if not report.exists():
@@ -1187,6 +1223,8 @@ class Guide:
             self.say(f"Parou: {e}\n{RESUME}")
 
 
+STAGE_OF = {"search": "base", "start_set": "snowball", "snowball": "snowball", "facets": "mapping", "facets_approve": "mapping",
+            "classify": "mapping", "quality": "review", "extract": "review", "slr": "review"}
 LABELS = {"checkpoint": "volume de artigos", "select": "seleção dos mais importantes", "prioritize": "notas de prioridade", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
           "screen": "triagem", "fetch": "download dos PDFs", "sample": "sua conferência", "snowball": "snowballing",
           "facets": "facetas", "facets_approve": "aprovação das facetas", "classify": "classificação", "map": "mapeamento",

@@ -1,6 +1,6 @@
-"""/auto autônomo: poucas informações, uma confirmação e o relatório, sem conferência artigo por artigo."""
+"""/auto autônomo: poucas informações, o plano, o início de cada etapa e o relatório, sem conferência artigo por artigo."""
 from lit_review.agents import survey
-from lit_review.study import guide, mapping, protocol, recovery, screen, search, slr, snowball
+from lit_review.study import guide, mapping, overview, protocol, recovery, screen, search, slr, snowball
 
 from test_guide import CFG, world
 from test_methods import SENT, make, setup
@@ -11,15 +11,26 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
     con.execute("DELETE FROM protocols")
-    replies, menus, said = iter(["a"]), [], []
+    menus, said = [], []
 
     def ask(prompt):
         menus.append(prompt)
-        return next(replies)  # qualquer segunda pergunta estoura aqui
+        if "[a] começar" in prompt:
+            return "a"
+        assert "Enter para começar" in prompt, prompt  # fora o plano, só o início das etapas
+        return ""
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert len(menus) == 1 and "[a] começar" in menus[0] and "[c] quero conferir amostras" in menus[0]
+    assert "[a] começar" in menus[0] and "[c] quero conferir amostras" in menus[0]
+    starts = [x for x in said if x.startswith("\nAntes de começar")]
+    # este estudo parte só do conjunto inicial: não há etapa de bases
+    assert len(starts) == len(menus) - 1 and "o snowballing" in starts[0] and "o mapeamento" in starts[-1]
+    assert any("o snowballing (rodada 1)" in x for x in starts) and "Estimativa para o snowballing:" in text
+    combined = (tmp_path / "outputs" / "main" / "report.md").read_text()
+    assert [x for x in combined.splitlines() if x.startswith("## ")] == [
+        "## 1. Snowballing {#snowballing}", "## 2. Mapping study {#mapping-study}"]
+    assert "### Mapped studies" in combined and 'id="snowballing"' in (tmp_path / "outputs" / "main" / "report.html").read_text()
     assert guide.state(con, tmp_path, "main") == ("done", None), text[-1500:]
     assert "sem pedir conferência" in text and "Sem verificação humana" in text and "Preciso de você" not in text
     assert not con.execute("SELECT 1 FROM samples").fetchone() and not con.execute("SELECT 1 FROM checks").fetchone()
@@ -107,3 +118,38 @@ def test_sementes_entram_mesmo_sem_snowballing(tmp_path, monkeypatch):
     con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) VALUES('main',1,7,'forward','x',1,1,'')")
     con.execute("INSERT INTO snow_links VALUES(last_insert_rowid(), 99)")
     assert 99 not in [r["id"] for r in search.records(con, "main", p)]
+
+
+def test_pausar_antes_da_etapa_nao_gasta_e_pergunta_de_novo(tmp_path, monkeypatch):
+    p = make(methods=["mapping"], human_check=False, queries=[{"source": "arxiv", "query": "abs:softmax"}])
+    con = setup(tmp_path, p)
+    monkeypatch.setattr(search, "count", lambda q: 120)
+    asked, said = [], []
+
+    def ask(prompt):
+        asked.append(prompt)
+        return "p"
+
+    for _ in range(2):
+        guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
+    assert len(asked) == 2 and all("Enter para começar" in a for a in asked) and said[-1] == guide.RESUME
+    assert not con.execute("SELECT 1 FROM decisions").fetchone() and not con.execute("SELECT 1 FROM query_runs").fetchone()
+    assert "Estimativa para a busca em bases: até 120 registros" in "\n".join(said)
+    monkeypatch.setattr(search, "PAGES", {"arxiv": lambda q, pos: ([{"title": "A", "year": 2024, "source": "arxiv"}], 1, None)})
+    search.run_queries(con, tmp_path / "c", "main", p, lambda s: None)
+    doc = overview.build(con, tmp_path, "main", p).read_text()
+    assert "## 1. Database search" in doc and "| arxiv | `abs:softmax` | 1 |" in doc and "| Unique records | 1 |" in doc
+
+
+def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
+    from lit_review.study import estimate
+    from test_methods import prepared
+
+    con, models = prepared(tmp_path, monkeypatch, make())
+    p = protocol.require(con, "main")
+    text = "\n".join(estimate.stage(con, tmp_path, "main", p, {"A": "claude:haiku", "B": "codex:x", "C": "claude:sonnet"}, "review"))
+    assert "a revisão sistemática" in text and "de 5 h" in text and "codex:x" in text and "qualidade" in text
+    assert "classificação" not in text
+    both = p.model_copy(update={"methods": ["mapping", "slr"]})
+    doc = overview.build(con, tmp_path, "main", both).read_text()
+    assert "## 1. Mapping study" in doc and "## 2. Systematic review" in doc and overview.PENDING in doc

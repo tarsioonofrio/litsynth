@@ -367,6 +367,12 @@ def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dic
     return [dict(r) for r in rows if any((r["id"], x) not in done for x in DIRECTIONS)]
 
 
+def next_iteration(con, study: str) -> int:
+    """A rodada que o próximo `iterate` faz: a interrompida ou uma nova."""
+    open_ = con.execute("SELECT value FROM meta WHERE key=?", (f"snow_open:{study}",)).fetchone()
+    return json.loads(open_[0])["iteration"] if open_ else _last(con, study) + 1
+
+
 def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, accept_failures: bool = False) -> dict:
     """Uma iteração. Interrompida ou com falha de fonte, o comando seguinte termina a mesma antes de abrir outra."""
     if "snowballing" not in p.methods:

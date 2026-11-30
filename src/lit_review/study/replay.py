@@ -421,7 +421,7 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
             same = (original / name).read_bytes() == (out / name).read_bytes()
             found.add("reports", SAME if same else DIFF, name,
                       "" if same else "differs (changed study, edited file or other tool version)")
-        elif not failed:
+        elif not failed and name != "report.md":  # estudos anteriores ao relatório único não o têm
             found.add("reports", DIFF, name, "generated now, but not among the study outputs")
     con.close()
 

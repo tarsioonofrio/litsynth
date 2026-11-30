@@ -427,6 +427,12 @@ janelas de 5 horas, pausas e fração da semana, além da etapa que mais consome
 parada de volume e na seleção. É uma ordem de grandeza: a capacidade da janela é aprendida com o uso registrado no projeto (antes
 disso, vem de uma medição única) e o peso do Haiku na cota não é conhecido, por isso a faixa larga.
 
+Antes de começar a **busca em bases**, cada rodada de **snowballing**, o **mapeamento** e a **revisão**, o `/auto` mostra o
+consumo estimado daquela etapa e espera: Enter começa, `p` pausa. Isso vale também no modo autônomo.
+
+O arquivo `outputs/<estudo>/report.html` reúne o estudo com uma seção para cada uma dessas partes (os números das bases e do
+snowballing ficam separados). `mapping.html`, `slr.html` e `flow.html` continuam existindo.
+
 ## Uso
 
 ```bash

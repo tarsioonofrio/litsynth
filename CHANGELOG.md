@@ -3,6 +3,9 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Antes de começar a busca em bases, cada rodada de snowballing, o mapeamento e a revisão, o `/auto` mostra o consumo estimado e
+  espera o Enter, também no modo autônomo.
+- Relatório único `report.html`, com seções separadas para busca em bases, snowballing, mapeamento e revisão.
 - `study quota [N ...]`: estima a cota do Claude que falta para diferentes quantidades de estudos (janelas de 5 h, pausas e
   semanas). A estimativa também aparece na parada de volume e na seleção por prioridade.
 - Cota do Claude: ao chegar a 80% da janela de 5 horas (`[quota] five_hour` no `lit-review.toml`), as chamadas esperam a

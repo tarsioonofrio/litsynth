@@ -114,7 +114,8 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
 
     monkeypatch.setattr(screen, "chat_model", broken)
     monkeypatch.setattr(recovery, "chat_model", broken)
-    replies = iter(["minha pergunta; não pode faltar: Seed paper about softmax units", "a", "", "p"])
+    # pedido, aprovação, início da busca (estimativa), confirmação da triagem, pausa na falha
+    replies = iter(["minha pergunta; não pode faltar: Seed paper about softmax units", "a", "", "", "p"])
     said: list[str] = []
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     assert seen["methods"] is None and "não pode faltar: Seed paper" in seen["request"]

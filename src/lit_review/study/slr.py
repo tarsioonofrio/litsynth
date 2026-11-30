@@ -369,4 +369,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
         abstract_note=disagreement(con, study, p, {r["id"] for r in papers})))
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
     answers.mark_report(con, study, "slr", [r["id"] for r in papers], str(protocol_version))
+    from . import overview
+    overview.build(con, root, study, p)
+    record.snapshot(out)
     return result

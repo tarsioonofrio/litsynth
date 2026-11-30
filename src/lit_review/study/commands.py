@@ -2,8 +2,8 @@
 import argparse
 from pathlib import Path
 
-from .. import record
-from . import answers, citations, estimate, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
+from .. import obs, record
+from . import answers, citations, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
            "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
@@ -159,7 +159,6 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
                 total = search.count(q)
                 say(f"  {total:>7}{'  ACIMA DO LIMITE' if total > p.max_per_query else ''}  {q.source}: {q.query}")
             except Exception as e:  # noqa: BLE001
-                from .. import obs
                 obs.error("study.count", e, source=q.source, query=q.query)
                 say(f"     ERRO  {q.source}: {type(e).__name__}: {str(e)[:200]}")
         return
@@ -187,6 +186,15 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample, say, a.workers)
         say(f"Estabilidade salva em {path}")
         return
+    stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
+    if stage and not (a.action == "facets" and a.args):  # o comando já é a decisão de rodar: aqui a estimativa só informa
+        try:
+            count = sum(search.count(q) for q in p.queries) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
+                else None
+            say("\n".join(estimate.stage(con, root, a.study, p, models, stage, count)))
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            obs.error("study.estimate.stage", e, study=a.study, stage=stage)
+            say(f"Não consegui estimar o consumo ({type(e).__name__}).")
     if a.action == "search":
         say(f"  {search.run_queries(con, cache, a.study, p, say)}")
         if p.known_papers:
@@ -260,5 +268,6 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
     elif a.action == "flow":
         path = flow.write_flow(con, root, a.study, p)
+        overview.build(con, root, a.study, p)
         say(path.read_text())
         say(f"Salvo em {path.with_suffix('.html')}")

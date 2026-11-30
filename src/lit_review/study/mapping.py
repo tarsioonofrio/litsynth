@@ -350,5 +350,7 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
             if i in refs:
                 w.writerows([i, refs[i]["title"], refs[i]["year"], item.split(":", 1)[0], a["value"], a["verified"], a["quote"], a["page"],
                              a["model"], a["calls"]] for item, a in rows.items())
+    from . import overview
+    overview.build(con, root, study, p)
     record.snapshot(out)
     return path

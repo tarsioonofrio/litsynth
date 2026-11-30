@@ -9,7 +9,7 @@ import json
 import math
 
 from .. import backends, obs, record
-from . import answers, select, slr
+from . import answers, select, slr, snowball
 from .protocol import Protocol
 from .screen import FULL_SYS, decisions, eligible, included
 
@@ -26,6 +26,10 @@ TIEBREAK = 0.05  # fração das triagens que vai ao desempate
 TITLE_RATE, FULL_RATE = 0.4, 0.8  # fração incluída suposta enquanto não há decisões suficientes
 SCOPES = (30, 100, 200)
 MIN_DELTA = 0.15  # uso observado dentro de uma janela para ela servir de medida
+STAGES = {"base": "a busca em bases", "snowball": "o snowballing", "mapping": "o mapeamento", "review": "a revisão sistemática"}
+PARTS = {"base": ("title", "priority", "fulltext"), "snowball": ("title", "fulltext"), "mapping": ("keywords", "classification"),
+         "review": ("quality", "extraction", "writing")}
+NEW_PER_PAPER = 30  # registros novos por artigo expandido no snowballing, enquanto não há rodada para medir
 
 
 def _weights(model: str) -> tuple[float, float] | None:
@@ -169,6 +173,10 @@ def _windows(low: float, high: float, caps: list) -> tuple[float, float]:
     return low / a[1], high / b[0]
 
 
+def _range(a: str, b: str) -> str:
+    return a if a == b else f"{a} a {b}"
+
+
 def _n(x: float) -> str:
     return "<0,1" if 0 < x < 0.1 else f"{x:.1f}".replace(".", ",") if x < 10 else str(round(x))
 
@@ -218,3 +226,74 @@ def report(con, root, study: str, p: Protocol, models: dict, limits: list[int] |
                + (". O peso do Haiku na cota não é conhecido: a faixa vai de 1/3 do Sonnet a igual a ele"
                   if any("haiku" in m for m in claude.values()) else "") + ". A redação é contada inteira, mesmo se já começou; não inclui snowballing nem repetições por falha.")
     return out
+
+
+# ---------------------------------------------------------------- antes de cada etapa
+
+def _screening(records: float, size: dict) -> dict:
+    """Triagem de registros que ainda não existem no banco."""
+    read = records * TITLE_RATE
+    return {"title": {"A": records * size["title"], "B": records * size["title"], "C": records * TIEBREAK * size["title"]},
+            "fulltext": {"A": read * size["fulltext"], "B": read * size["fulltext"], "C": read * TIEBREAK * size["fulltext"]}}
+
+
+def _expand(con, study: str, p: Protocol) -> tuple[int, float, str]:
+    """(artigos a expandir, registros novos esperados, de onde veio a conta)."""
+    open_ = con.execute("SELECT value FROM meta WHERE key=?", (f"snow_open:{study}",)).fetchone()
+    if open_:
+        papers = len(json.loads(open_[0])["ids"])
+    elif not eligible(con, study, "title", p) or snowball.next_iteration(con, study) == 1 and not p.queries and \
+            not decisions(con, study, "title", p.criteria_hash()):
+        papers = len(p.known_papers)
+    else:
+        papers = len(snowball.frontier(con, study, p))
+    rounds = [r for r in snowball.table(con, study, p) if r["iteration"] and r["expanded"]]
+    if rounds:
+        rate = sum(r["new"] for r in rounds) / sum(r["expanded"] for r in rounds)
+        return papers, papers * rate, f"{rate:.0f} registros novos por artigo, como nas rodadas anteriores"
+    return papers, papers * NEW_PER_PAPER, f"supondo {NEW_PER_PAPER} registros novos por artigo, ainda sem rodada para medir"
+
+
+def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: int | None = None) -> list[str]:
+    """Consumo estimado de uma etapa. `records`: total contado nas bases, quando a busca ainda não rodou."""
+    size, measured = sizes(root)
+    if name == "base" and records is not None:
+        records = min(records, p.pilot * len(p.queries)) if p.pilot else records
+        need = _screening(records, size)
+        volume = (f"até {records} registros nas bases (com repetidos), supondo que {TITLE_RATE:.0%} passem pelo resumo"
+                  + (f"; a seleção por prioridade limita a leitura a {p.selection_limit}" if p.selection_limit else ""))
+    elif name == "snowball":
+        papers, new, how = _expand(con, study, p)
+        need = _screening(new, size)
+        volume = f"{papers} artigos a expandir; cerca de {new:.0f} registros novos para triar ({how})"
+    else:
+        studies, need = remaining(con, study, p, p.selection_limit or None, size)
+        volume = f"cerca de {studies} estudos" if name == "base" else f"{len(included(con, study, p)[0])} estudos"
+    need = {k: v for k, v in need.items() if k in PARTS[name] and sum(v.values()) >= 1}
+    out = [f"Estimativa para {STAGES[name]}: {volume}.",
+           *(f"  - {LABELS[k]}: {_millions(sum(v.values()))}" for k, v in need.items())]
+    if not need:
+        return [*out, "  nada que chame modelos."]
+    low, high, _ = _quota_chars(need, models)
+    if high:
+        caps = capacity()
+        a, b = _windows(low, high, caps)
+        limit = backends._quota["max"]
+        pauses = _range(*(str(max(0, math.ceil(x / limit) - 1)) for x in (a, b)))
+        out.append(f"Claude: {_range(_n(a), _n(b))} janela(s) de 5 h; pausas esperadas (limite {limit:.0%}): {pauses}; "
+                   f"{_range(_n(a / WINDOWS_PER_WEEK), _n(b / WINDOWS_PER_WEEK))} semana(s) de cota.")
+    else:
+        out.append("Claude: nada nesta etapa.")
+    others: dict[str, float] = {}
+    for roles in need.values():
+        for role, chars in roles.items():
+            if models.get(role) and not _weights(models[role]):
+                others[models[role]] = others.get(models[role], 0) + chars
+    out += [f"{m}: {_millions(v)} (a cota dele não é medida aqui)" for m, v in others.items()]
+    out.append("Ordem de grandeza, em caracteres enviados" + ("; tamanhos medidos neste projeto" if measured else "") + ".")
+    return out
+
+
+def _millions(chars: float) -> str:
+    return f"{chars / 1e6:.1f} milhões de caracteres".replace(".", ",") if chars >= 1e6 else \
+        f"{max(1, round(chars / 1e3))} mil caracteres"
