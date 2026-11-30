@@ -69,6 +69,7 @@
   exige a chave da pessoa: não ler o cofre de credenciais do OpenCode.
 - Estimativa de cota por escopo (`study/estimate.py`, `study quota`): só código, ordem de grandeza. As constantes (tamanhos,
   pesos, capacidade) são medidas únicas ou hipóteses declaradas na saída; não apresentar como número preciso.
+- Grafo de citações (pedido do usuário, 30/11/2026): circular, os mais citados ao centro (`charts.citations`).
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

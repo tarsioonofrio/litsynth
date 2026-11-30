@@ -54,49 +54,81 @@ def bubbles(title: str, rows: list[str], cols: list[str], counts: dict[tuple[str
     return _svg(width, height, body)
 
 
-def citations(nodes: list[dict], edges: list[tuple]) -> str:
-    """Grafo de citações em ordem cronológica: uma coluna por ano; a área do círculo cresce com as citações recebidas."""
-    years = sorted({n["year"] for n in nodes if n["year"]}) + ([None] if any(not n["year"] for n in nodes) else [])
-    columns = [[n for n in nodes if (n["year"] or None) == y] for y in years]
-    row: dict = {}
-    for column in columns:  # da esquerda para a direita: perto do que se cita; sem ligação nenhuma, no fim
-        def place(n):
-            near = [row[b] for a, b, _ in edges if a == n["id"] and b in row] + [row[a] for a, b, _ in edges if b == n["id"] and a in row]
-            linked = bool(n["cited"] or n["cites"])
-            return (not linked, sum(near) / len(near) if near else -n["cited"], -n["cited"], n["key"])
+def _rings(nodes: list[dict]) -> list[tuple[float, list[dict]]]:
+    """Anéis de dentro para fora: um nível por número de citações recebidas; sem citação e depois sem ligação por último."""
+    def level(n):
+        return (0, -n["cited"]) if n["cited"] else (1, 0) if n["cites"] else (2, 0)
 
-        column.sort(key=place)
-        row |= {n["id"]: i for i, n in enumerate(column)}
-    cw, rh, left, top = max(200, 840 // max(len(years) - 1, 1)) if len(years) < 5 else 200, 58, 100, 66
-    width = left * 2 + cw * max(len(years) - 1, 0)
-    height = top + rh * max([len(c) for c in columns] + [1])
+    rings: list[tuple[float, list[dict]]] = []
+    radius = 0.0
+    for key in sorted({level(n) for n in nodes}):
+        rest = sorted((n for n in nodes if level(n) == key), key=lambda n: (-n["cites"], n["key"]))
+        space, gap = (125, 78) if key[0] == 0 else (19, 125 if key[0] == 1 else 135)  # rótulo horizontal ou radial
+        while rest:
+            if rings:
+                radius += gap
+            elif len(rest) > 1:  # empate no topo: um anel pequeno em volta do centro
+                radius = max(70.0, space * len(rest) / math.tau)
+            if key[0]:
+                radius = max(radius, min(len(rest), 150) * space / math.tau)
+            room = max(1, int(math.tau * radius // space))
+            rings.append((radius, rest[:room]))
+            rest = rest[room:]
+    return rings
+
+
+def citations(nodes: list[dict], edges: list[tuple]) -> str:
+    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas."""
     biggest = max([n["cited"] for n in nodes] + [1])
-    at = {n["id"]: (left + cw * j, top + rh * i, 6 + 12 * math.sqrt(n["cited"] / biggest), n)
-          for j, column in enumerate(columns) for i, n in enumerate(column)}
+    rings = _rings(nodes)
+    half = (rings[-1][0] if rings else 0) + 150
+    at: dict = {}
+    angle: dict = {}
+    for number, (radius, ring) in enumerate(rings):
+        step = math.tau / len(ring)
+
+        def wanted(n):  # direção média dos vizinhos já colocados, para encurtar as setas
+            near = [angle[o] for a, b, _ in edges for me, o in ((a, b), (b, a)) if me == n["id"] and o in angle]
+            if not near:
+                return None
+            return math.atan2(sum(map(math.sin, near)), sum(map(math.cos, near))) % math.tau
+
+        want = {n["id"]: wanted(n) for n in ring}
+        order = sorted(ring, key=lambda n: (want[n["id"]] is None, want[n["id"]] or 0, -n["cites"], n["key"]))
+        shift = [want[n["id"]] - step * i for i, n in enumerate(order) if want[n["id"]] is not None]
+        start = (math.atan2(sum(map(math.sin, shift)), sum(map(math.cos, shift))) if shift
+                 else -math.pi / 2 + 0.4 * number)
+        for i, n in enumerate(order):
+            t = (start + step * i) % math.tau
+            if radius:
+                angle[n["id"]] = t
+            at[n["id"]] = (half + radius * math.cos(t), half + radius * math.sin(t),
+                           6 + 14 * math.sqrt(n["cited"] / biggest) if n["cited"] else 5, t, n)
     body = ['<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
             '<path d="M0 0L8 4L0 8z" fill="#7a8791"/></marker></defs>', _text(10, 20, "Citation graph", extra=' font-weight="bold"')]
-    body += [_text(left + cw * j, 40, y or "no year", "middle") for j, y in enumerate(years)]
     for a, b, _ in edges:
-        (x1, y1, r1, _n), (x2, y2, r2, _m) = at[a], at[b]
-        if x1 == x2:  # mesmo ano: arco pelo lado
-            c1, c2 = (x1 + 70, y1), (x2 + 70, y2)
-        else:
-            c1, c2 = ((x1 + x2) / 2, y1), ((x1 + x2) / 2, y2)
-
-        def edge(x, y, towards, r):
-            d = math.dist((x, y), towards) or 1
-            return x + (towards[0] - x) * r / d, y + (towards[1] - y) * r / d
-
-        (sx, sy), (ex, ey) = edge(x1, y1, c1, r1), edge(x2, y2, c2, r2 + 1)
-        body.append(f'<path d="M{sx:.1f} {sy:.1f}C{c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {ex:.1f} {ey:.1f}" fill="none" '
-                    'stroke="#7a8791" stroke-opacity="0.55" marker-end="url(#a)"/>')
-    for x, y, r, n in at.values():
+        (x1, y1, r1, *_a), (x2, y2, r2, *_b) = at[a], at[b]
+        d = math.dist((x1, y1), (x2, y2)) or 1
+        ux, uy = (x2 - x1) / d, (y2 - y1) / d
+        body.append(f'<path d="M{x1 + ux * r1:.1f} {y1 + uy * r1:.1f}L{x2 - ux * (r2 + 1):.1f} {y2 - uy * (r2 + 1):.1f}" '
+                    'fill="none" stroke="#7a8791" stroke-opacity="0.4" marker-end="url(#a)"/>')
+    halo = ' paint-order="stroke" stroke="#ffffff" stroke-width="3"'
+    for x, y, r, t, n in at.values():
         dash = "" if n["listed"] else ' stroke-dasharray="3 2"'
-        body += [f'<circle cx="{x}" cy="{y}" r="{r:.1f}" fill="{"#cfe0ee" if n["cited"] else "#eef1f3"}" stroke="{BLUE}"{dash}>'
-                 f'<title>{escape(n["key"])}: cited by {n["cited"]}</title></circle>',
-                 _text(x, y + r + 13, textwrap.shorten(n["key"], 30, placeholder="…"), "middle",
-                       ' paint-order="stroke" stroke="#ffffff" stroke-width="3"')]
-    return _svg(max(width, 260), height, body)
+        body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{"#cfe0ee" if n["cited"] else "#eef1f3"}" '
+                    f'stroke="{BLUE}"{dash}><title>{escape(n["key"])}: cited by {n["cited"]}</title></circle>')
+        label = textwrap.shorten(n["key"], 30, placeholder="…")
+        if n["cited"]:  # número dentro do círculo, chave embaixo
+            body += [_text(f"{x:.1f}", f"{y + 4:.1f}", n["cited"], "middle"),
+                     _text(f"{x:.1f}", f"{y + r + 13:.1f}", label, "middle", halo)]
+        else:  # chave na direção do raio, para fora
+            deg, left = math.degrees(t), math.pi / 2 < t < 3 * math.pi / 2
+            lx, ly = x + (r + 4) * math.cos(t), y + (r + 4) * math.sin(t)
+            body.append(_text(f"{lx:.1f}", f"{ly:.1f}", label, "end" if left else "start",
+                              f' font-size="10" dominant-baseline="middle" transform="rotate({deg - 180 if left else deg:.1f} '
+                              f'{lx:.1f} {ly:.1f})"'))
+    size = max(round(2 * half), 260)
+    return _svg(size, size, body)
 
 
 def flow(main: list[tuple[str, list[str]]], side: dict[int, tuple[str, list[str]]]) -> str:

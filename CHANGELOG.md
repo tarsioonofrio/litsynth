@@ -3,6 +3,7 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Grafo de citações circular: os mais citados ao centro, um anel por número de citações; a figura se ajusta à largura da página.
 - A parada com estimativa passa a valer também antes das triagens por título e por texto completo, mostra o consumo para outras
   quantidades de artigos e aceita um número para limitar quantos seguem (seleção por prioridade).
 - As estimativas (`study quota` e a parada antes de cada etapa) passam a dizer quanto da janela de 5 horas cada assinatura

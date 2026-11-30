@@ -220,7 +220,9 @@ def _section(g: dict) -> list[str]:
              "A missing link does not prove that one study does not cite another: databases extract references incompletely. "
              "Counts are internal to this set, are not a measure of quality, and recent studies have had little time to be cited.", "",
              "![Citation graph](figures/citations.svg)", "",
-             "Columns are publication years; circle size is the number of citations received inside the set; a dashed outline marks "
+             "The most cited studies are at the center and each ring outwards has fewer citations; the outermost rings hold "
+             "studies that only cite others and studies with no link. The number in a circle (and its size) is the citations "
+             "received inside the set; a dashed outline marks "
              "a study without a reference list. Files: [citations.graphml](citations.graphml), [citations.csv](citations.csv).", ""]
     top = [n for n in sorted(nodes, key=lambda n: (-n["cited"], n["key"])) if n["cited"]][:TOP]
     lines += ["### Most cited within the selection", ""]

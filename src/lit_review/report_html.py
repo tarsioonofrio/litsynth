@@ -64,8 +64,7 @@ def _image(folder: Path):
         if "://" in src or path.suffix.lower() not in IMAGES or not path.is_relative_to(folder.resolve()) or not path.is_file():
             return f"<em>{alt}</em>"
         data = base64.b64encode(path.read_bytes()).decode()
-        fit = "" if path.stem.startswith("citations") else ' class="fit"'  # o grafo grande rola em vez de encolher
-        return f'<img{fit} src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
+        return f'<img class="fit" src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
 
     return render
 
