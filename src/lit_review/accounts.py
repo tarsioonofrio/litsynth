@@ -21,7 +21,7 @@ LUNA = "codex:gpt-6-luna@high"
 PREFERENCE = {
     "advisor": ("claude:sonnet", LUNA, DEEPSEEK),
     "candidate": (DEEPSEEK, "claude:haiku", LUNA),
-    "reviewer": (LUNA, "claude:sonnet", DEEPSEEK),
+    "reviewer": (LUNA, "claude:haiku", DEEPSEEK),
 }
 
 

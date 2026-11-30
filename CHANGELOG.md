@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Só com o Claude, o Reviewer padrão passa a ser `claude:haiku`, o mesmo modelo do Candidate: gasta menos cota e perde a
+  independência entre os dois (o programa avisa).
 - Qualidade sem desempate pelo Advisor: quando os dois avaliadores divergem, o relatório informa (resumo, tabela com as duas
   respostas e limitações) e a nota conta a mais baixa. Desempates feitos antes são substituídos pela mesma regra, sem custo.
 - Troca de modelo fica no histórico, com o motivo, e aparece nas limitações dos relatórios. O `study replay` usa os modelos

@@ -45,7 +45,7 @@ def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
     assert values["PROXY_USER"] == "joao" and not any("Elsevier" in a for a in asked)
     assert not any("s2-segredo" in line or "se nha" in line for line in said)
     models = tomllib.loads((root / "lit-review.toml").read_text())["models"]
-    assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:sonnet" and models["browser"] == "qwen3.8-27b"
+    assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:haiku" and models["browser"] == "qwen3.8-27b"
 
 
 def test_setup_instala_navegador_quando_falta(monkeypatch):

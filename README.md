@@ -112,10 +112,11 @@ entre eles. Entre em ao menos um **antes** do passo 5. Para mudar depois, edite 
 [models]
 advisor = "claude:sonnet"
 candidate = "claude:haiku"
-reviewer = "claude:sonnet"
+reviewer = "claude:haiku"
 ```
 
-O Reviewer vale mais quando é um modelo diferente do Candidate. Modelos **locais** (sem prefixo) exigem um servidor compatível com
+Com só o Claude, Candidate e Reviewer são o mesmo modelo (Haiku, para gastar menos
+cota): a revisão deixa de ser independente, e o programa avisa. O Reviewer vale mais quando é um modelo diferente do Candidate. Modelos **locais** (sem prefixo) exigem um servidor compatível com
 a API da OpenAI em `base_url` e uma máquina com GPU; isso está fora deste guia. Usar só um provedor não foi testado de ponta a ponta.
 
 O agente que resolve páginas difíceis de editoras só funciona com modelo local (`browser` no `lit-review.toml`). Sem ele, o
