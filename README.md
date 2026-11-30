@@ -543,7 +543,7 @@ Para refazer ou controlar uma etapa específica há `litsynth study` (ou `/study
 
 **Base comum**
 1. `study new --methods review,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
-   consulta booleana por base; na SLR, checklist de qualidade e formulário de extração). Edite, `study count` (piloto) e
+   consulta booleana por base; na revisão, checklist de qualidade e formulário de extração). Edite, `study count` (piloto) e
    `study approve`; mudar depois exige `--reason`.
 2. `study search` baixa **todos** os resultados, com as consultas como aprovadas; acima de `max_per_query` a consulta é recusada, não
    cortada. `study abstracts` completa resumos por DOI. O OpenAlex tem cota diária sem `OPENALEX_API_KEY`.
@@ -562,7 +562,7 @@ nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 **Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
 gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
 
-**Grafo de citações** entre os incluídos: entra no mapeamento e na SLR; `study graph` o (re)gera sozinho em `citations.html`, com
+**Grafo de citações** entre os incluídos: entra no mapeamento e na revisão; `study graph` o (re)gera sozinho em `citations.html`, com
 `citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
 listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
 
@@ -605,7 +605,7 @@ código; só entram em categoria respostas com citação achada no texto.
 Na qualidade não há desempate: quando os dois avaliadores divergem, o resumo do relatório informa quanto, a tabela mostra as
 duas respostas (ex.: `yes/partial`) e a nota conta a mais baixa.
 
-**SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
+**Revisão sistemática** (`review`; Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
 `extraction` -> `study review`: a revisão longa organizada pelas perguntas, em `review.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.
 
