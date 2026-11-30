@@ -1,0 +1,78 @@
+"""study set: edição genérica do protocol.json e do facets.json, com validação, versão e confirmação no chat."""
+from types import SimpleNamespace
+
+import pytest
+
+from lit_review import chat
+from lit_review.study import commands, edit, mapping, protocol
+
+from test_guide import _many
+
+
+def test_muda_qualquer_campo_e_grava_versao_com_motivo(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+
+    def do(field, value, reason=""):
+        edit.apply(con, tmp_path, "main", field, value, reason)
+        return protocol.require(con, "main")
+
+    assert do("volume", "7").checkpoint == 7
+    assert do("detalhe", "3", "menos texto").deep_limit == 3
+    assert protocol.latest(con, "main")[0] == 3 and "(menos texto)" in con.execute(
+        "SELECT reason FROM protocols ORDER BY version DESC").fetchone()[0]
+    first = do("inclusao.1", "A new criterion")
+    assert first.inclusion[0] == "A new criterion" and first.criteria_hash() != p.criteria_hash()
+    n = len(first.exclusion)
+    assert len(do("exclusion.+", "Another one").exclusion) == n + 1
+    assert len(do(f"exclusao.{n + 1}", "-").exclusion) == n
+    assert do("picoc.context", "edge").picoc.context == "edge"
+    assert edit.apply(con, tmp_path, "main", "volume", "7").startswith("Já está assim")
+    saved = protocol.Protocol.model_validate_json((tmp_path / "outputs" / "main" / "protocol.json").read_text())
+    assert saved == protocol.require(con, "main")
+
+
+def test_recusa_sem_gravar_nada(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    path = tmp_path / "outputs" / "main" / "protocol.json"
+    before = path.read_text() if path.exists() else None
+    for field, value in (("nada", "1"), ("summary", "x"), ("volume", "muito"), ("inclusao.99", "x"), ("inclusao", "texto solto"),
+                         ("inclusao", "-"), ("metodos", "outro"), ("queries.+", "sem json"), ("anos", "2026-2020")):
+        with pytest.raises(SystemExit):
+            edit.apply(con, tmp_path, "main", field, value)
+    with pytest.raises(SystemExit):
+        edit.apply(con, tmp_path, "../fora", "volume", "1")
+    assert protocol.latest(con, "main")[0] == 1 and (path.read_text() if path.exists() else None) == before
+    assert not (tmp_path / "fora").exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(p.model_copy(update={"question": "edited by hand"}).model_dump_json())
+    with pytest.raises(SystemExit, match="não aprovadas"):
+        edit.apply(con, tmp_path, "main", "volume", "9")
+
+
+def test_no_chat_as_aspas_sao_literais_e_a_proposta_mostra_antes_e_depois(tmp_path, monkeypatch, capsys):
+    p, con = _many(tmp_path, monkeypatch)
+    query = '("a b" OR "c") AND "d"'
+    got = commands.parser().parse_args(edit.words(f"/study set perguntas.1 {query} --study main --reason 'por quê'"))
+    assert got.args == ["perguntas.1", query] and got.study == "main" and got.reason == "por quê"
+    c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "s", history=lambda: [])
+    chat._handle(c, f"/study set pergunta {query}")
+    assert protocol.require(con, "main").question == query
+    capsys.readouterr()
+    chat.offer(c, "Feito assim.\n\n**PROPOSTA: /study set volume 11**")
+    out = capsys.readouterr().out
+    assert "antes:" in out and "depois: 11" in out and protocol.require(con, "main").checkpoint == 11
+    assert "checkpoint: 11" in chat._system(con, {"name": "x"}, tmp_path)
+
+
+def test_facetas_viram_versao_nova_quando_ja_aprovadas(tmp_path, monkeypatch):
+    p, con = _many(tmp_path, monkeypatch)
+    path = mapping.draft_path(tmp_path, "main")
+    path.write_text(mapping.Scheme(facets=[mapping.Facet(name="Platform", categories=["FPGA", "ASIC"])]).model_dump_json())
+    assert "Rascunho" in edit.apply(con, tmp_path, "main", "facetas.1.categories.+", "PIM")
+    assert not con.execute("SELECT 1 FROM schemes").fetchone()
+    mapping.approve(con, tmp_path, "main")
+    assert edit.apply(con, tmp_path, "main", "facetas.platform.categories.1", "FPGA board").startswith("Facetas v2")
+    assert mapping.scheme(con, "main").facets[0].categories == ["FPGA board", "ASIC", "PIM"]
+    with pytest.raises(SystemExit):
+        edit.apply(con, tmp_path, "main", "facetas.1.categories", '["only"]')
+    assert protocol.latest(con, "main")[0] == 1

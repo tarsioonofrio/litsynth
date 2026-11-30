@@ -491,9 +491,24 @@ sequência. Com a conferência ligada (`c`), pede aprovações, amostras no pró
 Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
 
-**Mudar a configuração** de um estudo: `/study set anos 2024` (ou `2024-2026`, ou `todos`), e também `volume`, `detalhe` e
-`selecao` com um número. Cada mudança vira uma versão do protocolo, declarada no relatório. Pode pedir ao Advisor em palavras
-(“tire o recorte de ano”): ele propõe o comando e o programa só executa se você responder `s`.
+**Mudar a configuração** de um estudo, sem editar arquivos: `/study set CAMPO VALOR` altera qualquer campo do
+`protocol.json` e do `facets.json`; `/study set` sozinho mostra os campos e valores atuais. Itens de lista contam a partir de 1:
+
+```
+/study set anos 2024-2026                 (ou 2024, ou todos)
+/study set metodos slr,mapping
+/study set volume 100                     (também detalhe e selecao)
+/study set inclusao.2 The study reports measured results.
+/study set exclusao.+ The study is a poster.
+/study set exclusao.3 -                   (remove o item)
+/study set consultas.1.query TITLE-ABS-KEY("transformer" AND "accelerator")
+/study set facetas.1.categories.+ Chiplet
+```
+
+O programa valida antes de gravar; com o protocolo (ou as facetas) já aprovado, cada mudança vira uma versão, com o motivo no
+histórico (`--reason "..."` acrescenta o seu). Ele avisa quando a mudança refaz triagem, avaliação ou relatórios. Pode pedir ao
+Advisor em palavras (“acrescente o mapeamento”): ele propõe o comando, o programa mostra o antes e depois e só executa se você
+responder `s`. `lit-review.toml` e `.env` não são alterados por esse caminho.
 
 **Trocar de modelo** no meio de um estudo (em `lit-review.toml`) é registrado: na vez seguinte o `/auto` pergunta o motivo, e a
 troca aparece nas limitações dos relatórios.

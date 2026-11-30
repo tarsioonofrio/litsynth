@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from lit_review import chat, project
-from lit_review.study import advice, answers, flow, guide, protocol, replay, screen, select, slr
+from lit_review.study import advice, answers, edit, flow, guide, protocol, replay, screen, select, slr
 
 from test_guide import CFG, _many
 
@@ -94,10 +94,10 @@ def test_replay_confere_as_notas_nas_respostas_gravadas(tmp_path, monkeypatch):
 
 def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatch, capsys):
     p, con = _many(tmp_path, monkeypatch)
-    protocol.change(con, tmp_path, "main", "anos", "2025")
+    edit.apply(con, tmp_path, "main", "anos", "2025")
     assert protocol.require(con, "main").year_from == 2025 and len(screen.included(con, "main", protocol.require(con, "main"))[0]) == 2
     with pytest.raises(SystemExit):
-        protocol.change(con, tmp_path, "main", "anos", "ontem")
+        edit.apply(con, tmp_path, "main", "anos", "ontem")
     reply = "Posso tirar o recorte.\n\nPROPOSTA: /study set anos todos"
     c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "", history=lambda: [])
     chat.offer(c, reply)  # Enter não confirma
@@ -106,8 +106,14 @@ def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatc
     chat.offer(c, reply)
     assert protocol.require(con, "main").year_from is None and guide.state(con, tmp_path, "main")[0] == "checkpoint"
     assert protocol.amendments(con, "main")[-1].startswith("- Post hoc amendment, version 3: publication years changed")
-    for bad in ("PROPOSTA: /study approve --reason x", "PROPOSTA: /study set anos 2020; /quit", "use /study set anos 2020"):
+    for bad in ("PROPOSTA: /study approve --reason x", "use /study set anos 2020"):
         assert not chat.PROPOSAL.findall(bad)
+    before = protocol.latest(con, "main")[0]
+    c.ask = lambda q: pytest.fail("não pergunta por proposta inválida")
+    for bad in ("PROPOSTA: /study set anos 2020; /quit", "PROPOSTA: /study set anos 2020 --reason x",
+                "PROPOSTA: /study set summary oi", "PROPOSTA: /study set anos 2020 --study ../fora"):
+        chat.offer(c, bad)
+    assert protocol.latest(con, "main")[0] == before
 
 
 def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_resposta(tmp_path, monkeypatch):

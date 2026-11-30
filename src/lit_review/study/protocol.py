@@ -281,42 +281,6 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[st
     return version, changed
 
 
-SETTINGS = {"anos": "publication years", "volume": "checkpoint", "detalhe": "deep_limit", "selecao": "selection_limit"}
-
-
-def change(con, root: Path, study: str, name: str, value: str) -> str:
-    """Muda uma configuração do protocolo aprovado e grava a versão nova, com o motivo no histórico."""
-    p = require(con, study)
-    name, value = name.lower(), value.strip().lower()
-    if name == "anos":
-        m = re.fullmatch(r"(\d{4})(?:-(\d{4})?)?", value)
-        first, last = (int(x) if x else None for x in m.groups()) if m else (None, None)
-        if (value != "todos" and not m) or (first and first < 1900) or (first and last and last < first):
-            raise SystemExit("lit-review: use um ano (2024 = de 2024 em diante), um intervalo (2024-2026) ou todos")
-        update = {"year_from": first, "year_to": last}
-        what = f"publication years set to {first or 'any'} to {last or 'any'}"
-    elif name in SETTINGS and value.isdigit():
-        update = {SETTINGS[name]: int(value)}
-        what = f"{SETTINGS[name]} set to {int(value)}"
-    else:
-        raise SystemExit(f"lit-review: use study set {'|'.join(SETTINGS)} <valor> (anos: 2024, 2024-2026 ou todos; os outros: número)")
-    new = p.model_copy(update=update)
-    path = folder(root, study) / "protocol.json"
-    if path.exists():
-        try:
-            draft = Protocol.model_validate_json(path.read_text())
-        except ValidationError:
-            draft = None
-        if draft not in (p, new):
-            raise SystemExit(f"lit-review: {path} tem edições não aprovadas; aprove-as (study approve --reason) ou desfaça antes")
-    if new == p:
-        return "Já está assim; nada mudou."
-    path.write_text(new.model_dump_json(indent=2))
-    seen = con.execute("SELECT 1 FROM decisions WHERE study=?", (study,)).fetchone()
-    version, _ = approve(con, root, study, f"{POST_HOC + ' (after screening)' if seen else 'Changed'} by the author: {what}")
-    return f"Protocolo v{version}: {what}."
-
-
 ROLES = ("candidate", "reviewer", "advisor")
 
 

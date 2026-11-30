@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 
 from .. import obs, record
-from . import answers, citations, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
+from . import answers, citations, edit, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
            "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
@@ -14,8 +14,9 @@ HELP = """Uso normal: lit-review auto (ou /auto no chat). Etapa por etapa:
 study new --methods slr,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
 study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
 study show                         protocolo aprovado e histórico
-study set CAMPO VALOR              muda a configuração: anos (2024, 2024-2026 ou todos), volume (parada do /auto),
-                                   detalhe (estudos discutidos na SLR), selecao (quantos priorizar; 0 desliga)
+study set [CAMPO [VALOR]]          mostra ou muda qualquer campo do protocol.json e do facets.json, gravando a versão nova:
+                                   set anos 2024-2026 | set metodos slr,mapping | set volume 100 | set inclusao.2 TEXTO |
+                                   set exclusao.+ TEXTO | set exclusao.3 - | set facetas.1.categories.+ NOME (itens a partir de 1)
 study quota [N ...]                estima a cota do Claude que falta, para N estudos (padrão: 30, 100, 200 e todos)
 study count                        total de resultados de cada consulta (piloto, nada é baixado para o banco)
 study search                       baixa todos os resultados das consultas aprovadas
@@ -136,9 +137,10 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
         return
     if a.action == "set":
-        if len(a.args) != 2:
-            raise SystemExit("lit-review: use study set CAMPO VALOR (ex.: study set anos 2024)")
-        say(protocol.change(con, root, a.study, *a.args))
+        if len(a.args) < 2:
+            say(edit.show(con, root, a.study, a.args[0] if a.args else None))
+            return
+        say(edit.apply(con, root, a.study, a.args[0], " ".join(a.args[1:]), a.reason))
         say(f"Próximo: {next_step(con, root, a.study)}")
         return
     if a.action == "select":

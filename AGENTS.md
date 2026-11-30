@@ -51,8 +51,10 @@
   principal é um só comando, `/auto` (`study/guide.py`); `study ...` fica para etapas isoladas. O fluxo antigo (`/plan`, `/run`), manual, o usuário gosta e deve ser mantido.
 - Volume (29/11/2026): `/auto` para acima de `checkpoint` artigos; antes de redigir, o Advisor recomenda quantos estudos discutir
   (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa.
-- Chat: o Advisor não executa nada. Ele só propõe (`PROPOSTA: /study ...`, lista fechada em `chat.PROPOSAL`) ajustes
-  reversíveis; o código executa depois de a pessoa confirmar. Não ampliar a lista sem pedido.
+- Chat: o Advisor não executa nada nem acessa arquivos. Ele só propõe `/study set CAMPO VALOR` (qualquer campo de
+  `protocol.json`/`facets.json`; pedido do usuário, 30/11/2026) ou `/study select`; o código valida (`study/edit.py`), mostra o
+  antes e depois e executa depois de a pessoa confirmar. Não dar acesso direto aos arquivos, não incluir `lit-review.toml` nem
+  `.env`, e não ampliar sem pedido.
 - Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
   pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
