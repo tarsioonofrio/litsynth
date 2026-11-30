@@ -33,8 +33,9 @@ TIEBREAK = 0.05  # fração das triagens que vai ao desempate
 TITLE_RATE, FULL_RATE = 0.4, 0.8  # fração incluída suposta enquanto não há decisões suficientes
 SCOPES = (30, 100, 200)
 MIN_DELTA = 0.15  # uso observado dentro de uma janela para ela servir de medida
-STAGES = {"base": "a busca em bases", "snowball": "o snowballing", "mapping": "o mapeamento", "review": "a revisão sistemática"}
-PARTS = {"base": ("title", "priority", "fulltext"), "snowball": ("title", "fulltext"), "mapping": ("keywords", "classification"),
+STAGES = {"base": "a busca em bases", "title": "a triagem por título e resumo", "fulltext": "a triagem por texto completo",
+          "snowball": "o snowballing", "mapping": "o mapeamento", "review": "a revisão sistemática"}
+PARTS = {"base": ("title", "priority", "fulltext"), "title": ("title",), "fulltext": ("priority", "fulltext"), "snowball": ("title", "fulltext"), "mapping": ("keywords", "classification"),
          "review": ("quality", "extraction", "writing")}
 NEW_PER_PAPER = 30  # registros novos por artigo expandido no snowballing, enquanto não há rodada para medir
 
@@ -172,6 +173,8 @@ def usage(need: dict, models: dict, caps: list) -> dict[str, tuple[float | None,
             if not model:
                 continue
             provider, name, _ = backends.parse(model)
+            if provider not in NAMES:  # modelo local não tem cota
+                continue
             if provider == "claude":
                 w = _weights(model)
                 low, high = chars * w[0] / caps[0][0][1], chars * w[1] / caps[1][0][0]
@@ -297,42 +300,85 @@ def _expand(con, study: str, p: Protocol) -> tuple[int, float, str]:
     return papers, papers * NEW_PER_PAPER, f"supondo {NEW_PER_PAPER} registros novos por artigo, ainda sem rodada para medir"
 
 
-def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: int | None = None) -> list[str]:
-    """Consumo estimado de uma etapa. `records`: total contado nas bases, quando a busca ainda não rodou."""
-    size, measured = sizes(root)
+def _stage_need(con, study: str, p: Protocol, name: str, size: dict, limit: int, records: int | None) -> tuple[str, dict, int]:
+    """(volume em palavras, chamadas que faltam, quantos artigos há para limitar) com no máximo `limit` (0 = todos)."""
+    every = p.model_copy(update={"selection_limit": 0})
+    cap = f", no máximo {limit}" if limit else ""
     if name == "base" and records is not None:
         records = min(records, p.pilot * len(p.queries)) if p.pilot else records
         need = _screening(records, size)
-        volume = (f"até {records} registros nas bases (com repetidos), supondo que {TITLE_RATE:.0%} passem pelo resumo"
-                  + (f"; a seleção por prioridade limita a leitura a {p.selection_limit}" if p.selection_limit else ""))
-    elif name == "snowball":
-        papers, new, how = _expand(con, study, p)
-        need = _screening(new, size)
-        volume = f"{papers} artigos a expandir; cerca de {new:.0f} registros novos para triar ({how})"
-    else:
-        studies, need = remaining(con, study, p, p.selection_limit or None, size)
-        volume = f"cerca de {studies} estudos" if name == "base" else f"{len(included(con, study, p)[0])} estudos"
-    need = {k: v for k, v in need.items() if k in PARTS[name] and sum(v.values()) >= 1}
+        available = round(records * TITLE_RATE * FULL_RATE)
+        if limit and limit < available:
+            need["fulltext"] = {r: v * limit / available for r, v in need["fulltext"].items()}
+            need["priority"] = {"A": records * TITLE_RATE * size["priority"]}
+        return (f"até {records} registros nas bases (com repetidos), supondo que {TITLE_RATE:.0%} passem pelo resumo; "
+                f"cerca de {available} estudos ao fim{cap}"), need, available
+    if name == "snowball":
+        papers, new, how = _expand(con, study, every)
+        used = min(papers, limit) if limit else papers
+        new = new * used / papers if papers else new
+        return f"{used} artigos a expandir; cerca de {new:.0f} registros novos para triar ({how})", _screening(new, size), papers
+    available, everything = remaining(con, study, every, None, size)
+    if name in ("mapping", "review"):
+        available = len(included(con, study, every)[0])
+    q = p.model_copy(update={"selection_limit": limit})
+    if not limit or limit >= available:
+        studies, need = (available, everything) if limit != p.selection_limit else remaining(con, study, p, limit or None, size)
+    else:  # com notas dá para saber quais ficam; sem elas, o que já foi feito é contado como se fosse dos escolhidos
+        studies, need = remaining(con, study, every if select.unscored(con, study, q) else q, limit, size)
+    if name in ("mapping", "review"):
+        studies = min(limit or available, available)
+        detail = f"; a redação discute em detalhe no máximo {p.deep_limit}" if name == "review" and 0 < p.deep_limit < studies else ""
+        return f"{studies} estudos{detail}", need, available
+    if name == "title":
+        return f"{len(eligible(con, study, 'title', p))} registros", need, available
+    return f"cerca de {studies} estudos ao fim{cap}", need, available
+
+
+def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: int | None = None,
+          limit: int | None = None) -> list[str]:
+    """Consumo estimado de uma etapa com no máximo `limit` artigos (padrão: o do protocolo; 0 = todos) e, quando a quantidade
+    muda o consumo, a mesma conta para outras quantidades."""
+    size, measured = sizes(root)
+    limit = p.selection_limit if limit is None else limit
+    part = lambda n: _stage_need(con, study, p, name, size, n, records)  # noqa: E731
+    keep = lambda need: {k: v for k, v in need.items() if k in PARTS[name] and sum(v.values()) >= 1}  # noqa: E731
+    volume, need, available = part(limit)
+    need = keep(need)
     out = [f"Estimativa para {STAGES[name]}: {volume}.",
            *(f"  - {LABELS[k]}: {_millions(sum(v.values()))}" for k, v in need.items())]
-    if not need:
-        return [*out, "  nada que chame modelos."]
     caps, now = capacity(), current()
-    out.append("Quanto da janela de 5 h esta etapa deve consumir:")
-    for provider, (low, high, chars) in usage(need, models, caps).items():
-        line = f"  {NAMES.get(provider, provider)}: {share(low, high)}"
-        if provider in now:
-            used, resets = now[provider]
-            line += f" · já usado {used:.0%}" + (f", renova {backends.when(resets)}" if resets else "")
-            if high is not None:
-                limit = backends._quota["max"] if provider == "claude" else 1.0
-                line += " · cabe na janela atual" if used + high <= limit else " · pode não caber na janela atual"
-        if high is None:
-            line += f" ({_millions(chars)})"
-        out.append(line)
-    if "claude" in usage(need, models, caps):
-        out.append(f"  No Claude a ferramenta pausa sozinha em {backends._quota['max']:.0%}; nos outros não há pausa.")
-    out.append(_basis(models, caps, measured))
+    subscribed = bool(usage(need, models, caps))
+    if need and not subscribed:
+        out.append("  nenhum modelo de assinatura nesta etapa.")
+    elif need:
+        out.append("Quanto da janela de 5 h esta etapa deve consumir:")
+        for provider, (low, high, chars) in usage(need, models, caps).items():
+            line = f"  {NAMES.get(provider, provider)}: {share(low, high)}"
+            if provider in now:
+                used, resets = now[provider]
+                line += f" · já usado {used:.0%}" + (f", renova {backends.when(resets)}" if resets else "")
+                if high is not None:
+                    most = backends._quota["max"] if provider == "claude" else 1.0
+                    line += " · cabe na janela atual" if used + high <= most else " · pode não caber na janela atual"
+            if high is None:
+                line += f" ({_millions(chars)})"
+            out.append(line)
+        if "claude" in usage(need, models, caps):
+            out.append(f"  No Claude a ferramenta pausa sozinha em {backends._quota['max']:.0%}; nos outros não há pausa.")
+    else:
+        out.append("  nada que chame modelos.")
+    if name != "title" and available > 1:
+        scopes = sorted({n for n in (*SCOPES, limit) if 0 < n < available})
+        rows = [(n, usage(keep(part(n)[1]), models, caps)) for n in (*scopes, 0)]
+        providers = [k for k in NAMES if any(k in got for _, got in rows)]
+        if providers:
+            out += ["Esta etapa com outra quantidade de artigos:",
+                    f"{'artigos':>14} | " + " | ".join(f"{NAMES[k]:<24}" for k in providers),
+                    *(f"{str(n) if n else f'todos (~{available})':>14} | "
+                      + " | ".join(f"{share(*got[k][:2]) if k in got else '0%':<24}" for k in providers) for n, got in rows)]
+    if subscribed:
+        out.append(_basis(models, caps, measured))
     return out
 
 

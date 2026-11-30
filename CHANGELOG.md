@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- A parada com estimativa passa a valer também antes das triagens por título e por texto completo, mostra o consumo para outras
+  quantidades de artigos e aceita um número para limitar quantos seguem (seleção por prioridade).
 - As estimativas (`study quota` e a parada antes de cada etapa) passam a dizer quanto da janela de 5 horas cada assinatura
   deve consumir (Claude, Codex e OpenCode Go), com o já usado onde dá para consultar sem gastar tokens.
 - Antes de começar a busca em bases, cada rodada de snowballing, o mapeamento e a revisão, o `/auto` mostra o consumo estimado e

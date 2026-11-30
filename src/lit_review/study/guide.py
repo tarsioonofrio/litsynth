@@ -34,6 +34,10 @@ class Pause(Exception):
     pass
 
 
+class Replan(Exception):
+    """A pessoa mudou a quantidade de artigos: o próximo passo é recalculado."""
+
+
 # ---------------------------------------------------------------- onde o estudo está
 
 def _waive_key(study: str, *parts) -> str:
@@ -736,7 +740,7 @@ class Guide:
         self.say(f"Ficam {kept} artigos.")
 
     # ---- seleção por prioridade ----
-    def select(self, study: str, p) -> None:
+    def select(self, study: str, p, wanted: int = 0) -> None:
         """O Candidate pontua, o código ordena, o Advisor recomenda quantos e a pessoa decide."""
         con = self.con
         rows = select.pool(con, study, p)
@@ -763,7 +767,7 @@ class Guide:
         if a := select.agreement(con, study, q):
             self.say(f"Concordância com o segundo avaliador ({a['papers']} artigos): notas iguais em {a['same']:.0%}, "
                      f"opostas em {a['far']:.0%}.")
-        limit = q.selection_limit
+        limit = wanted or q.selection_limit
         if not limit:
             self.say("O Advisor está avaliando quantos manter...")
             tip = advice.recommend_cut(q, ranked, self.models["C"])
@@ -866,35 +870,70 @@ class Guide:
 
     # ---- parada antes das etapas ----
     def gate(self, study: str, p, code: str, arg: str | None) -> None:
-        """Antes de começar a busca em bases, cada rodada de snowballing, o mapeamento e a revisão: mostra o consumo
-        estimado e espera a pessoa, também no modo autônomo."""
-        name = STAGE_OF.get(code)
-        if code == "screen" and p.queries and not screen.decisions(self.con, study, "title", p.criteria_hash()):
-            name = "base"  # a busca foi feita fora do /auto
+        """Antes de começar cada etapa (busca, triagens, rodada de snowballing, mapeamento e revisão): mostra o consumo
+        estimado, deixa limitar a quantidade de artigos e espera a pessoa, também no modo autônomo."""
+        name = {"title": "title", "fulltext": "fulltext"}.get(arg) if code == "screen" else STAGE_OF.get(code)
         if not name or (name == "base" and not p.queries) or (code == "start_set" and p.queries):
             return  # com buscas, o conjunto inicial faz parte da etapa das bases
         extra = snowball.next_iteration(self.con, study) if code == "snowball" else 0 if code == "start_set" else None
-        what = [name, study, p.criteria_hash(), p.year_from, p.year_to, p.selection_limit, extra]
-        if name == "base":
-            what.append(p.summary_key())
-        key = "estimate:" + hashlib.sha256(json.dumps(what, default=str).encode()).hexdigest()[:16]
-        if self.con.execute("SELECT 1 FROM meta WHERE key=?", (key,)).fetchone():
+
+        def key(q) -> str:
+            what = [name, study, q.criteria_hash(), q.year_from, q.year_to, q.selection_limit, extra]
+            if name == "base":
+                what.append(q.summary_key())
+            return "estimate:" + hashlib.sha256(json.dumps(what, default=str).encode()).hexdigest()[:16]
+
+        if self.con.execute("SELECT 1 FROM meta WHERE key=?", (key(p),)).fetchone():
             return
         title = estimate.STAGES[name] + (f" (rodada {extra})" if code == "snowball" else "")
         self.say(f"\nAntes de começar {title}:")
+        wanted, records = p.selection_limit, None
+        adjustable = name != "title"  # todos os registros são triados pelo resumo, qualquer que seja o limite
         try:
-            records = self.count(p)[0] if name == "base" and not screen.eligible(self.con, study, "title", p) else None
-            self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records)))
-        except Exception as e:  # noqa: BLE001  (sem estimativa a pessoa ainda decide)
-            obs.error("study.estimate.stage", e, study=study, stage=name)
-            self.say(f"Não consegui estimar o consumo ({type(e).__name__}: {str(e)[:150]}); diagnóstico: /debug.")
-        if self.ask("Enter para começar, p para pausar > ").lower().startswith("p"):
-            raise Pause
-        self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key,))
+            if name == "base" and not screen.eligible(self.con, study, "title", p):
+                records = self.count(p)[0]
+        except Exception as e:  # noqa: BLE001
+            obs.error("study.estimate.count", e, study=study)
+        while True:
+            try:
+                self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records, wanted)))
+            except Exception as e:  # noqa: BLE001  (sem estimativa a pessoa ainda decide)
+                obs.error("study.estimate.stage", e, study=study, stage=name)
+                self.say(f"Não consegui estimar o consumo ({type(e).__name__}: {str(e)[:150]}); diagnóstico: /debug.")
+            change = ""
+            if wanted != p.selection_limit:
+                change = f" com {'no máximo ' + str(wanted) if wanted else 'todos os'} artigos"
+            got = self.ask(f"Enter para começar{change}; " + ("um número para limitar quantos artigos seguem (0 = todos); "
+                           if adjustable else "") + "p para pausar > ").lower()
+            if got.startswith("p"):
+                raise Pause
+            if not got:
+                break
+            if adjustable and got.isdigit():
+                wanted = int(got)
+            else:
+                self.say("Não entendi.")
+        changed = wanted != p.selection_limit
+        if changed:
+            self.limit_articles(study, p, wanted)
+            p = protocol.require(self.con, study)
+        self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key(p),))
         self.con.commit()
-        obs.event("study_stage_started", study=study, stage=name, iteration=extra)
+        obs.event("study_stage_started", study=study, stage=name, iteration=extra, limit=p.selection_limit)
+        if changed:
+            raise Replan
         # a confirmação vale também para o aviso da própria etapa (modo com conferência)
         self.auto_confirm = code in ("screen", "snowball", "facets", "classify", "quality", "extract", "slr")
+
+    def limit_articles(self, study: str, p, wanted: int) -> None:
+        """Aplica a quantidade escolhida pela seleção por prioridade: com registros já triados, abre a escolha; antes disso,
+        grava o limite no protocolo e o corte acontece depois da triagem por resumo."""
+        if wanted and select.pool(self.con, study, p):
+            return self.select(study, p, wanted)
+        seen = bool(screen.decisions(self.con, study, "title", p.criteria_hash()))
+        what = f"priority selection limited to {wanted} studies" if wanted else "priority selection removed"
+        self.change_protocol(study, p.model_copy(update={"selection_limit": wanted}),
+                             f"{POST_HOC} (during the study): {what}" if seen else f"Set before screening: {what}")
 
     # ---- passos ----
     def step(self, study: str, code: str, arg: str | None) -> None:
@@ -1203,6 +1242,8 @@ class Guide:
                     continue
                 except Pause:
                     raise
+                except Replan:
+                    continue
                 except Exception as e:  # noqa: BLE001
                     obs.error("study.guide.step", e, study=study, step=code)
                     self.troubleshoot(code, f"{type(e).__name__}: {e}")
@@ -1223,7 +1264,7 @@ class Guide:
             self.say(f"Parou: {e}\n{RESUME}")
 
 
-STAGE_OF = {"search": "base", "start_set": "snowball", "snowball": "snowball", "facets": "mapping", "facets_approve": "mapping",
+STAGE_OF = {"search": "base", "start_set": "snowball", "fetch": "fulltext", "snowball": "snowball", "facets": "mapping", "facets_approve": "mapping",
             "classify": "mapping", "quality": "review", "extract": "review", "slr": "review"}
 LABELS = {"checkpoint": "volume de artigos", "select": "seleção dos mais importantes", "prioritize": "notas de prioridade", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
           "screen": "triagem", "fetch": "download dos PDFs", "sample": "sua conferência", "snowball": "snowballing",

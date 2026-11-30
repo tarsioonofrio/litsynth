@@ -430,8 +430,12 @@ janela (Claude, pelo último registro; Codex, perguntando ao próprio programa).
 É ordem de grandeza, com base fraca fora do Claude: no Codex só se conhece um piso da janela (por isso “até”), no OpenCode Go há
 uma recusa observada e o custo registrado, e modelos sem medida aparecem como “não medido”. A pausa automática vale só para o Claude.
 
-Antes de começar a **busca em bases**, cada rodada de **snowballing**, o **mapeamento** e a **revisão**, o `/auto` mostra o
-consumo estimado daquela etapa e espera: Enter começa, `p` pausa. Isso vale também no modo autônomo.
+Antes de cada etapa (**busca em bases**, **triagem por resumo**, **triagem por texto completo**, cada rodada de **snowballing**,
+**mapeamento** e **revisão**), o `/auto` mostra quanto da janela de 5 horas ela deve consumir, também no modo autônomo, e espera:
+Enter começa, `p` pausa. Um **número** limita quantos artigos seguem (`0` = todos): a tabela mostra o consumo para várias
+quantidades e a conta é refeita antes de confirmar. O limite usa a seleção por prioridade; havendo registros já triados, ela abre
+para você revisar quem fica, e a mudança entra no histórico do protocolo e nas limitações. Na triagem por resumo não há número,
+porque todos os registros são triados.
 
 O arquivo `outputs/<estudo>/report.html` reúne o estudo com uma seção para cada uma dessas partes (os números das bases e do
 snowballing ficam separados). `mapping.html`, `slr.html` e `flow.html` continuam existindo.

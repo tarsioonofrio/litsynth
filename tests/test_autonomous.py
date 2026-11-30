@@ -153,3 +153,57 @@ def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
     both = p.model_copy(update={"methods": ["mapping", "slr"]})
     doc = overview.build(con, tmp_path, "main", both).read_text()
     assert "## 1. Mapping study" in doc and "## 2. Systematic review" in doc and overview.PENDING in doc
+
+
+def _answers(*first):
+    """Responde as paradas em ordem; o que não foi previsto pausa."""
+    replies, asked = iter(first), []
+
+    def ask(prompt):
+        asked.append(prompt)
+        return next(replies, "p")
+
+    return ask, asked
+
+
+def test_limitar_antes_da_busca_refaz_a_conta_e_grava_no_protocolo(tmp_path, monkeypatch):
+    p = make(methods=["mapping"], human_check=False, queries=[{"source": "arxiv", "query": "abs:softmax"}])
+    con = setup(tmp_path, p)
+    monkeypatch.setattr(search, "count", lambda q: 2000)
+    monkeypatch.setattr(search, "PAGES", {"arxiv": lambda q, pos: ([{"title": "A", "year": 2024, "source": "arxiv"}], 1, None)})
+    monkeypatch.setattr(search, "fill_abstracts", lambda *a: None)
+    ask, asked = _answers("muitos", "50", "")
+    said = []
+    cfg = {**CFG, "models": {"candidate": "claude:haiku", "reviewer": "claude:haiku", "advisor": "claude:sonnet"}}
+    guide.run(con, tmp_path, cfg, ask=ask, say=said.append)
+    text = "\n".join(said)
+    assert "Não entendi." in text and "no máximo 50" in text and "todos (~640)" in text and "Esta etapa com outra quantidade" in text
+    assert "um número para limitar" in asked[0] and "Enter para começar com no máximo 50 artigos" in asked[2]
+    now = protocol.require(con, "main")
+    assert now.selection_limit == 50 and "Set before screening" in protocol.render(con, "main")
+    # confirmado o limite, a busca não é perguntada de novo
+    assert sum(x.startswith("\nAntes de começar a busca em bases") for x in said) == 1
+
+
+def test_limitar_com_registros_triados_abre_a_selecao(tmp_path, monkeypatch):
+    from test_methods import prepared
+
+    con, models = prepared(tmp_path, monkeypatch, make(human_check=False))
+    p = protocol.require(con, "main")
+    chosen = []
+    monkeypatch.setattr(guide.Guide, "select", lambda self, study, q, wanted=0: chosen.append(wanted))
+    ask, asked = _answers("1", "")
+    g = guide.Guide(con, tmp_path, CFG, ask=ask, say=lambda s: None)
+    try:
+        g.gate("main", p, "quality", None)
+        raise AssertionError("devia recalcular o passo")
+    except guide.Replan:
+        pass
+    assert chosen == [1] and len(asked) == 2
+    ask, asked = _answers("7", "")  # na triagem por resumo não há quantidade a escolher
+    g = guide.Guide(con, tmp_path, CFG, ask=ask, say=lambda s: None)
+    try:
+        g.gate("main", p, "screen", "title")
+    except guide.Pause:
+        pass
+    assert "um número" not in asked[0] and chosen == [1]

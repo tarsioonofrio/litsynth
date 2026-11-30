@@ -61,8 +61,8 @@
 - Cota (pedido do usuário, 30/11/2026: executar o projeto inteiro sem estourar a janela de 5 h): `backends.py` lê o
   `rate_limit_event` do Claude, espera a renovação acima de `[quota] five_hour` e para só na cota semanal. Chat e `doctor` não
   esperam. Chamadas em paralelo usam `backends.pool`/`completed` (interrompíveis). Codex e OpenCode não informam uso: sem pausa.
-- Pedido do usuário (30/11/2026): o `/auto` para antes de começar bases, cada rodada de snowballing, mapeamento e revisão,
-  mostra o consumo estimado e espera (`Guide.gate`), mesmo autônomo; essas etapas aparecem em seções distintas do `report.html`
+- Pedido do usuário (30/11/2026): o `/auto` para antes de cada etapa (bases, triagens, rodada de snowballing, mapeamento e
+  revisão), mostra o consumo estimado, deixa limitar os artigos e espera (`Guide.gate`), mesmo autônomo; essas etapas aparecem em seções distintas do `report.html`
   (`study/overview.py`), sem misturar os números de bases e snowballing.
 - Pedido do usuário (30/11/2026): a estimativa é sempre em % da janela de 5 h, por provedor. `backends.codex_usage` lê o uso
   pelo `codex app-server` (sem modelo; a resposta tem dados da conta e não vai para o log). O OpenCode Go tem endpoint de uso que
