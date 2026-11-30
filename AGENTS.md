@@ -1,4 +1,4 @@
-# lit-review — regras
+# litsynth — regras
 
 - Respostas finais em português; busca de literatura principalmente em inglês.
 - Nunca inventar título, autor, DOI, arXiv ID, venue, URL, métrica, página ou citação.
@@ -25,7 +25,7 @@
   dependências, variáveis de ambiente, modelos padrão ou o primeiro uso.
 
 ## Depuração (para agentes que mantêm este código)
-- Ao receber um relato de falha, peça/leia o pacote de `lit-review debug` (ou `debug/bundle-*.md`); NÃO peça para reexecutar o comando nem
+- Ao receber um relato de falha, peça/leia o pacote de `litsynth debug` (ou `debug/bundle-*.md`); NÃO peça para reexecutar o comando nem
   acesso ao projeto do usuário. A causa raiz costuma estar no `where` do primeiro evento de erro e nos artefatos.
 - Se o pacote não bastar para diagnosticar, o defeito é de observabilidade: corrija primeiro o que falta registrar (evento, artefato, contexto),
   depois a falha.
@@ -43,7 +43,7 @@
   redige; o Advisor lê o documento inteiro e as dúvidas e pede mudanças por trecho e de estrutura; o Candidate aplica; o Reviewer confere cada
   parágrafo citado e o Candidate corrige (até 3 conferências). A síntese curta (`agents/synth.py`) foi removida; `models.synth` é ignorado.
 - Chat: colar parágrafos, Ctrl+J nova linha, Ctrl+C duas vezes sai, autocompletar, `/outline`, aviso de fila/pensando.
-- `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/lit-review/env` (ou `LIT_REVIEW_ENV`).
+- `fetch` sobe o Chromium sozinho (Xvfb); credenciais da máquina em `~/.config/litsynth/env` (ou `LITSYNTH_ENV`).
 - Teste real com hosted (1 artigo, 27/11): 18 min; o DeepSeek é o gargalo. Pendente: execução com o acervo completo.
 - Estudos com método (`study/`): decisões do usuário — SLR, mapeamento e snowballing à escolha; operadores
   booleanos nas três bases; o usuário confere só amostras. Implementados: base comum, snowballing, mapeamento (gráficos SVG
@@ -53,7 +53,7 @@
   (`deep_limit`; nota de qualidade, depois ano) e o usuário decide. Papéis: Candidate escreve, Advisor orienta, Reviewer revisa.
 - Chat: o Advisor não executa nada nem acessa arquivos. Ele só propõe `/study set CAMPO VALOR` (qualquer campo de
   `protocol.json`/`facets.json`; pedido do usuário, 30/11/2026) ou `/study select`; o código valida (`study/edit.py`), mostra o
-  antes e depois e executa depois de a pessoa confirmar. Não dar acesso direto aos arquivos, não incluir `lit-review.toml` nem
+  antes e depois e executa depois de a pessoa confirmar. Não dar acesso direto aos arquivos, não incluir `litsynth.toml` nem
   `.env`, e não ampliar sem pedido.
 - Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
   pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
@@ -72,6 +72,9 @@
 - Estimativa de cota por escopo (`study/estimate.py`, `study quota`): só código, ordem de grandeza. As constantes (tamanhos,
   pesos, capacidade) são medidas únicas ou hipóteses declaradas na saída; não apresentar como número preciso.
 - Grafo de citações (pedido do usuário, 30/11/2026): circular, os mais citados ao centro (`charts.citations`).
+- Nome (decisão do usuário, 30/11/2026): a ferramenta é `litsynth` (antes `lit-review`; há um produto de terceiros chamado
+  LitSynth, informado ao usuário). Compatibilidade em `names.py` e no pacote `src/lit_review` (comando antigo): não remover. O
+  repositório e as pastas do clone continuam `lit-review` até o usuário pedir a troca.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

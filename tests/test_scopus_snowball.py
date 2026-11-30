@@ -2,9 +2,9 @@
 import httpx
 import pytest
 
-from lit_review.study import flow, guide, screen, snowball
-from lit_review.tools.search import openalex, scopus
-from lit_review.tools.search.common import add_candidates
+from litsynth.study import flow, guide, screen, snowball
+from litsynth.tools.search import openalex, scopus
+from litsynth.tools.search.common import add_candidates
 
 from test_methods import make, screening, setup
 

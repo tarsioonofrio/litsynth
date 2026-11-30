@@ -3,8 +3,8 @@ import csv
 
 import pytest
 
-from lit_review.db import connect
-from lit_review.study import commands, flow, protocol, screen, search
+from litsynth.db import connect
+from litsynth.study import commands, flow, protocol, screen, search
 from conftest import unlinked
 
 QUERIES = [{"source": "scopus", "query": 'TITLE-ABS-KEY("softmax" AND "accelerator")'},

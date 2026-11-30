@@ -2,7 +2,7 @@
 import pymupdf
 import pytest
 
-from lit_review import chat, chat_files, project
+from litsynth import chat, chat_files, project
 
 
 def test_le_texto_e_pdf(tmp_path):
@@ -21,7 +21,7 @@ def test_le_texto_e_pdf(tmp_path):
 
 def test_recusa_credenciais_binarios_e_inexistentes(tmp_path):
     (tmp_path / ".ssh").mkdir()
-    cases = {".env": b"A=1", "lit-review.env": b"A=1", ".ssh/config": b"x", "id_rsa": b"x", "auth.json": b"{}",
+    cases = {".env": b"A=1", "litsynth.env": b"A=1", ".ssh/config": b"x", "id_rsa": b"x", "auth.json": b"{}",
              "chave.txt": b"-----BEGIN OPENSSH PRIVATE KEY-----", "bin.dat": b"a\x00b", "vazio.txt": b"  "}
     for name, data in cases.items():
         (tmp_path / name).write_bytes(data)

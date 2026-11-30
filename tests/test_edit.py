@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lit_review import chat
-from lit_review.study import commands, edit, mapping, protocol
+from litsynth import chat
+from litsynth.study import commands, edit, mapping, protocol
 
 from test_guide import _many
 

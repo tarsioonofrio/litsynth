@@ -6,15 +6,15 @@ from textual.containers import VerticalScroll
 from textual.widgets import Input, Static
 from textual.widgets._markdown import MarkdownTable
 
-from lit_review import chat, project, tui
-from lit_review.db import connect
+from litsynth import chat, project, tui
+from litsynth.db import connect
 
 TABLE = "Há **três** grupos:\n\n| Técnica | Hardware |\n|---|---|\n| LUT | FPGA |\n"
 
 
 def make(tmp_path, history=()):
     root = project.init(tmp_path / "p")
-    con = connect(root / "lit-review.db")
+    con = connect(root / "litsynth.db")
     con.executemany("INSERT INTO chat(role, content) VALUES(?,?)", list(history))
     con.commit()
     return root, project.load(root)
@@ -87,7 +87,7 @@ def test_conversa_em_streaming_colagem_e_escapes(tmp_path, monkeypatch):
             assert got["user"] == "oi\nx" and box.text == "" and "\x1b" not in texts(app)
 
     go(scenario)
-    con = connect(root / "lit-review.db")
+    con = connect(root / "litsynth.db")
     assert [r["role"] for r in con.execute("SELECT role FROM chat ORDER BY id")] == ["user", "assistant"]
 
 
@@ -119,7 +119,7 @@ def test_interromper_nao_salva_e_duas_vezes_sai(tmp_path, monkeypatch):
             assert app.closing
 
     go(scenario)
-    assert connect(root / "lit-review.db").execute("SELECT count(*) FROM chat WHERE role='assistant'").fetchone()[0] == 0
+    assert connect(root / "litsynth.db").execute("SELECT count(*) FROM chat WHERE role='assistant'").fetchone()[0] == 0
 
 
 def test_selecionar_com_o_mouse_copia(tmp_path, monkeypatch):

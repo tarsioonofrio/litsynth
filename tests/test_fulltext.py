@@ -2,9 +2,9 @@
 import httpx
 import pymupdf
 
-from lit_review import fulltext, index
-from lit_review.agents.extract import locate_quote
-from lit_review.db import connect
+from litsynth import fulltext, index
+from litsynth.agents.extract import locate_quote
+from litsynth.db import connect
 
 HTML = r"""<html><head><title>t</title></head><body><nav>menu</nav><article class="ltx_document">
 <h2 class="ltx_title"><span class="ltx_tag ltx_tag_section">1</span>Cost</h2>

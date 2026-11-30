@@ -6,9 +6,9 @@ import xml.etree.ElementTree as ET
 import pymupdf
 import pytest
 
-from lit_review.agents import survey
-from lit_review.db import connect
-from lit_review.study import answers, charts, commands, flow, mapping, protocol, screen, search, slr, snowball
+from litsynth.agents import survey
+from litsynth.db import connect
+from litsynth.study import answers, charts, commands, flow, mapping, protocol, screen, search, slr, snowball
 from conftest import unlinked
 
 SENT = "Our separable softmax unit reaches 12.5% lower energy on the frozen model."

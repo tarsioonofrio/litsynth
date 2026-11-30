@@ -3,6 +3,10 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- **A ferramenta passa a se chamar litsynth** (comando `litsynth`; arquivos `litsynth.toml`, `litsynth.db`,
+  `~/.config/litsynth/env`; variáveis `LITSYNTH_*`). Projetos, credenciais, modelos baixados e variáveis do nome `lit-review`
+  continuam sendo lidos, sem renomear nada. Quem já tinha instalado: depois de atualizar, na pasta do clone,
+  `uv tool uninstall lit-review && uv tool install --editable .`.
 - `study set` edita qualquer campo do `protocol.json` e do `facets.json`, com validação, versão e motivo; o Advisor pode
   propor a mudança no chat, que mostra o antes e depois e pede confirmação.
 - Grafo de citações circular: os mais citados ao centro, um anel por número de citações; a figura se ajusta à largura da página.

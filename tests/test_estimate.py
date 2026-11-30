@@ -1,16 +1,16 @@
 """Estimativa da cota do Claude por escopo."""
 import json
 
-from lit_review import backends, obs, record
-from lit_review.db import connect
-from lit_review.study import estimate, protocol, screen, search
+from litsynth import backends, obs, record
+from litsynth.db import connect
+from litsynth.study import estimate, protocol, screen, search
 
 MODELS = {"A": "claude:haiku", "B": "claude:haiku", "C": "claude:sonnet"}
 
 
 def _study(tmp_path, monkeypatch, n=400):
     obs.init(tmp_path, "teste")
-    con = connect(tmp_path / "lit-review.db")
+    con = connect(tmp_path / "litsynth.db")
     p = protocol.Protocol(methods=["slr"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
                           queries=[{"source": "arxiv", "query": "abs:a"}], quality=["q1"], extraction=["f1", "f2"])
     rows = [{"id": i, "year": 2025} for i in range(1, n + 1)]

@@ -1,11 +1,11 @@
 import sqlite3
 
-from lit_review.agents.extract import quote_in_pdf
-from lit_review.agents.review import Verdict
-from lit_review.db import connect
-from lit_review.llm import _skeleton
-from lit_review.tools.search.common import add_candidates, norm_doi
-from lit_review.tools.fetch.validate import validate_pdf
+from litsynth.agents.extract import quote_in_pdf
+from litsynth.agents.review import Verdict
+from litsynth.db import connect
+from litsynth.llm import _skeleton
+from litsynth.tools.search.common import add_candidates, norm_doi
+from litsynth.tools.fetch.validate import validate_pdf
 
 
 def test_quote_accepts_hyphenation_and_rejects_fabrication():
@@ -39,7 +39,7 @@ def test_validate_rejects_html(tmp_path):
 
 
 def test_bibkey_variants():
-    from lit_review.export import bibkey
+    from litsynth.export import bibkey
     assert bibkey({"authors": "Raehyeong Kim; X Y", "year": 2025, "id": 1}) == "kim2025_1"
     assert bibkey({"authors": "Marchisio A.", "year": 2023, "id": 2}) == "marchisio2023_2"
     assert bibkey({"authors": "Silva, João; B", "year": None, "id": 3}) == "silvand_3"
@@ -47,7 +47,7 @@ def test_bibkey_variants():
 
 
 def test_inbox_matches_by_name_and_rejects_unknown(tmp_path):
-    from lit_review.inbox import match_candidate
+    from litsynth.inbox import match_candidate
     con = connect(tmp_path / "t.db")
     add_candidates(con, [{"title": "A very specific title about softmax", "doi": "10.1/abc", "year": 2023, "source": "x"}])
     f = tmp_path / "10.1_abc.pdf"
@@ -62,7 +62,7 @@ def test_inbox_matches_by_name_and_rejects_unknown(tmp_path):
 
 
 def test_export_creates_files(tmp_path):
-    from lit_review.export import export
+    from litsynth.export import export
     con = connect(tmp_path / "t.db")
     add_candidates(con, [{"title": "Paper One about softmax", "doi": "10.1/one", "year": 2022, "authors": "Ana Souza", "venue": "IEEE Transactions on X", "source": "x"}])
     con.execute("UPDATE candidates SET status='include'")
@@ -75,7 +75,7 @@ def test_export_creates_files(tmp_path):
 
 
 def test_verify_compare_and_status():
-    from lit_review.verify import _compare, overall
+    from litsynth.verify import _compare, overall
     c = {"title": "Softmax Accelerator for Transformers", "year": 2020, "doi": "10.1109/x"}
     ok = _compare(c, {"found": True, "title": "Softmax accelerator for transformers", "year": 2021, "doi": "10.1109/x"})
     assert ok["title_match"] > 0.95 and ok["year_ok"] == 1 and ok["doi_ok"] == 1 and overall([ok]) == "verified"

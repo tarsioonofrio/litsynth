@@ -1,7 +1,7 @@
 """Uso simples: entrada única, plano em linguagem comum, mudanças por escrito, etapas numeradas, menos comandos à vista."""
-from lit_review import accounts, chat, quickstart, setup_cmd
-from lit_review.db import connect
-from lit_review.study import guide, protocol, search
+from litsynth import accounts, chat, quickstart, setup_cmd
+from litsynth.db import connect
+from litsynth.study import guide, protocol, search
 
 
 def make(**kw):
@@ -62,17 +62,17 @@ def test_ajuda_mostra_so_o_principal(tmp_path, capsys):
 
 def test_entrada_unica(tmp_path, monkeypatch):
     env = tmp_path / "env"
-    monkeypatch.setenv("LIT_REVIEW_ENV", str(env))
+    monkeypatch.setenv("LITSYNTH_ENV", str(env))
     ran = []
     monkeypatch.setattr(setup_cmd, "run", lambda root, ask, say: ran.append(env.write_text("")))
     monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-cli", "opencode": "no-cli"})
     here = tmp_path / "tema"
     here.mkdir()
-    assert quickstart.prepare(here, ask=lambda p: "n", say=lambda s: None) is None and not (here / "lit-review.toml").exists()
+    assert quickstart.prepare(here, ask=lambda p: "n", say=lambda s: None) is None and not (here / "litsynth.toml").exists()
     root, first = quickstart.prepare(here, ask=lambda p: "", say=lambda s: None)
-    assert root == here and first == "/auto" and 'candidate = "claude:haiku"' in (here / "lit-review.toml").read_text()
+    assert root == here and first == "/auto" and 'candidate = "claude:haiku"' in (here / "litsynth.toml").read_text()
     assert len(ran) == 1  # o preparo da máquina só roda uma vez
-    con = connect(root / "lit-review.db")
+    con = connect(root / "litsynth.db")
     con.execute("INSERT INTO chat(role, content) VALUES('user','oi')")
     con.commit()
     assert quickstart.prepare(here, ask=lambda p: 1 / 0, say=lambda s: None) == (here, None)

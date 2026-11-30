@@ -1,9 +1,9 @@
 import asyncio
 import socket
 
-from lit_review import verify
-from lit_review.db import connect
-from lit_review.tools.proxy import AuthProxy
+from litsynth import verify
+from litsynth.db import connect
+from litsynth.tools.proxy import AuthProxy
 
 
 async def _serve(handler):
@@ -68,7 +68,7 @@ def test_verify_desliga_fonte_que_falha(tmp_path, monkeypatch):
 
 
 def test_autocomplete_dos_comandos():
-    from lit_review.chat import suggestions
+    from litsynth.chat import suggestions
     names = lambda t: [s[0] for s in suggestions(t)]
     assert "run" in names("/") and names("/ap") == ["approve"]
     assert "synthesize" in names("/run ") and "--force" in names("/run ")
@@ -80,7 +80,7 @@ def test_autocomplete_dos_comandos():
 
 
 def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
-    from lit_review.tools.search import semanticscholar as s2
+    from litsynth.tools.search import semanticscholar as s2
     calls = []
 
     class R:
@@ -113,7 +113,7 @@ def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
 
 
 def test_s2_espera_de_verdade_depois_de_429(monkeypatch):
-    from lit_review.tools.search import semanticscholar as s2
+    from litsynth.tools.search import semanticscholar as s2
     slept, answers = [], [429, 429, 200]
     monkeypatch.setattr(s2, "throttle", lambda *a: None)
     monkeypatch.setattr(s2.time, "sleep", slept.append)
@@ -125,7 +125,7 @@ def test_s2_espera_de_verdade_depois_de_429(monkeypatch):
 
 
 def test_fetch_doi_do_arxiv_e_preprint_por_titulo(tmp_path, monkeypatch):
-    from lit_review.tools import fetch as f
+    from litsynth.tools import fetch as f
     got = []
     monkeypatch.setattr(f, "fetch_arxiv", lambda aid, d: got.append(aid) or {"status": "ok", "source": "arxiv"})
     assert f.fetch({"doi": "10.48550/arxiv.2504.17768", "title": "x"}, tmp_path)["source"] == "arxiv" and got == ["2504.17768"]
@@ -143,8 +143,8 @@ def test_fetch_doi_do_arxiv_e_preprint_por_titulo(tmp_path, monkeypatch):
 
 
 def test_fetch_reabre_o_navegador_que_caiu(tmp_path, monkeypatch):
-    from lit_review.tools.fetch.browser import BrowserAgent
-    monkeypatch.setenv("LIT_REVIEW_NO_AUTOSTART", "1")
+    from litsynth.tools.fetch.browser import BrowserAgent
+    monkeypatch.setenv("LITSYNTH_NO_AUTOSTART", "1")
     agent = BrowserAgent()
     agent.model = ""
     ensured, calls = [], []

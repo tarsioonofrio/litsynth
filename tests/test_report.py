@@ -2,8 +2,8 @@
 import csv
 import xml.etree.ElementTree as ET
 
-from lit_review import report_html
-from lit_review.study import citations, commands, mapping, search, snowball
+from litsynth import report_html
+from litsynth.study import citations, commands, mapping, search, snowball
 
 from test_methods import make, prepared
 
@@ -83,7 +83,7 @@ def test_listas_do_snowballing_sao_reaproveitadas(tmp_path, monkeypatch):
                           "VALUES('main',1,?,?,'scopus',1,1,'')", (parent, direction)).lastrowid
         con.execute("INSERT INTO snow_links VALUES(?,?)", (run, child))
     monkeypatch.setattr(snowball, "SOURCES", {n: lambda *a: (_ for _ in ()).throw(AssertionError) for n in snowball.SOURCES})
-    from lit_review.study.screen import included
+    from litsynth.study.screen import included
     g = citations.graph(con, "main", p, included(con, "main", p)[0])
     assert not [c for c in included(con, "main", p)[0] if citations.pending(con, "main", c["id"])]
     assert [(a, b) for a, b, _ in g["edges"]] == [(2, 1)]

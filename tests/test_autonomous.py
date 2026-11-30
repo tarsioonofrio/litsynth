@@ -1,6 +1,6 @@
 """/auto autônomo: poucas informações, o plano, o início de cada etapa e o relatório, sem conferência artigo por artigo."""
-from lit_review.agents import survey
-from lit_review.study import guide, mapping, overview, protocol, recovery, screen, search, slr, snowball
+from litsynth.agents import survey
+from litsynth.study import guide, mapping, overview, protocol, recovery, screen, search, slr, snowball
 
 from test_guide import CFG, world
 from test_methods import SENT, make, setup
@@ -142,7 +142,7 @@ def test_pausar_antes_da_etapa_nao_gasta_e_pergunta_de_novo(tmp_path, monkeypatc
 
 
 def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
-    from lit_review.study import estimate
+    from litsynth.study import estimate
     from test_methods import prepared
 
     con, models = prepared(tmp_path, monkeypatch, make())

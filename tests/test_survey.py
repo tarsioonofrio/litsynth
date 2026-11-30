@@ -4,9 +4,9 @@ import re
 
 import pymupdf
 
-from lit_review.agents import survey
-from lit_review.db import connect
-from lit_review.task import Task
+from litsynth.agents import survey
+from litsynth.db import connect
+from litsynth.task import Task
 
 SENT = "Our separable kernel reaches 12.5% lower perplexity on the frozen model."
 

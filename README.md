@@ -1,4 +1,4 @@
-# lit-review
+# litsynth
 
 Pesquisa de estado da arte com modelos hosted ou locais, escolhidos por papel.
 O usuário conversa só com o **Advisor**; um orquestrador em Python executa o **Candidate**
@@ -37,7 +37,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 Abra um novo terminal e confira com `uv --version`.
 
-### 2. Baixar e instalar o lit-review
+### 2. Baixar e instalar o litsynth
 
 O repositório é privado: sua conta do GitHub precisa ter acesso e uma
 [chave SSH](https://docs.github.com/pt/authentication/connecting-to-github-with-ssh) configurada.
@@ -52,12 +52,16 @@ uv tool install --editable .
 Confira:
 
 ```bash
-lit-review --help
+litsynth --help
 ```
 
 Se o terminal disser que o comando não existe, rode `uv tool update-shell` e abra um novo terminal.
 
 A instalação é *editável*: o comando usa o código desta pasta. Não a apague nem a mova.
+
+**Vinha do `lit-review`?** O nome mudou para `litsynth`. Atualize o clone (`git pull --ff-only`) e, na pasta dele, rode
+`uv tool uninstall lit-review && uv tool install --editable .`. A pasta do clone e o repositório continuam chamados
+`lit-review`; seus projetos (`lit-review.toml`, `lit-review.db`) e o `~/.config/lit-review/env` funcionam sem mudança.
 
 > **Home em disco de rede (NFS):** se o `uv` falhar com erro de entrada/saída, aponte o cache para um disco local antes de
 > instalar: `export UV_CACHE_DIR=/caminho/local/uv-cache UV_LINK_MODE=copy`.
@@ -104,8 +108,8 @@ Confira que `opencode --version` mostra `2.x`.
 
 #### Não tenho as três assinaturas
 
-Não precisa fazer nada: o `lit-review init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
-entre eles. Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `lit-review.toml`. O formato é
+Não precisa fazer nada: o `litsynth init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
+entre eles. Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `litsynth.toml`. O formato é
 `provedor:modelo[@esforço]`, com provedores `claude`, `codex` e `opencode`. Com só o Claude, por exemplo, fica assim:
 
 ```toml
@@ -119,7 +123,7 @@ Com só o Claude, Candidate e Reviewer são o mesmo modelo (Haiku, para gastar m
 cota): a revisão deixa de ser independente, e o programa avisa. O Reviewer vale mais quando é um modelo diferente do Candidate. Modelos **locais** (sem prefixo) exigem um servidor compatível com
 a API da OpenAI em `base_url` e uma máquina com GPU; isso está fora deste guia. Usar só um provedor não foi testado de ponta a ponta.
 
-O agente que resolve páginas difíceis de editoras só funciona com modelo local (`browser` no `lit-review.toml`). Sem ele, o
+O agente que resolve páginas difíceis de editoras só funciona com modelo local (`browser` no `litsynth.toml`). Sem ele, o
 download direto continua funcionando, e o que não vier você baixa à mão.
 
 > **Privacidade:** a conversa, títulos, resumos e trechos (ou o texto inteiro) dos artigos são enviados aos provedores escolhidos.
@@ -143,14 +147,14 @@ A chave identifica o programa, mas **não dá acesso sozinha**: o acesso vem da 
 
 1. Entre em [dev.elsevier.com](https://dev.elsevier.com) e escolha **I want an API Key** (ou **My API Key**). Faça login ou crie a
    conta, de preferência com o e-mail institucional.
-2. Clique em **Create API Key**. Preencha um nome (ex.: `lit-review`) e, se o formulário pedir um site, o da instituição. Aceite os
+2. Clique em **Create API Key**. Preencha um nome (ex.: `litsynth`) e, se o formulário pedir um site, o da instituição. Aceite os
    termos e copie a chave.
 3. Use dentro da rede da instituição, pela VPN dela ou pelo proxy (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; o `setup` pergunta).
-4. Confira num projeto com `lit-review doctor`.
+4. Confira num projeto com `litsynth doctor`.
 
 Se a chave funcionar para buscar mas o Scopus negar (401 ou 403) os resumos ou as listas de citações, o problema costuma ser o
 acesso: confira a rede ou o proxy e fale com a biblioteca. A Elsevier pode emitir um *institutional token* pelo
-[suporte](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), mas o lit-review **ainda não o usa**.
+[suporte](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), mas o litsynth **ainda não o usa**.
 Detalhes: [autenticação da API](https://dev.elsevier.com/tecdoc_api_authentication.html).
 
 #### Semantic Scholar
@@ -167,7 +171,7 @@ Detalhes: [autenticação da API](https://dev.elsevier.com/tecdoc_api_authentica
 
 #### Onde colocar
 
-Rode `lit-review setup` (passo 5) e cole cada chave quando ele perguntar. Para fazer à mão, edite `~/.config/lit-review/env`
+Rode `litsynth setup` (passo 5) e cole cada chave quando ele perguntar. Para fazer à mão, edite `~/.config/litsynth/env`
 (permissão 600), uma por linha:
 
 ```bash
@@ -176,27 +180,27 @@ SEMANTIC_SCHOLAR_API_KEY=cole-aqui
 OPENALEX_API_KEY=cole-aqui
 ```
 
-Reabra o `lit-review` depois de mudar o arquivo.
+Reabra o `litsynth` depois de mudar o arquivo.
 
 > **Para o agente:** não peça, não leia e não exiba chaves; não crie contas nem solicite chaves em nome da pessoa. Entregue os
-> passos acima, peça que ela rode `lit-review setup` no terminal dela e confira o resultado só com `lit-review doctor`, que não
+> passos acima, peça que ela rode `litsynth setup` no terminal dela e confira o resultado só com `litsynth doctor`, que não
 > mostra valores. Chave ausente não impede a instalação: diga o que deixa de funcionar.
 
 ### 5. Preparar a máquina
 
 ```bash
-lit-review setup
+litsynth setup
 ```
 
 O comando pergunta as chaves (elas **não aparecem na tela**; Enter pula a que você não tiver), grava-as em
-`~/.config/lit-review/env` com permissão 600, confere os logins dos modelos, oferece instalar o navegador e baixar o modelo de
+`~/.config/litsynth/env` com permissão 600, confere os logins dos modelos, oferece instalar o navegador e baixar o modelo de
 embeddings e, dentro de um projeto, roda o diagnóstico. Pode ser repetido: o que já existe é mantido. Rode-o **num terminal seu**.
 
 As chaves são as do passo 4. Fora da rede da instituição, sem proxy nem VPN, o Scopus pode negar os resumos e muitos PDFs de
 editoras não baixam (dá para baixar à mão).
 
-> **Home em disco de rede (NFS):** acrescente a `~/.config/lit-review/env` uma pasta local para o modelo,
-> `LIT_REVIEW_MODELS=/caminho/local/lit-review-models`, antes de rodar o `setup`.
+> **Home em disco de rede (NFS):** acrescente a `~/.config/litsynth/env` uma pasta local para o modelo,
+> `LITSYNTH_MODELS=/caminho/local/litsynth-models`, antes de rodar o `setup`.
 
 ### 6. Criar um projeto e conferir
 
@@ -204,8 +208,8 @@ Um projeto é uma pasta por tema de revisão:
 
 ```bash
 mkdir -p ~/revisoes/piloto && cd ~/revisoes/piloto
-lit-review init            # detecta os programas logados e escolhe os modelos
-lit-review doctor --deep
+litsynth init            # detecta os programas logados e escolhe os modelos
+litsynth doctor --deep
 ```
 
 Cada linha com `AVISO` ou `FALHA` vem seguida de `->` com o que fazer.
@@ -227,7 +231,7 @@ o Scopus e o Semantic Scholar. Como ler:
 
 ```bash
 cd ~/revisoes/piloto
-lit-review
+litsynth
 ```
 
 Num projeto novo a pesquisa já começa (é o mesmo que digitar `/auto` no chat); numa pasta sem projeto, o comando oferece criá-lo.
@@ -245,49 +249,49 @@ Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça c
 
 Serve para descobrir onde a instalação ou o uso travam, antes de uma revisão de verdade. Uns 30 a 60 minutos.
 
-1. `lit-review init` numa pasta nova e `lit-review chat`; digite `/auto`.
+1. `litsynth init` numa pasta nova e `litsynth chat`; digite `/auto`.
 2. Escolha **só o mapeamento** (`1`) e uma pergunta que você conheça.
 3. Na tela do plano, tecle `t` (**ensaio**: poucos resultados por consulta) e confira o tamanho do trabalho estimado.
 4. Aprove e siga até o relatório, conferindo as amostras de verdade.
-5. Anote e envie a quem mantém a ferramenta: `lit-review --version`; onde parou ou ficou em dúvida; quanto tempo levou; erros
-   (arquivo de `lit-review debug`, depois de olhar o conteúdo); e o que no relatório pareceu errado.
+5. Anote e envie a quem mantém a ferramenta: `litsynth --version`; onde parou ou ficou em dúvida; quanto tempo levou; erros
+   (arquivo de `litsynth debug`, depois de olhar o conteúdo); e o que no relatório pareceu errado.
 
 O resultado do modo piloto **não vale como revisão**: a busca é cortada, e os relatórios dizem isso.
 
 ### Atualizar
 
 ```bash
-lit-review update            # --check só mostra o que há de novo
-lit-review --version
+litsynth update            # --check só mostra o que há de novo
+litsynth --version
 ```
 
 Só avança o código sem conflitos, não mexe se houver mudanças locais e reinstala quando as dependências mudam. Feche e reabra
-qualquer `lit-review chat` aberto. Na primeira vez, vindo de uma versão sem esse comando:
+qualquer `litsynth chat` aberto. Na primeira vez, vindo de uma versão sem esse comando:
 `cd ~/repos/lit-review && git pull --ff-only && uv tool install --editable --reinstall .`. As mudanças de cada versão estão no
 [CHANGELOG](CHANGELOG.md).
 
 ### Remover
 
 ```bash
-uv tool uninstall lit-review
+uv tool uninstall litsynth
 ```
 
-Os projetos (`~/revisoes`) e as credenciais (`~/.config/lit-review`) permanecem. O modelo de embeddings fica em
-`~/.local/share/lit-review/models` (ou na pasta de `LIT_REVIEW_MODELS`).
+Os projetos (`~/revisoes`) e as credenciais (`~/.config/litsynth`) permanecem. O modelo de embeddings fica em
+`~/.local/share/litsynth/models` (ou na pasta de `LITSYNTH_MODELS`).
 
 ### Problemas comuns
 
 | Sintoma | O que fazer |
 |---|---|
 | `Permission denied (publickey)` no `git clone` | configure a chave SSH no GitHub e confirme o acesso ao repositório |
-| `CLI não encontrado` no `doctor` | abra um novo terminal; se estiver instalado fora do `PATH`, defina `LIT_REVIEW_CLAUDE_BIN`, `LIT_REVIEW_CODEX_BIN` ou `LIT_REVIEW_OPENCODE_BIN` no arquivo de credenciais |
+| `CLI não encontrado` no `doctor` | abra um novo terminal; se estiver instalado fora do `PATH`, defina `LITSYNTH_CLAUDE_BIN`, `LITSYNTH_CODEX_BIN` ou `LITSYNTH_OPENCODE_BIN` no arquivo de credenciais |
 | `chamada real` falha | refaça o login daquele programa e confira se a assinatura inclui o modelo |
 | busca no Scopus recusada (401/403) | confira a chave; os resumos exigem acesso institucional |
 | PDFs que não baixam | baixe no seu navegador, salve como `<número>.pdf` em `inbox/` do projeto e rode `/auto` |
-| `Chromium/Chrome não encontrado` | rode `lit-review setup` de novo (ou veja [Detalhes](#detalhes-navegador-e-credenciais-à-mão)) |
-| embeddings falham no download | confira rede e espaço; a pasta pode ser mudada com `LIT_REVIEW_MODELS` |
+| `Chromium/Chrome não encontrado` | rode `litsynth setup` de novo (ou veja [Detalhes](#detalhes-navegador-e-credenciais-à-mão)) |
+| embeddings falham no download | confira rede e espaço; a pasta pode ser mudada com `LITSYNTH_MODELS` |
 
-**Pedindo ajuda:** na pasta do projeto, rode `lit-review debug` e envie o arquivo gerado em `debug/`. Ele reúne o diagnóstico com os
+**Pedindo ajuda:** na pasta do projeto, rode `litsynth debug` e envie o arquivo gerado em `debug/`. Ele reúne o diagnóstico com os
 segredos mascarados; dê uma olhada antes de enviar, porque contém dados do seu projeto.
 
 
@@ -296,40 +300,40 @@ segredos mascarados; dê uma olhada antes de enviar, porque contém dados do seu
 O `setup` faz isto por você; use só se precisar.
 
 ```bash
-"$(uv tool dir)/lit-review/bin/playwright" install chromium
+"$(uv tool dir)/litsynth/bin/playwright" install chromium
 ```
 
 Se o navegador não abrir por falta de bibliotecas do sistema (pede senha de administrador; em distribuições não suportadas pelo
 Playwright, instale pelo gerenciador de pacotes o que o erro indicar):
 
 ```bash
-sudo "$(uv tool dir)/lit-review/bin/playwright" install-deps chromium
+sudo "$(uv tool dir)/litsynth/bin/playwright" install-deps chromium
 ```
 
 Em servidor sem tela, o programa usa o `xvfb-run` se existir; senão, roda o navegador sem janela. Ele abre o navegador sozinho.
 
-O arquivo de credenciais vale para todos os projetos (`~/.config/lit-review/env`, permissão 600), uma variável por linha:
+O arquivo de credenciais vale para todos os projetos (`~/.config/litsynth/env`, permissão 600), uma variável por linha:
 `ELSEVIER_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`; fora da rede da instituição, `PROXY_HOST` (formato
-`host:porta`), `PROXY_USER` e `PROXY_PASS`; opcional, `LIT_REVIEW_MODELS`.
+`host:porta`), `PROXY_USER` e `PROXY_PASS`; opcional, `LITSYNTH_MODELS`.
 
 ### Instruções para o agente
 
-Você está instalando o lit-review para uma pessoa. Siga os passos acima, na ordem. Estas regras complementam o guia.
+Você está instalando o litsynth para uma pessoa. Siga os passos acima, na ordem. Estas regras complementam o guia.
 
 **Antes de começar**
 - Verifique o que já existe: `uname -a`, `git --version`, `uv --version`, `claude --version`, `codex --version`,
-  `opencode --version`, `ls ~/repos/lit-review ~/.config/lit-review/env` (sem exibir o conteúdo do arquivo). Pule o que já
+  `opencode --version`, `ls ~/repos/lit-review ~/.config/litsynth/env` (sem exibir o conteúdo do arquivo). Pule o que já
   estiver pronto; não reinstale nem sobrescreva sem perguntar.
 - Se o sistema não for Linux, avise que não é suportado e pergunte se a pessoa quer continuar.
 
 **Limites**
 - **Segredos:** nunca peça chaves ou senhas no chat, não as leia, não as exiba e não as copie de outro usuário ou máquina.
-- **`lit-review setup`** faz perguntas e recebe chaves: peça à pessoa que o rode no terminal dela. Não o execute você.
+- **`litsynth setup`** faz perguntas e recebe chaves: peça à pessoa que o rode no terminal dela. Não o execute você.
 - **Logins** (`claude auth login`, `codex login`, `/connect` do OpenCode) são interativos e feitos pela pessoa. Mostre o comando e
   espere.
 - **Instaladores** `curl | bash` e qualquer comando com `sudo`: explique o que faz e peça autorização antes de executar.
 - Não altere configurações de outras ferramentas, não faça commit nem push no repositório.
-- Não rode `/auto` nem `lit-review auto` por conta própria: as decisões e as conferências são da pessoa, e respondê-las
+- Não rode `/auto` nem `litsynth auto` por conta própria: as decisões e as conferências são da pessoa, e respondê-las
   invalida a revisão.
 
 **Critério de cada etapa**
@@ -337,17 +341,17 @@ Você está instalando o lit-review para uma pessoa. Siga os passos acima, na or
 | Passo | Comando de verificação | Sucesso |
 |---|---|---|
 | 1 | `uv --version` | mostra a versão |
-| 2 | `lit-review --version` | mostra versão e commit |
+| 2 | `litsynth --version` | mostra versão e commit |
 | 3 | `claude auth status`, `codex login status`, `opencode auth list` | conta conectada nos programas que a pessoa usa |
 | 4 | nenhum (passo da pessoa: pedir as chaves) | ela diz quais chaves tem |
-| 5 | `stat -c %a ~/.config/lit-review/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
-| 6 | `lit-review doctor --deep` na pasta do projeto | linhas obrigatórias do passo 6 em `OK` |
+| 5 | `stat -c %a ~/.config/litsynth/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
+| 6 | `litsynth doctor --deep` na pasta do projeto | linhas obrigatórias do passo 6 em `OK` |
 
 O `doctor` termina com código 1 se houver qualquer `FALHA`; leia as linhas. `--deep` consome uma chamada em cada assinatura: avise
 antes e não repita sem motivo.
 
 **Se algo falhar:** leia a mensagem, consulte "Problemas comuns", tente a correção indicada e verifique de novo. Se continuar,
-rode `lit-review debug` na pasta do projeto e entregue à pessoa o caminho do arquivo, com um resumo do que tentou. Não contorne
+rode `litsynth debug` na pasta do projeto e entregue à pessoa o caminho do arquivo, com um resumo do que tentou. Não contorne
 verificações nem declare a instalação concluída com linhas obrigatórias em `FALHA`.
 
 **Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 7).
@@ -367,7 +371,7 @@ Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, O
 **Para usar** (depois de instalado), numa pasta para o seu tema:
 
 ```bash
-lit-review
+litsynth
 ```
 
 Ele prepara o que faltar, cria o projeto, abre o chat e pergunta o que você quer pesquisar. Nas próximas vezes, o mesmo comando
@@ -387,30 +391,30 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 | Navegador | `qwen3.8-27b` | endpoint local (só local) |
 | Embeddings | `bge-m3` no próprio programa | `[embedding]`: `model` (e `base_url`/`api_key_env` para servidor ou hosted) |
 
-Troque em `[models]` no `lit-review.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
+Troque em `[models]` no `litsynth.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
 mantêm os modelos antigos até você editar o arquivo.
 
 - Os CLIs rodam numa pasta vazia, sem ferramentas, memórias, hooks, MCPs ou instruções pessoais, porque o prompt contém texto não
   confiável. Chaves de API do ambiente são removidas, para o uso cair na assinatura. `temperature` não se aplica a eles.
 - **O que sai da máquina:** a conversa com o Advisor, títulos e resumos na triagem e trechos dos PDFs na extração e na revisão.
   Confira os termos das editoras. O OpenCode Go declara ser voltado a agentes de código e monitora o tráfego.
-- `lit-review doctor` verifica se os CLIs existem; `lit-review doctor --deep` faz uma chamada real em cada modelo hosted.
+- `litsynth doctor` verifica se os CLIs existem; `litsynth doctor --deep` faz uma chamada real em cada modelo hosted.
 - **Embeddings (padrão):** `model = "builtin:bge-m3-int8"` roda o `bge-m3` comprimido em 8 bits dentro do programa (FastEmbed,
-  CPU), sem servidor nem chave. A primeira indexação baixa cerca de 570 MB para `~/.local/share/lit-review/models` (mude com
-  `LIT_REVIEW_MODELS`). É uma conversão de terceiros (Xenova, no Hugging Face). Num teste com 200 perguntas sobre 55 artigos, o
+  CPU), sem servidor nem chave. A primeira indexação baixa cerca de 570 MB para `~/.local/share/litsynth/models` (mude com
+  `LITSYNTH_MODELS`). É uma conversão de terceiros (Xenova, no Hugging Face). Num teste com 200 perguntas sobre 55 artigos, o
   trecho certo ficou entre os 5 primeiros em 92% dos casos (completo: 91,5%; OpenAI 3-large: 87,5%). Em 4 threads de CPU, ~3
   trechos/s (75 artigos: cerca de meia hora, uma vez); pico de cerca de 2 GB de memória no teste. Completo: `"builtin:bge-m3"` (2,3 GB).
   Servidor próprio (ex.: Ollama ou o da workstation): `model = "bge-m3"` e `base_url = "http://localhost:11435/v1"`.
-- Embeddings da OpenAI: `model = "openai:text-embedding-3-large"` em `[embedding]` e `OPENAI_API_KEY` em `~/.config/lit-review/env`
+- Embeddings da OpenAI: `model = "openai:text-embedding-3-large"` em `[embedding]` e `OPENAI_API_KEY` em `~/.config/litsynth/env`
   (chave de API; o login do Codex/ChatGPT não vale). Ao trocar de modelo, a revisão reindexa sozinha; para a extração, rode
-  `lit-review run index --force`.
+  `litsynth run index --force`.
 - Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
-  Trocar de modelo exige `lit-review run index --force`.
+  Trocar de modelo exige `litsynth run index --force`.
 
 ### Cota do Claude
 
 Para rodar um estudo longo sem estourar a janela de 5 horas, o programa lê, em cada chamada, quanto dela já foi usado. Ao chegar a
-80%, ele avisa, espera a renovação e **continua sozinho**. Deixe o `lit-review` aberto (num `tmux`, se a máquina for remota) e o
+80%, ele avisa, espera a renovação e **continua sozinho**. Deixe o `litsynth` aberto (num `tmux`, se a máquina for remota) e o
 computador sem suspender. Ctrl+C interrompe; o que foi feito fica salvo.
 
 ```toml
@@ -444,15 +448,15 @@ snowballing ficam separados). `mapping.html`, `slr.html` e `flow.html` continuam
 
 ```bash
 mkdir meu-topico && cd meu-topico          # depois de instalar
-lit-review init                            # lit-review.toml, .env, plan.md, lit-review.db, pdfs/ inbox/ cache/ outputs/
-lit-review chat                           # conversa com o Advisor, estrutura o plano, aprova e roda (recomendado)
-lit-review plan "sua pergunta de pesquisa" # alternativa não interativa: Advisor -> plano estruturado (plan.md)
-lit-review approve                         # você aprova o plano
-lit-review run                             # search -> screen -> fetch -> index -> extract -> review -> verify -> synthesize (retomável)
+litsynth init                            # litsynth.toml, .env, plan.md, litsynth.db, pdfs/ inbox/ cache/ outputs/
+litsynth chat                           # conversa com o Advisor, estrutura o plano, aprova e roda (recomendado)
+litsynth plan "sua pergunta de pesquisa" # alternativa não interativa: Advisor -> plano estruturado (plan.md)
+litsynth approve                         # você aprova o plano
+litsynth run                             # search -> screen -> fetch -> index -> extract -> review -> verify -> synthesize (retomável)
 ```
 
 Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `verify`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `lit-review browser start --proxy host:porta`
+`extract`, `review`, `verify`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `litsynth browser start --proxy host:porta`
 (credenciais do proxy em `PROXY_USER`/`PROXY_PASS`).
 Se o site do editor falha, o `fetch` procura no arXiv um preprint com o mesmo título (fica marcado nas referências). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
 
@@ -486,7 +490,7 @@ saída segura.
 O relatório dirá que **não houve verificação humana**: serve para explorar um tema, não como revisão sistemática publicável. Para
 isso, tecle `c` no plano: o programa passa a pedir a conferência de amostras e as aprovações. As etapas são numeradas, e `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
 
-**Modo automático.** `/auto` no chat (ou `lit-review auto`) pergunta a questão e os métodos, executa as etapas em
+**Modo automático.** `/auto` no chat (ou `litsynth auto`) pergunta a questão e os métodos, executa as etapas em
 sequência. Com a conferência ligada (`c`), pede aprovações, amostras no próprio terminal (um item por vez: `s`, `n` ou `p`) e um
 Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
 retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
@@ -508,9 +512,9 @@ retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<e
 O programa valida antes de gravar; com o protocolo (ou as facetas) já aprovado, cada mudança vira uma versão, com o motivo no
 histórico (`--reason "..."` acrescenta o seu). Ele avisa quando a mudança refaz triagem, avaliação ou relatórios. Pode pedir ao
 Advisor em palavras (“acrescente o mapeamento”): ele propõe o comando, o programa mostra o antes e depois e só executa se você
-responder `s`. `lit-review.toml` e `.env` não são alterados por esse caminho.
+responder `s`. `litsynth.toml` e `.env` não são alterados por esse caminho.
 
-**Trocar de modelo** no meio de um estudo (em `lit-review.toml`) é registrado: na vez seguinte o `/auto` pergunta o motivo, e a
+**Trocar de modelo** no meio de um estudo (em `litsynth.toml`) é registrado: na vez seguinte o `/auto` pergunta o motivo, e a
 troca aparece nas limitações dos relatórios.
 
 **Escolher os mais importantes** (opção `m` quando há muitos artigos; ou `study select` e depois `/auto`, com qualquer volume).
@@ -535,7 +539,7 @@ oferece correções numeradas: na busca, uma consulta restrita (já com a contag
 retirar a consulta ou a base; nas outras etapas, tentar de novo ou trocar o modelo. Nada muda sem a sua escolha, e mudanças no
 protocolo ficam no histórico com o motivo.
 
-Para refazer ou controlar uma etapa específica há `lit-review study` (ou `/study`), descrito a seguir.
+Para refazer ou controlar uma etapa específica há `litsynth study` (ou `/study`), descrito a seguir.
 
 **Base comum**
 1. `study new --methods slr,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
@@ -566,7 +570,7 @@ listas do snowballing e busca as referências que faltam nas mesmas fontes, sem 
 
 O que fica gravado, sem comando nenhum:
 - `record/calls.jsonl`: cada chamada a um modelo (inclusive o agente de navegador), com prompts, resposta ou erro, modelo
-  pedido, o nome exato quando o provedor o informa, versão do CLI e versão/commit do lit-review.
+  pedido, o nome exato quando o provedor o informa, versão do CLI e versão/commit do litsynth.
 - `record/responses.jsonl` e `record/http/`: cada resposta das bases, com data, pedido (sem chaves nem e-mail) e SHA-256.
   Buscas, snowballing e listas do grafo apontam para as suas respostas. PDFs entram só pelo hash.
 - `record/embeddings.jsonl` e `record/texts.jsonl`: vetores usados na revisão longa e hash do texto extraído de cada artigo.
@@ -613,7 +617,7 @@ extração, e o relatório declara a regra. Sem passar pelo `/auto`, vale `deep_
 O fluxo antigo (`/plan`, `/run`) continua.
 
 ## PDFs, banco e resultados
-- **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `lit-review inbox`
+- **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `litsynth inbox`
   (ou `/inbox` no chat; a etapa `fetch` também importa): o artigo é identificado pelo nome (`<id>.pdf`, DOI com `_`), por DOI/arXiv/título
   no texto da 1ª página; PDFs inválidos ou não identificados ficam na inbox.
 - **HTML do arXiv:** para PDFs do arXiv, o `fetch` (ou a revisão, nos já baixados) salva ao lado o HTML da mesma versão
@@ -622,8 +626,8 @@ O fluxo antigo (`/plan`, `/run`) continua.
 - **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings (modelo de `[embedding]`) em `chunks` (SQLite; página 0 = HTML).
   O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF (e o HTML) e confere a
   citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
-- **Resultados:** `lit-review.db` (candidatos, buscas, PDFs, evidências, revisões, conversa, planos),
-  `plan.md`, `outputs/review.md`, `cache/` (respostas brutas das fontes). `lit-review export` (ou `/export`) gera em `outputs/`:
+- **Resultados:** `litsynth.db` (candidatos, buscas, PDFs, evidências, revisões, conversa, planos),
+  `plan.md`, `outputs/review.md`, `cache/` (respostas brutas das fontes). `litsynth export` (ou `/export`) gera em `outputs/`:
   `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
   `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
   `cache/`, `*.db`, `record/` e `outputs/packages/` (projetos criados antes desta versão: acrescente os dois últimos): faça backup
@@ -631,10 +635,10 @@ O fluxo antigo (`/plan`, `/run`) continua.
 
 ## Diagnóstico e depuração
 Princípio: **toda falha deixa evidência suficiente para ser corrigida sem rodar o comando de novo e sem acesso ao projeto.**
-- `lit-review debug` gera `debug/bundle-<data>.md`: um pacote autossuficiente e **redigido de segredos** com contexto e comando, exceção com
+- `litsynth debug` gera `debug/bundle-<data>.md`: um pacote autossuficiente e **redigido de segredos** com contexto e comando, exceção com
   traceback, `doctor`, configuração, resumo do banco (PDFs que falharam, referências divergentes, chamadas de LLM recentes), eventos de erro,
   últimos eventos e os artefatos de falha. Em qualquer falha inesperada o pacote é gerado sozinho e o caminho é impresso. No chat: `/debug`.
-- `lit-review doctor [--deep]` (`/doctor`) verifica versões, variáveis de ambiente (só presença/tamanho), banco, broker de modelos (e se os
+- `litsynth doctor [--deep]` (`/doctor`) verifica versões, variáveis de ambiente (só presença/tamanho), banco, broker de modelos (e se os
   modelos configurados existem), embeddings, Chrome/CDP e proxy (túnel até IEEE, ACM e Elsevier); `--deep` faz uma consulta real ao Scopus e ao
   Semantic Scholar. `-v` imprime os eventos no stderr.
 - `logs/events.jsonl`: um evento por comando, etapa, chamada LLM (modelo, tempo, tamanhos), requisição HTTP (fonte, URL, parâmetros, status,
@@ -646,7 +650,7 @@ Princípio: **toda falha deixa evidência suficiente para ser corrigida sem roda
   viram `<REDACTED:...>` antes de gravar. Os pacotes têm permissão 0600. Mesmo assim, revise antes de compartilhar fora da máquina.
 
 ## Verificação das referências
-A etapa `verify` (`lit-review verify`, `/verify`; roda antes da síntese no `run`) consulta cada artigo include/maybe no **Scopus**
+A etapa `verify` (`litsynth verify`, `/verify`; roda antes da síntese no `run`) consulta cada artigo include/maybe no **Scopus**
 (por DOI ou título) e no **Semantic Scholar** (DOI, arXiv ID ou título) e compara título (similaridade ≥ 0,88), ano (±1, por causa de
 preprint x publicação) e DOI. Status: `verified` (achado em ≥1 fonte com título e ano coerentes), `mismatch` (achado, mas diverge) ou
 `unverified` (não achado). Erros de rede/limite (p.ex. 429 do Semantic Scholar sem chave) ficam registrados como erro e não contam como
@@ -657,7 +661,7 @@ de cada base). Isso confere que a referência existe e os metadados batem; não 
 
 ## Chat com o Advisor
 
-`lit-review chat` abre em tela cheia, com o Markdown do Advisor formatado e a conversa salva do projeto (as 100 últimas; `Ctrl+O`
+`litsynth chat` abre em tela cheia, com o Markdown do Advisor formatado e a conversa salva do projeto (as 100 últimas; `Ctrl+O`
 traz todas).
 
 | Tecla | Faz |
@@ -671,7 +675,7 @@ traz todas).
 | `Ctrl+C` | interrompe a resposta ou o comando; ocioso, duas vezes sai |
 
 As perguntas dos comandos (`/run`, `/auto`...) aparecem na própria tela; responda na caixa de baixo. No `/auto`, a opção de editar um
-arquivo pede que você o edite em outro terminal. `lit-review chat --plain` usa o modo antigo, em texto simples.
+arquivo pede que você o edite em outro terminal. `litsynth chat --plain` usa o modo antigo, em texto simples.
 
 Para a cópia chegar à área de transferência do seu computador por SSH, o terminal precisa aceitar a sequência OSC 52; dentro do
 `tmux`, isso também exige `set -s set-clipboard on`. Segurar `Shift` ao selecionar usa a seleção do próprio terminal.
@@ -679,14 +683,14 @@ Para a cópia chegar à área de transferência do seu computador por SSH, o ter
 Digitar `/` mostra os comandos. Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
 `/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
-`COMMANDS` em `src/lit_review/chat.py` com o decorador `@command`.
+`COMMANDS` em `src/litsynth/chat.py` com o decorador `@command`.
 
 **Arquivos:** o Advisor não acessa o disco (recebe texto não confiável, então os modelos rodam sem ferramentas). Para mostrar um
 arquivo, use `/read <arquivo> [pergunta]`: texto, Markdown, código ou PDF, até 60 mil caracteres por arquivo; o conteúdo fica na
 conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial são recusados, mas confira o que vai enviar.
 
 ## Credenciais
-Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `lit-review.toml` (carregados sem copiar
+Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `litsynth.toml` (carregados sem copiar
 segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY` (apelido `SEMANTIC_SCHOLAR`), `OPENALEX_API_KEY`,
 `PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional). Como obter as chaves: passo 4 da
 instalação.

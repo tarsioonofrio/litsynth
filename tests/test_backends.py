@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from lit_review import backends, llm, obs
+from litsynth import backends, llm, obs
 
 
 def test_parse():
@@ -20,7 +20,7 @@ def test_commands_disable_tools(tmp_path, monkeypatch):
     a, _ = backends.command("codex", "codex", "m", "high", "s", "p", tmp_path)
     assert "code_mode_host" in a and "read-only" in a and 'model_reasoning_effort="high"' in a
     a, env = backends.command("opencode", "opencode", "x/y", None, "s", "p", tmp_path)
-    agent = json.loads((tmp_path / "opencode.json").read_text())["agents"]["litreview"]
+    agent = json.loads((tmp_path / "opencode.json").read_text())["agents"]["litsynth"]
     assert agent["permissions"] == [{"action": "*", "resource": "*", "effect": "deny"}] and env["XDG_CONFIG_HOME"]
 
 
@@ -28,7 +28,7 @@ def _fake(tmp_path, monkeypatch, body: str):
     exe = tmp_path / "fake-claude"
     exe.write_text(f"#!{sys.executable}\nimport json, os, sys\n{body}\n")
     exe.chmod(0o755)
-    monkeypatch.setenv("LIT_REVIEW_CLAUDE_BIN", str(exe))
+    monkeypatch.setenv("LITSYNTH_CLAUDE_BIN", str(exe))
 
 
 def test_run_streams_and_strips_secrets(tmp_path, monkeypatch):
@@ -45,7 +45,7 @@ print(json.dumps({"type": "result", "is_error": False, "result": leak}))""")
 
 def test_run_failure_keeps_artifact(tmp_path, monkeypatch):
     obs.init(tmp_path, "teste")
-    (tmp_path / "lit-review.toml").write_text("")
+    (tmp_path / "litsynth.toml").write_text("")
     _fake(tmp_path, monkeypatch, "sys.stderr.write('not logged in'); sys.exit(1)")
     with pytest.raises(backends.BackendError, match="not logged in"):
         llm.chat("claude:x", [{"role": "user", "content": "oi"}])
@@ -55,7 +55,7 @@ def test_run_failure_keeps_artifact(tmp_path, monkeypatch):
 def test_repete_so_a_falha_de_partida(monkeypatch):
     import pytest
 
-    from lit_review import backends
+    from litsynth import backends
 
     errors = ["Standalone server exited before reporting readiness"]
 
@@ -75,7 +75,7 @@ def test_repete_so_a_falha_de_partida(monkeypatch):
 def test_partidas_do_opencode_sao_escalonadas(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    from lit_review import backends
+    from litsynth import backends
 
     clock, starts = [100.0], []
     monkeypatch.setattr(backends, "_started", {})
@@ -179,7 +179,7 @@ def test_interromper_acorda_quem_espera(cota, monkeypatch):
 
 
 def test_semana_esgotada_para_a_etapa():
-    from lit_review.study.screen import _parallel
+    from litsynth.study.screen import _parallel
 
     def work(_):
         raise backends.QuotaExhausted("a cota semanal do Claude acabou")
@@ -189,11 +189,11 @@ def test_semana_esgotada_para_a_etapa():
 
 
 def test_limite_vem_do_projeto(tmp_path, monkeypatch, cota):
-    from lit_review import project
+    from litsynth import project
 
     root = project.init(tmp_path / "p")
-    assert "five_hour = 80" in (root / "lit-review.toml").read_text()
-    (root / "lit-review.toml").write_text((root / "lit-review.toml").read_text().replace("five_hour = 80", "five_hour = 60"))
+    assert "five_hour = 80" in (root / "litsynth.toml").read_text()
+    (root / "litsynth.toml").write_text((root / "litsynth.toml").read_text().replace("five_hour = 80", "five_hour = 60"))
     project.load(root)
     assert backends._quota["max"] == 0.6
     with pytest.raises(SystemExit):
@@ -211,7 +211,7 @@ for line in sys.stdin:
         print(json.dumps({{"id": m["id"], "result": result}}), flush=True)
 """)
     exe.chmod(0o755)
-    monkeypatch.setenv("LIT_REVIEW_CODEX_BIN", str(exe))
+    monkeypatch.setenv("LITSYNTH_CODEX_BIN", str(exe))
     assert CODEX_USAGE(timeout=10) == (0.06, 123.0)
     exe.write_text(f"#!{sys.executable}\nprint('nada')")
     assert CODEX_USAGE(timeout=3) is None

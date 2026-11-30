@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lit_review import chat, project
-from lit_review.study import advice, answers, edit, flow, guide, protocol, replay, screen, select, slr
+from litsynth import chat, project
+from litsynth.study import advice, answers, edit, flow, guide, protocol, replay, screen, select, slr
 
 from test_guide import CFG, _many
 

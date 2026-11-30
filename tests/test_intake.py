@@ -1,8 +1,8 @@
 """Do texto do usuário ao plano: coleta e análise inferidas, string e sementes literais, tudo confirmado numa tela."""
 import pytest
 
-from lit_review.db import connect
-from lit_review.study import guide, protocol, querystring, recovery, search
+from litsynth.db import connect
+from litsynth.study import guide, protocol, querystring, recovery, search
 
 STRING = '(softmax OR "linear attention") AND (hardware OR FPGA) AND NOT survey'
 

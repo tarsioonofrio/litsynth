@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from lit_review import debugbundle, obs, project
+from litsynth import debugbundle, obs, project
 
 SECRET = "sk-test-SECRETVALUE-123456"
 
@@ -65,8 +65,8 @@ def test_bundle_is_self_contained_and_leaks_nothing(proj):
 
 
 def test_llm_json_failure_captures_raw_responses(proj, monkeypatch):
-    from lit_review import llm
-    from lit_review.agents.review import Verdict
+    from litsynth import llm
+    from litsynth.agents.review import Verdict
     monkeypatch.setattr(llm, "chat", lambda *a, **k: "isto não é json")
     with pytest.raises(RuntimeError) as ei:
         llm.chat_model("m", "sistema", "usuário", Verdict, retries=1)

@@ -6,9 +6,9 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from lit_review import __version__, accounts, project, setup_cmd, update
-from lit_review.db import connect
-from lit_review.study import flow, guide, protocol, search, workload
+from litsynth import __version__, accounts, project, setup_cmd, update
+from litsynth.db import connect
+from litsynth.study import flow, guide, protocol, search, workload
 
 
 def make(**kw):
@@ -22,7 +22,7 @@ def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
     env.write_text("# meu arquivo\nSCOPUS=ja-tenho\nELSEVIER_API_KEY=\n")
     link = tmp_path / "env"
     link.symlink_to(env)
-    monkeypatch.setenv("LIT_REVIEW_ENV", str(link))
+    monkeypatch.setenv("LITSYNTH_ENV", str(link))
     monkeypatch.delenv("ELSEVIER_API_KEY", raising=False)
     monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-cli", "opencode": "no-login"})
     monkeypatch.setattr(accounts, "status", lambda p: "ok" if p == "claude" else "no-cli")
@@ -44,12 +44,12 @@ def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
     assert values["SCOPUS"] == "ja-tenho" and values["SEMANTIC_SCHOLAR_API_KEY"] == "s2-segredo" and values["PROXY_PASS"] == "se nha'#\\x"
     assert values["PROXY_USER"] == "joao" and not any("Elsevier" in a for a in asked)
     assert not any("s2-segredo" in line or "se nha" in line for line in said)
-    models = tomllib.loads((root / "lit-review.toml").read_text())["models"]
+    models = tomllib.loads((root / "litsynth.toml").read_text())["models"]
     assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:haiku" and models["browser"] == "qwen3.8-27b"
 
 
 def test_setup_instala_navegador_quando_falta(monkeypatch):
-    from lit_review.tools import chrome
+    from litsynth.tools import chrome
 
     def missing():
         raise RuntimeError("sem chrome")

@@ -8,12 +8,12 @@ import httpx
 import pymupdf
 import pytest
 
-from lit_review import embed, llm, obs, record
-from lit_review.db import connect
-from lit_review.report_html import render
-from lit_review.study import (commands, evidence, flow, mapping, package, prisma, protocol, replay, screen, search, slr, snowball,
+from litsynth import embed, llm, obs, record
+from litsynth.db import connect
+from litsynth.report_html import render
+from litsynth.study import (commands, evidence, flow, mapping, package, prisma, protocol, replay, screen, search, slr, snowball,
                               stability)
-from lit_review.tools.search import common
+from litsynth.tools.search import common
 
 from test_methods import SENT, make
 
@@ -79,7 +79,7 @@ def answer(system, user, state):
         return {"items": [{"n": 1, "value": "12.5%", "quote": SENT}, {"n": 2, "value": None}]}
     if system.startswith(slr.JUDGE_SYS):
         return {"supported": "yes", "issue": ""}
-    from lit_review.agents import survey
+    from litsynth.agents import survey
     if system.startswith(survey.FRAME_SYS):
         return {"title": "Softmax: A Systematic Review", "question": "q"}
     if system.startswith(survey.NOTE_SYS):
@@ -103,13 +103,13 @@ def world(tmp_path, monkeypatch):
     state: dict = {"calls": 0}
 
     def model(name, messages, **kw):
-        from lit_review.agents import survey
+        from litsynth.agents import survey
         state["calls"] += 1
         system, user = messages[0]["content"], messages[1]["content"]
         return json.dumps(answer(system, user, state))
 
     def stream(name, messages, on_token, on_wait, meta, **kw):
-        from lit_review.agents import survey
+        from litsynth.agents import survey
         state["calls"] += 1
         system = messages[0]["content"]
         if "comparative synthesis" in messages[1]["content"]:
@@ -126,7 +126,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(common.httpx, "request", database)
     monkeypatch.setattr(snowball, "SOURCES", {"semanticscholar": snowball.s2_neighbours})
     snowball._found.clear()
-    (tmp_path / "lit-review.toml").write_text('[models]\ncandidate = "A"\nreviewer = "B"\nadvisor = "C"\n[embedding]\nmodel = "openai:falso"\n')
+    (tmp_path / "litsynth.toml").write_text('[models]\ncandidate = "A"\nreviewer = "B"\nadvisor = "C"\n[embedding]\nmodel = "openai:falso"\n')
     p = make(methods=["mapping", "slr", "snowballing"], queries=[{"source": "openalex", "query": '"softmax" AND "hardware"'}],
              known_papers=[], human_check=False)
     con = connect(tmp_path / "x.db")
@@ -277,7 +277,7 @@ def test_comandos():
 
 
 def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkeypatch):
-    from lit_review.agents import survey
+    from litsynth.agents import survey
     root, con, p, _ = world
     waiting = [r[0] for r in con.execute("SELECT candidate_id FROM decisions WHERE phase='title' AND role='final' "
                                          "AND decision='include' AND candidate_id NOT IN (SELECT candidate_id FROM pdfs)")]
@@ -316,8 +316,8 @@ def test_deep_set_e_deterministico():
 def test_fichas_em_paralelo_saem_na_ordem_dos_artigos(tmp_path, monkeypatch):
     import threading
     import time
-    from lit_review.agents import survey
-    from lit_review.task import Task
+    from litsynth.agents import survey
+    from litsynth.task import Task
 
     obs.init(tmp_path, "teste")
     con = connect(tmp_path / "x.db")

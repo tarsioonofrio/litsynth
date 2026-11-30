@@ -2,8 +2,8 @@
 import httpx
 import pytest
 
-from lit_review import embed, index, project
-from lit_review.db import connect
+from litsynth import embed, index, project
+from litsynth.db import connect
 
 
 def test_atalho_openai():

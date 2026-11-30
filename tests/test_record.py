@@ -7,9 +7,9 @@ import zipfile
 
 import pytest
 
-from lit_review import llm, obs, record
-from lit_review.db import connect
-from lit_review.study import answers, commands, mapping, package, screen
+from litsynth import llm, obs, record
+from litsynth.db import connect
+from litsynth.study import answers, commands, mapping, package, screen
 
 from test_backends import _fake
 from test_methods import SENT, make, prepared
@@ -129,7 +129,7 @@ def test_pacote_com_manifesto_e_hashes(tmp_path, monkeypatch):
     obs.init(tmp_path, "teste")
     p, con, models, _ = _mapped(tmp_path, monkeypatch)
     mapping.report(con, tmp_path, "main", p, models, lambda s: None)
-    (tmp_path / "lit-review.toml").write_text('[models]\nadvisor = "claude:sonnet"\n')
+    (tmp_path / "litsynth.toml").write_text('[models]\nadvisor = "claude:sonnet"\n')
     said = []
     path = package.build(con, tmp_path, "main", say=said.append)
     again = package.build(con, tmp_path, "main", say=said.append)
@@ -141,12 +141,12 @@ def test_pacote_com_manifesto_e_hashes(tmp_path, monkeypatch):
         assert names == set(sums) | {"SHA256SUMS"}
         assert all(hashlib.sha256(z.read(n)).hexdigest() == h for n, h in sums.items())
         z.extractall(tmp_path / "aberto")
-    assert {"lit-review.db", "record/calls.jsonl", "lit-review.toml", "outputs/main/mapping.md"} <= names
+    assert {"litsynth.db", "record/calls.jsonl", "litsynth.toml", "outputs/main/mapping.md"} <= names
     assert not any(n.startswith(("pdfs/", ".env")) for n in names)
     assert manifest["calls"]["total"] == len(record.read_calls(tmp_path)) and manifest["protocols"][0]["version"] == 1
     assert manifest["traceability"]["calls_referenced_but_not_recorded"] == []
     assert manifest["traceability"]["tables"]["answers"]["linked_to_calls"] >= 1 and manifest["classification_schemes"]
-    assert sqlite3.connect(tmp_path / "aberto" / "lit-review.db").execute("SELECT count(*) FROM answers").fetchone()[0]
+    assert sqlite3.connect(tmp_path / "aberto" / "litsynth.db").execute("SELECT count(*) FROM answers").fetchone()[0]
     with zipfile.ZipFile(package.build(con, tmp_path, "main", with_pdfs=True, say=said.append)) as z:
         assert any(n.startswith("pdfs/") for n in z.namelist())
     with pytest.raises(SystemExit, match="não tem protocolo"):

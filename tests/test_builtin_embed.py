@@ -3,7 +3,7 @@ import tomllib
 
 import pytest
 
-from lit_review import embed, embed_builtin, project
+from litsynth import embed, embed_builtin, project
 
 
 def test_projeto_novo_usa_o_embutido(tmp_path):
@@ -18,7 +18,7 @@ def test_projeto_novo_usa_o_embutido(tmp_path):
 
 
 def test_detecta_modelo_baixado(tmp_path, monkeypatch):
-    monkeypatch.setenv("LIT_REVIEW_MODELS", str(tmp_path))
+    monkeypatch.setenv("LITSYNTH_MODELS", str(tmp_path))
     assert not embed_builtin.downloaded("builtin:bge-m3")
     d = tmp_path / "models--BAAI--bge-m3" / "onnx_snapshots" / "abc" / "onnx"
     d.mkdir(parents=True)

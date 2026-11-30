@@ -1,18 +1,18 @@
 [project]
-name = "lit-review"
+name = "litsynth"
 version = "0.3.0"
-description = "Pesquisa de estado da arte com modelos open-weight locais: Advisor → Candidate → Reviewer"
+description = "litsynth: assisted literature mapping and review"
 requires-python = ">=3.11"
 dependencies = ["httpx", "pydantic>=2", "pymupdf", "sqlite-vec", "python-dotenv", "numpy", "prompt-toolkit>=3.0",
     "playwright", "browser-use==1.0.8", "fastembed>=0.9,<1", "textual>=8.2,<9",
     "markdown-it-py>=3", "mdit-py-plugins>=0.4", "latex2mathml>=3.77"]
 
 [project.scripts]
-lit-review = "lit_review.cli:main"
+litsynth = "litsynth.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lit_review"]
+packages = ["src/litsynth"]

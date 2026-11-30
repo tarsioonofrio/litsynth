@@ -2,9 +2,9 @@
 import os
 import tomllib
 
-from lit_review import accounts, doctor, project
-from lit_review.db import connect
-from lit_review.study import guide, protocol, search
+from litsynth import accounts, doctor, project
+from litsynth.db import connect
+from litsynth.study import guide, protocol, search
 
 
 def test_env_vazio_do_projeto_nao_esconde_o_global(tmp_path, monkeypatch):
@@ -14,7 +14,7 @@ def test_env_vazio_do_projeto_nao_esconde_o_global(tmp_path, monkeypatch):
     root = project.init(tmp_path / "p")
     glob = tmp_path / "global.env"
     glob.write_text("ELSEVIER_API_KEY=global-key\nPROXY_USER=global-user\n")
-    monkeypatch.setenv("LIT_REVIEW_ENV", str(glob))
+    monkeypatch.setenv("LITSYNTH_ENV", str(glob))
     project.load(root)
     assert os.environ["ELSEVIER_API_KEY"] == "global-key" and os.environ["PROXY_USER"] == "global-user"
     assert os.environ["PROXY_PASS"] == "do-shell" and "UNPAYWALL_EMAIL" not in os.environ
@@ -46,7 +46,7 @@ def test_papeis_conforme_o_que_ha(tmp_path):
     assert any("não instalado" in n for n in notes)
     assert "enfraquece" in choose("codex")[1][0] and choose("opencode", "codex")[0]["reviewer"] == accounts.LUNA
     assert choose()[0] == {}
-    cfg = tomllib.loads((project.init(tmp_path / "p", models=only) / "lit-review.toml").read_text())
+    cfg = tomllib.loads((project.init(tmp_path / "p", models=only) / "litsynth.toml").read_text())
     assert cfg["models"]["candidate"] == "claude:haiku" and cfg["models"]["browser"] == "qwen3.8-27b"
 
 

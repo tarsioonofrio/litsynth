@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from lit_review.study import advice, answers, guide, mapping, protocol, recovery, screen, search, slr, snowball
+from litsynth.study import advice, answers, guide, mapping, protocol, recovery, screen, search, slr, snowball
 
 from test_methods import SENT, add_pdfs, make, screening, setup
 
@@ -45,7 +45,7 @@ def world(tmp_path, monkeypatch, p):
         add_pdfs(con, root, [1])
         return {"faltam": 0}
 
-    from lit_review.study import commands
+    from litsynth.study import commands
     monkeypatch.setattr(commands, "fetch_included", fake_fetch)
     scheme = mapping.Scheme(facets=[mapping.Facet(name="Technique", categories=["lookup", "linear"])])
 

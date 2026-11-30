@@ -2,9 +2,9 @@
 import httpx
 import pytest
 
-from lit_review import accounts
-from lit_review.db import connect
-from lit_review.study import guide, protocol, recovery, search
+from litsynth import accounts
+from litsynth.db import connect
+from litsynth.study import guide, protocol, recovery, search
 
 BIG = '("softmax") AND (hardware)'
 
@@ -109,12 +109,12 @@ def test_sem_advisor_ainda_ha_opcoes_e_sem_acesso_retira_a_base(tmp_path, monkey
     g.search("main", protocol.require(con, "main"))
     assert "modo piloto" in menus[0] and "retirar esta consulta" in menus[0] and "tentar de novo" not in menus[0]
     assert [q.source for q in protocol.require(con, "main").queries] == ["arxiv"]
-    assert any("lit-review setup" in s for s in said)
+    assert any("litsynth setup" in s for s in said)
 
 
 def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
     con = setup(tmp_path)
-    (tmp_path / "lit-review.toml").write_text('[models]\nadvisor = "claude:sonnet"\ncandidate = "opencode:opencode-go/deepseek-v4.1-flash"\n')
+    (tmp_path / "litsynth.toml").write_text('[models]\nadvisor = "claude:sonnet"\ncandidate = "opencode:opencode-go/deepseek-v4.1-flash"\n')
     monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-login", "opencode": "ok"})
     monkeypatch.setattr(recovery, "chat_model", lambda *a, **k: recovery.Advice(diagnosis="Sem crédito no OpenCode."))
     monkeypatch.delenv("CANDIDATE_MODEL", raising=False)
@@ -122,13 +122,13 @@ def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
     g, said, menus = drive(con, tmp_path, ["2"], cfg)
     g.troubleshoot("screen", "BackendError: opencode:opencode-go/deepseek-v4.1-flash falhou")
     assert "usar claude:haiku como candidate" in menus[0] and "Sem crédito" in "\n".join(said)
-    assert 'candidate = "claude:haiku"' in (tmp_path / "lit-review.toml").read_text() and g.models["A"] == "claude:haiku"
+    assert 'candidate = "claude:haiku"' in (tmp_path / "litsynth.toml").read_text() and g.models["A"] == "claude:haiku"
 
 
 def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkeypatch):
     import httpx
-    from lit_review.study import search
-    from lit_review.tools.search import common, openalex
+    from litsynth.study import search
+    from litsynth.tools.search import common, openalex
 
     sent: list[dict] = []
     status = {"code": 200}
@@ -147,7 +147,7 @@ def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkey
     assert "segredo-openalex" not in str(info) and all("segredo-openalex" not in f.read_text() for f in tmp_path.rglob("*.json"))
     status["code"] = 401
     monkeypatch.delenv("OPENALEX_API_KEY")
-    with pytest.raises(RuntimeError, match="cursor paging.*lit-review setup") as e:
+    with pytest.raises(RuntimeError, match="cursor paging.*litsynth setup") as e:
         search._openalex_get({"filter": "x"})
     assert recovery.classify(e.value) == "auth"
     status["code"] = 429
