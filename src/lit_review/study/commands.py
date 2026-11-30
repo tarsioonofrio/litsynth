@@ -268,6 +268,7 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
     elif a.action == "flow":
         path = flow.write_flow(con, root, a.study, p)
-        overview.build(con, root, a.study, p)
+        report = overview.build(con, root, a.study, p)
         say(path.read_text())
         say(f"Salvo em {path.with_suffix('.html')}")
+        say(f"Relatório do estudo, com uma seção por etapa: {report.with_suffix('.html')}")
