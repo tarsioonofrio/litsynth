@@ -17,6 +17,7 @@ STATUS_ARGS = {"claude": ["auth", "status"], "codex": ["login", "status"], "open
 
 DEEPSEEK = "opencode:opencode-go/deepseek-v4.1-flash"
 LUNA = "codex:gpt-6-luna@high"
+TERRA = "codex:gpt-6.1-terra@high"  # Advisor de quem só tem o Codex
 # preferência de cada papel entre os provedores disponíveis
 PREFERENCE = {
     "advisor": ("claude:sonnet", LUNA, DEEPSEEK),
@@ -71,6 +72,7 @@ def choose_models(states: dict[str, str]) -> tuple[dict[str, str], list[str]]:
                     "[models] no litsynth.toml", *notes]
     models = {role: next(m for m in options if m.split(":")[0] in ready) for role, options in PREFERENCE.items()}
     if ready == ["codex"]:
+        models["advisor"] = TERRA
         notes.insert(0, "só o Codex está pronto: o mesmo modelo escreve e revisa, o que enfraquece a revisão independente")
     elif models["candidate"] == models["reviewer"]:
         notes.insert(0, "o mesmo modelo escreve e revisa, o que enfraquece a revisão independente")

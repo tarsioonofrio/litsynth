@@ -3,6 +3,7 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Quem só tem o Codex passa a usar o `gpt-6.1-terra@high` como Advisor (Candidate e Reviewer continuam no `gpt-6-luna`).
 - Vários comandos colados no chat rodam um por linha, parando no primeiro erro e antes de aprovar facetas recém-propostas.
 - A revisão passa a se chamar `review`: método `review`, comando `study review` e arquivos `review.md/.html`. `slr` continua
   aceito, e estudos antigos mantêm o `slr.html` até a revisão ser escrita de novo.

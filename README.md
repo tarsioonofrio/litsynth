@@ -391,6 +391,9 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 | Navegador | `qwen3.8-27b` | endpoint local (só local) |
 | Embeddings | `bge-m3` no próprio programa | `[embedding]`: `model` (e `base_url`/`api_key_env` para servidor ou hosted) |
 
+Com só um programa disponível, o projeto novo distribui os papéis nele. Só com o Codex: Advisor `codex:gpt-6.1-terra@high`, Candidate
+e Reviewer `codex:gpt-6-luna@high`.
+
 Troque em `[models]` no `litsynth.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
 mantêm os modelos antigos até você editar o arquivo.
 
