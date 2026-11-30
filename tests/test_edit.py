@@ -76,3 +76,18 @@ def test_facetas_viram_versao_nova_quando_ja_aprovadas(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         edit.apply(con, tmp_path, "main", "facetas.1.categories", '["only"]')
     assert protocol.latest(con, "main")[0] == 1
+
+
+def test_comandos_colados_rodam_um_por_linha_e_param_no_erro(tmp_path, monkeypatch, capsys):
+    p, con = _many(tmp_path, monkeypatch)
+    c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "s", history=lambda: [])
+    chat._handle(c, "/study set volume 5\n/study set detalhe 3\n")
+    got = protocol.require(con, "main")
+    assert got.checkpoint == 5 and got.deep_limit == 3
+    capsys.readouterr()
+    chat._handle(c, "/study set volume errado\n/study set detalhe 9")
+    assert protocol.require(con, "main").deep_limit == 3 and "Não executei os seguintes" in capsys.readouterr().out
+    ran: list[list[str]] = []
+    monkeypatch.setattr(commands, "run", lambda con, root, cfg, args, *a: ran.append(args))
+    chat._handle(c, "/study facets\n/study facets approve\n/study classify")
+    assert ran == [["facets"]] and "Parei antes de aprovar" in capsys.readouterr().out

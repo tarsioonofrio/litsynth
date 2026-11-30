@@ -296,6 +296,7 @@ def _study(c: Chat, args: list[str]) -> None:
     try:
         study(c.con, c.root, c.cfg, args, talk)
     except SystemExit as e:
+        c.failed = True
         print(f"Parou: {e}")
 
 
@@ -457,8 +458,31 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
     print("\naté logo.")
 
 
+def _batch(c: Chat, lines: list[str]) -> bool:
+    """Um comando por linha, na ordem. Para no primeiro que falhar, e antes de aprovar facetas que acabaram de ser propostas."""
+    proposed = False
+    for n, line in enumerate(lines):
+        words = line.split()
+        if proposed and words[:3] == ["/study", "facets", "approve"]:
+            print("Parei antes de aprovar: revise as categorias propostas e depois rode:\n  " + "\n  ".join(lines[n:]))
+            return True
+        print(f"> {line}")
+        c.failed = False
+        if not _handle(c, line):
+            return False
+        if c.failed:
+            if lines[n + 1:]:
+                print("Não executei os seguintes:\n  " + "\n  ".join(lines[n + 1:]))
+            return True
+        proposed = proposed or (words[:2] == ["/study", "facets"] and words[2:3] != ["approve"])
+    return True
+
+
 def _handle(c: Chat, line: str) -> bool:
     """Trata uma mensagem ou comando; False encerra o chat."""
+    lines = [x.strip() for x in line.split("\n") if x.strip()]
+    if len(lines) > 1 and all(x.startswith("/") for x in lines):  # vários comandos colados de uma vez
+        return _batch(c, lines)
     if not line.startswith("/"):
         c.say_advisor(line)
         return True
@@ -468,10 +492,12 @@ def _handle(c: Chat, line: str) -> bool:
         else:
             parts = shlex.split(line[1:])
     except ValueError as e:
+        c.failed = True
         print(f"comando inválido: {e}")
         return True
     name, args = (parts[0], parts[1:]) if parts else ("help", [])
     if name not in COMMANDS:
+        c.failed = True
         print(f"comando desconhecido: /{name} (use /help)")
         return True
     try:
@@ -479,6 +505,7 @@ def _handle(c: Chat, line: str) -> bool:
     except EOFError:
         return False
     except Exception as e:  # noqa: BLE001
+        c.failed = True
         obs.error(f"chat./{name}", e, args=args)
         print(f"erro em /{name}: {type(e).__name__}: {e}  (pacote de diagnóstico: /debug)", file=sys.stderr)
     return True
