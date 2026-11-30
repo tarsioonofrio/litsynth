@@ -61,6 +61,8 @@
 - Cota (pedido do usuário, 30/11/2026: executar o projeto inteiro sem estourar a janela de 5 h): `backends.py` lê o
   `rate_limit_event` do Claude, espera a renovação acima de `[quota] five_hour` e para só na cota semanal. Chat e `doctor` não
   esperam. Chamadas em paralelo usam `backends.pool`/`completed` (interrompíveis). Codex e OpenCode não informam uso: sem pausa.
+- Estimativa de cota por escopo (`study/estimate.py`, `study quota`): só código, ordem de grandeza. As constantes (tamanhos,
+  pesos, capacidade) são medidas únicas ou hipóteses declaradas na saída; não apresentar como número preciso.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

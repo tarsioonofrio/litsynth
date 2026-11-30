@@ -3,9 +3,9 @@ import argparse
 from pathlib import Path
 
 from .. import record
-from . import answers, citations, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
+from . import answers, citations, estimate, flow, mapping, package, protocol, replay, screen, search, slr, snowball, stability
 
-ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "sample", "check", "fetch", "snowball", "facets",
+ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
            "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
@@ -16,6 +16,7 @@ study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
 study show                         protocolo aprovado e histórico
 study set CAMPO VALOR              muda a configuração: anos (2024, 2024-2026 ou todos), volume (parada do /auto),
                                    detalhe (estudos discutidos na SLR), selecao (quantos priorizar; 0 desliga)
+study quota [N ...]                estima a cota do Claude que falta, para N estudos (padrão: 30, 100, 200 e todos)
 study count                        total de resultados de cada consulta (piloto, nada é baixado para o banco)
 study search                       baixa todos os resultados das consultas aprovadas
 study abstracts                    completa resumos que faltam (Scopus, Semantic Scholar, OpenAlex)
@@ -174,8 +175,14 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         return
     p = protocol.require(con, a.study)
     m = cfg.get("models", {})
-    protocol.record_models(con, m)
+    if a.action != "quota":  # só estimar não usa modelo
+        protocol.record_models(con, m)
     models = {"A": m.get("candidate"), "B": m.get("reviewer"), "C": m.get("advisor")}
+    if a.action == "quota":
+        if not all(x.isdigit() for x in a.args):
+            raise SystemExit("lit-review: use study quota [N ...] (números de estudos, ex.: study quota 50 100)")
+        say("\n".join(estimate.report(con, root, a.study, p, models, [int(x) for x in a.args])))
+        return
     if a.action == "stability":
         path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample, say, a.workers)
         say(f"Estabilidade salva em {path}")

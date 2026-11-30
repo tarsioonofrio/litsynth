@@ -422,6 +422,11 @@ A sobra de 20% fica para o resto do seu uso do Claude, que conta na mesma janela
 uso pode passar um pouco do limite. Chat e `doctor` não esperam. Se a cota **semanal** acabar, a etapa para e informa a data de
 renovação; rode `/auto` depois. Vale só para o Claude: Codex e OpenCode não informam o uso.
 
+Para planejar o tamanho, `/study quota` (ou `/study quota 50 150`) estima o que **falta** gastar para cada quantidade de estudos:
+janelas de 5 horas, pausas e fração da semana, além da etapa que mais consome. Ela precisa da busca feita e aparece também na
+parada de volume e na seleção. É uma ordem de grandeza: a capacidade da janela é aprendida com o uso registrado no projeto (antes
+disso, vem de uma medição única) e o peso do Haiku na cota não é conhecido, por isso a faixa larga.
+
 ## Uso
 
 ```bash

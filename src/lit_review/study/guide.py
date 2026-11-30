@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import obs, project, report_html
-from . import advice, answers, flow, mapping, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
+from . import advice, answers, estimate, flow, mapping, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -691,6 +691,7 @@ class Guide:
                 total += years[year]
                 self.say(f"  de {year} em diante: {total}")
         self.say("\n".join(workload.remaining(self.con, study, p, rows, phase)))
+        self.quota(study, p)
         options = {"s": f"seguir com os {n}", "m": "ficar com os mais importantes (título, resumo e metadados)",
                    "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
         if "slr" in p.methods:
@@ -708,6 +709,14 @@ class Guide:
             self.changes[-1] = f"{POST_HOC} (after seeing {n} included studies): {change}"
         elif got == "e":
             self.edit(protocol.folder(self.root, study) / "protocol.json")
+
+    def quota(self, study: str, p, limits: list[int] | None = None) -> None:
+        """Estimativa da cota na hora de decidir o volume; é só informação e não interrompe o estudo."""
+        try:
+            self.say("\n".join(estimate.report(self.con, self.root, study, p, self.models, limits)))
+        except Exception as e:  # noqa: BLE001
+            obs.error("study.estimate", e, study=study)
+            self.say(f"Não consegui estimar a cota ({type(e).__name__}); diagnóstico: /debug.")
 
     def restrict_years(self, study: str, p, rows: list) -> None:
         got = self.ask("A partir de que ano? (Enter volta)\n> ")
@@ -762,6 +771,7 @@ class Guide:
             else:
                 self.say(f"O Advisor não respondeu; o padrão é {limit}.")
         limit = min(limit, len(ranked))
+        self.quota(study, q, [*estimate.SCOPES, limit])
         while True:
             q = q.model_copy(update={"selection_limit": limit})
             self.show_selection(study, q, ranked)

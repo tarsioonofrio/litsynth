@@ -386,6 +386,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         raise exc
     if on_token and not streamed:
         on_token(out)
+    usage = {k: _quota[k] for k in ("used", "resets", "week")} if provider == "claude" and _quota["resets"] else {}
     obs.event("llm_backend", provider=provider, model=model, effort=effort, secs=secs, prompt_chars=len(system) + len(prompt),
-              resp_chars=len(out))
+              resp_chars=len(out), **usage)  # o uso da cota alimenta a estimativa (study/estimate.py)
     return out
