@@ -1,7 +1,7 @@
 """Estimativa da cota do Claude por escopo."""
 import json
 
-from lit_review import obs, record
+from lit_review import backends, obs, record
 from lit_review.db import connect
 from lit_review.study import estimate, protocol, screen, search
 
@@ -26,16 +26,29 @@ def test_mais_estudos_custam_mais(tmp_path, monkeypatch):
     total, everything = estimate.remaining(con, "main", p, None, size)
     assert total == round(400 * estimate.TITLE_RATE * estimate.FULL_RATE) and "priority" not in everything
     assert everything["fulltext"]["A"] > need["fulltext"]["A"] and everything["title"] == need["title"]
-    assert estimate._quota_chars(need, MODELS)[0] < estimate._quota_chars(need, MODELS)[1]  # a faixa do Haiku
-    low, high, other = estimate._quota_chars(need, MODELS | {"A": "opencode:x", "B": "codex:y"})
-    assert low == high and other > 0
+    caps = [(estimate.CAPACITY, False)] * 2
+    low, high, chars = estimate.usage(need, MODELS, caps)["claude"]
+    assert low < high and chars > 0  # a faixa do Haiku e da capacidade
+    got = estimate.usage(need, {"A": "opencode:opencode-go/deepseek-v4.1-flash", "B": "codex:gpt-6-luna@high", "C": "codex:outro"}, caps)
+    assert got["opencode"][0] < got["opencode"][1] and got["codex"][:2] == (None, None)  # modelo sem medida contamina o provedor
+    low, high, chars = estimate.usage(need, {"B": "codex:gpt-6-luna"}, caps)["codex"]
+    assert low == 0 and high == chars / 61_000_000
 
 
-def test_relatorio_por_escopo_e_sem_claude(tmp_path, monkeypatch):
+def test_percentual_da_janela():
+    assert estimate.share(0.04, 0.07) == "4% a 7%" and estimate.share(0, 0.003) == "até <1%"
+    assert estimate.share(None, None) == "não medido" and estimate.share(1.5, 3) == "150% a 300% (1,5 a 3,0 janelas)"
+
+
+def test_relatorio_por_escopo(tmp_path, monkeypatch):
     con, p = _study(tmp_path, monkeypatch)
-    text = "\n".join(estimate.report(con, tmp_path, "main", p, MODELS, [40, 9999]))
-    assert " 40 |" in text and "todos (~128)" in text and "9999" not in text and "Haiku" in text and "medida uma única vez" in text
-    assert "nenhum papel" in estimate.report(con, tmp_path, "main", p, {"A": "codex:x"})[0]
+    monkeypatch.setattr(backends, "codex_usage", lambda *a: (0.06, 2_000_000_000.0))
+    text = "\n".join(estimate.report(con, tmp_path, "main", p, MODELS | {"B": "codex:gpt-6-luna"}, [40, 9999]))
+    assert "janela de 5 h" in text and " 40 |" in text and "todos (~128)" in text and "9999" not in text
+    assert "Claude" in text and "Codex" in text and "até" in text and "Já usado da janela atual: Codex 6%" in text
+    assert "semana" not in text and "Haiku" in text
+    stage = "\n".join(estimate.stage(con, tmp_path, "main", p, MODELS | {"B": "codex:gpt-6-luna"}, "review"))
+    assert "Quanto da janela de 5 h" in stage and "já usado 6%" in stage and "janela atual" in stage
 
 
 def test_aprende_a_capacidade_com_o_uso(tmp_path):

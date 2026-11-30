@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- As estimativas (`study quota` e a parada antes de cada etapa) passam a dizer quanto da janela de 5 horas cada assinatura
+  deve consumir (Claude, Codex e OpenCode Go), com o já usado onde dá para consultar sem gastar tokens.
 - Antes de começar a busca em bases, cada rodada de snowballing, o mapeamento e a revisão, o `/auto` mostra o consumo estimado e
   espera o Enter, também no modo autônomo.
 - Relatório único `report.html`, com seções separadas para busca em bases, snowballing, mapeamento e revisão.

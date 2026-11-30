@@ -148,7 +148,7 @@ def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
     con, models = prepared(tmp_path, monkeypatch, make())
     p = protocol.require(con, "main")
     text = "\n".join(estimate.stage(con, tmp_path, "main", p, {"A": "claude:haiku", "B": "codex:x", "C": "claude:sonnet"}, "review"))
-    assert "a revisão sistemática" in text and "de 5 h" in text and "codex:x" in text and "qualidade" in text
+    assert "a revisão sistemática" in text and "de 5 h" in text and "Codex: não medido" in text and "qualidade" in text
     assert "classificação" not in text
     both = p.model_copy(update={"methods": ["mapping", "slr"]})
     doc = overview.build(con, tmp_path, "main", both).read_text()

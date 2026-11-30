@@ -1,12 +1,12 @@
-"""Quanto da cota do Claude o que falta vai gastar, para diferentes escopos (quantos estudos seguem para a leitura completa).
+"""Quanto da janela de 5 horas de cada assinatura o que falta vai gastar, por etapa e por escopo (quantos estudos seguem).
 
 É uma conta de ordem de grandeza, em caracteres enviados: itens que faltam × tamanho por chamada (medido no próprio projeto
-quando há registro) × peso do modelo na cota (suposição), dividido pela capacidade de uma janela de 5 h (aprendida com o uso
-registrado do projeto ou, sem isso, o valor medido uma vez).
+quando há registro), dividido pelo que cabe numa janela de 5 h de cada provedor. No Claude, com peso por modelo e capacidade
+aprendida com o uso registrado (ou medida uma vez); no Codex e no OpenCode Go, só os valores observados abaixo.
 """
 import ast
 import json
-import math
+import time
 
 from .. import backends, obs, record
 from . import answers, select, slr, snowball
@@ -21,7 +21,14 @@ LABELS = {"title": "triagem por título e resumo", "priority": "notas de priorid
           "writing": "redação"}
 WEIGHTS = {"haiku": (1 / 3, 1.0), "sonnet": (1.0, 1.0), "opus": (5 / 3, 5 / 3)}  # em "caracteres de Sonnet": hipóteses
 CAPACITY = (5_400_000, 8_700_000)  # por janela de 5 h, em caracteres de Sonnet (duas janelas observadas em 29/11/2026)
-WINDOWS_PER_WEEK = 10  # observado na mesma data: uma janela inteira consumiu cerca de 10% da semana
+# caracteres por janela de 5 h nos outros provedores: (mínimo, máximo; None = não se conhece o teto)
+OTHER_CAPACITY = {
+    # 61 milhões passaram numa janela sem recusa (29/11/2026, plano Plus): é um piso
+    ("codex", "gpt-6-luna"): (61_000_000, None),
+    # piso: recusa por falta de saldo após 70 milhões numa janela (29/11/2026); teto: US$ 20 por janela ao custo registrado
+    ("opencode", "opencode-go/deepseek-v4.1-flash"): (70_000_000, 180_000_000),
+}
+NAMES = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode Go"}
 TIEBREAK = 0.05  # fração das triagens que vai ao desempate
 TITLE_RATE, FULL_RATE = 0.4, 0.8  # fração incluída suposta enquanto não há decisões suficientes
 SCOPES = (30, 100, 200)
@@ -156,76 +163,112 @@ def answers_of(con, study: str, kind: str) -> list[int]:
     return [r[0] for r in con.execute("SELECT DISTINCT candidate_id FROM answers WHERE study=? AND kind=?", (study, kind))]
 
 
-def _quota_chars(need: dict, models: dict) -> tuple[float, float, float]:
-    """(Claude otimista, Claude pessimista, caracteres para outros provedores)."""
-    low = high = other = 0.0
+def usage(need: dict, models: dict, caps: list) -> dict[str, tuple[float | None, float | None, float]]:
+    """{provedor: (janelas no melhor caso, no pior, caracteres)}; None = não se sabe."""
+    out: dict[str, list] = {}
     for roles in need.values():
         for role, chars in roles.items():
-            if w := _weights(models.get(role)):
-                low, high = low + chars * w[0], high + chars * w[1]
+            model = models.get(role)
+            if not model:
+                continue
+            provider, name, _ = backends.parse(model)
+            if provider == "claude":
+                w = _weights(model)
+                low, high = chars * w[0] / caps[0][0][1], chars * w[1] / caps[1][0][0]
             else:
-                other += chars
-    return low, high, other
+                least, most = OTHER_CAPACITY.get((provider, name), (None, None))
+                low = chars / most if most else 0.0 if least else None
+                high = chars / least if least else None
+            total = out.setdefault(provider, [0.0, 0.0, 0.0])
+            total[0] = None if low is None or total[0] is None else total[0] + low
+            total[1] = None if high is None or total[1] is None else total[1] + high
+            total[2] += chars
+    return {k: tuple(v) for k, v in out.items()}
 
 
-def _windows(low: float, high: float, caps: list) -> tuple[float, float]:
-    (a, _), (b, _) = caps
-    return low / a[1], high / b[0]
+def current() -> dict[str, tuple[float, float]]:
+    """{provedor: (fração já usada da janela de 5 h, quando renova)}, onde dá para saber sem gastar tokens."""
+    out = {}
+    last = next((e for e in reversed(obs.read_events(2000))
+                 if e.get("kind") == "llm_backend" and e.get("provider") == "claude" and e.get("resets")), None)
+    if last and last["resets"] > time.time():
+        out["claude"] = (last["used"], last["resets"])
+    elif last:
+        out["claude"] = (0.0, 0)  # a janela do último registro já renovou
+    if got := backends.codex_usage():
+        out["codex"] = got
+    return out
 
 
-def _range(a: str, b: str) -> str:
-    return a if a == b else f"{a} a {b}"
+def _pct(x: float) -> str:
+    v = x * 100
+    return "0%" if v == 0 else "<1%" if v < 1 else f"{v:.0f}%"
 
 
-def _n(x: float) -> str:
-    return "<0,1" if 0 < x < 0.1 else f"{x:.1f}".replace(".", ",") if x < 10 else str(round(x))
+def share(low: float | None, high: float | None) -> str:
+    """"4% a 7%" da janela de 5 h; acima de uma janela, diz quantas."""
+    if high is None:
+        return "não medido"
+    if not low:
+        text = f"até {_pct(high)}"
+    else:
+        text = _pct(low) if _pct(low) == _pct(high) else f"{_pct(low)} a {_pct(high)}"
+    if high > 1:
+        windows = [f"{x:.1f}".replace(".", ",") for x in (low or 0, high)]
+        text += f" ({windows[1]} janelas no máximo)" if not low else f" ({windows[0]} a {windows[1]} janelas)"
+    return text
+
+
+def _basis(models: dict, caps: list, measured: list[str]) -> str:
+    used = {backends.parse(m)[0] for m in models.values() if m}
+    parts = []
+    if "claude" in used:
+        parts.append("Claude: capacidade " + ("aprendida com o uso registrado neste projeto" if all(c[1] for c in caps) else
+                                              "medida uma única vez em outra execução")
+                     + (", com o Haiku pesando entre 1/3 e o mesmo que o Sonnet" if any("haiku" in (m or "") for m in models.values())
+                        else ""))
+    if "codex" in used:
+        parts.append("Codex: só se conhece um piso da janela, por isso “até”")
+    if "opencode" in used:
+        parts.append("OpenCode Go: uma recusa observada e o custo registrado")
+    return ("Ordem de grandeza; os valores observados são de uma conta, a sua pode ser diferente. " + "; ".join(parts)
+            + ("; tamanhos medidos neste projeto." if measured else "."))
 
 
 def report(con, root, study: str, p: Protocol, models: dict, limits: list[int] | None = None) -> list[str]:
     """Linhas prontas para mostrar. models: {"A": candidate, "B": reviewer, "C": advisor}."""
     if not eligible(con, study, "title", p):
-        return ["Estimativa de cota: ainda não há registros; rode a busca primeiro."]
-    claude = {r: m for r, m in models.items() if _weights(m)}
-    if not claude:
-        return ["Estimativa de cota: nenhum papel usa o Claude."]
+        return ["Estimativa de consumo: ainda não há registros; rode a busca primeiro."]
     size, measured = sizes(root)
     caps = capacity()
     total, _ = remaining(con, study, p, None, size)
     wanted = limits or [*SCOPES, *([p.selection_limit] if p.selection_limit else [])]
     scopes = [*sorted({n for n in wanted if 0 < n < total}), None]
-    names = {"A": "Candidate", "B": "Reviewer", "C": "Advisor"}
-    threshold = backends._quota["max"]
-    out = ["Estimativa da cota do Claude para o que FALTA (ordem de grandeza). No Claude: "
-           + ", ".join(f"{names[r]} {m.removeprefix('claude:')}" for r, m in claude.items()) + ".",
-           f"{'estudos':>12} | janelas de 5 h | pausas (limite {threshold:.0%}) | semanas de cota"]
-    biggest = None
-    for limit in scopes:
-        n, need = remaining(con, study, p, limit, size)
-        low, high, other = _quota_chars(need, models)
-        a, b = _windows(low, high, caps)
-        pauses = [max(0, math.ceil(x / threshold) - 1) for x in (a, b)]
+    needs = [(limit, *remaining(con, study, p, limit, size)) for limit in scopes]
+    biggest = needs[-1][2]
+    providers = [k for k in NAMES if k in usage(biggest, models, caps)]
+    if not providers:
+        return ["Estimativa de consumo: não falta nada que chame modelos de assinatura."]
+    out = ["Consumo da janela de 5 h para o que FALTA, por quantidade de estudos (acima de 100% = mais de uma janela):",
+           f"{'estudos':>12} | " + " | ".join(f"{NAMES[k]:<24}" for k in providers)]
+    for limit, n, need in needs:
+        got = usage(need, models, caps)
         label = f"todos (~{n})" if limit is None else str(limit)
-        out.append(f"{label:>12} | {_n(a)} a {_n(b):<8} | {pauses[0]} a {pauses[1]:<14} | {_n(a / WINDOWS_PER_WEEK)} a "
-                   f"{_n(b / WINDOWS_PER_WEEK)}")
-        biggest = (need, other)
-    need, other = biggest
-    parts = {s: _quota_chars({s: r}, models)[1] for s, r in need.items()}
+        out.append(f"{label:>12} | " + " | ".join(f"{share(*got[k][:2]) if k in got else '0%':<24}" for k in providers))
+    parts = {s: sum(r.values()) for s, r in biggest.items()}
     if sum(parts.values()):
-        out.append("Onde vai a cota (todos): " + ", ".join(
+        out.append("Onde vão os caracteres (todos): " + ", ".join(
             f"{LABELS[s]} {v / sum(parts.values()):.0%}" for s, v in sorted(parts.items(), key=lambda x: -x[1]) if v))
-    if other:
-        out.append(f"Fora da cota do Claude (outros provedores): cerca de {other / 1e6:.0f} milhões de caracteres no escopo todo.")
-    last = next((e for e in reversed(obs.read_events(2000)) if e.get("kind") == "llm_backend" and e.get("week")), None)
-    if last:
-        out.append(f"Uso semanal no último registro ({last['ts'][:16].replace('T', ' ')}): {last['week']:.0%}.")
-    learned = all(c[1] for c in caps)
-    out.append("Base: " + ("capacidade aprendida com o uso registrado neste projeto" if learned else
-                           "capacidade medida uma única vez em outra execução (a sua pode ser diferente)")
-               + ("; tamanhos medidos aqui: " + ", ".join(LABELS.get(k, {"note": "fichas", "check": "conferência"}.get(k, k))
-                                                      for k in measured) if measured else "; tamanhos padrão")
-               + (". O peso do Haiku na cota não é conhecido: a faixa vai de 1/3 do Sonnet a igual a ele"
-                  if any("haiku" in m for m in claude.values()) else "") + ". A redação é contada inteira, mesmo se já começou; não inclui snowballing nem repetições por falha.")
+    out += _now(current(), providers)
+    out.append(_basis(models, caps, measured) + " A redação é contada inteira, mesmo se já começou; não inclui snowballing nem "
+               "repetições por falha.")
     return out
+
+
+def _now(now: dict, providers: list[str]) -> list[str]:
+    got = [f"{NAMES[k]} {now[k][0]:.0%}" + (f" (renova {backends.when(now[k][1])})" if now[k][1] else "")
+           for k in providers if k in now]
+    return ["Já usado da janela atual: " + ", ".join(got) + "."] if got else []
 
 
 # ---------------------------------------------------------------- antes de cada etapa
@@ -274,23 +317,22 @@ def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: 
            *(f"  - {LABELS[k]}: {_millions(sum(v.values()))}" for k, v in need.items())]
     if not need:
         return [*out, "  nada que chame modelos."]
-    low, high, _ = _quota_chars(need, models)
-    if high:
-        caps = capacity()
-        a, b = _windows(low, high, caps)
-        limit = backends._quota["max"]
-        pauses = _range(*(str(max(0, math.ceil(x / limit) - 1)) for x in (a, b)))
-        out.append(f"Claude: {_range(_n(a), _n(b))} janela(s) de 5 h; pausas esperadas (limite {limit:.0%}): {pauses}; "
-                   f"{_range(_n(a / WINDOWS_PER_WEEK), _n(b / WINDOWS_PER_WEEK))} semana(s) de cota.")
-    else:
-        out.append("Claude: nada nesta etapa.")
-    others: dict[str, float] = {}
-    for roles in need.values():
-        for role, chars in roles.items():
-            if models.get(role) and not _weights(models[role]):
-                others[models[role]] = others.get(models[role], 0) + chars
-    out += [f"{m}: {_millions(v)} (a cota dele não é medida aqui)" for m, v in others.items()]
-    out.append("Ordem de grandeza, em caracteres enviados" + ("; tamanhos medidos neste projeto" if measured else "") + ".")
+    caps, now = capacity(), current()
+    out.append("Quanto da janela de 5 h esta etapa deve consumir:")
+    for provider, (low, high, chars) in usage(need, models, caps).items():
+        line = f"  {NAMES.get(provider, provider)}: {share(low, high)}"
+        if provider in now:
+            used, resets = now[provider]
+            line += f" · já usado {used:.0%}" + (f", renova {backends.when(resets)}" if resets else "")
+            if high is not None:
+                limit = backends._quota["max"] if provider == "claude" else 1.0
+                line += " · cabe na janela atual" if used + high <= limit else " · pode não caber na janela atual"
+        if high is None:
+            line += f" ({_millions(chars)})"
+        out.append(line)
+    if "claude" in usage(need, models, caps):
+        out.append(f"  No Claude a ferramenta pausa sozinha em {backends._quota['max']:.0%}; nos outros não há pausa.")
+    out.append(_basis(models, caps, measured))
     return out
 
 

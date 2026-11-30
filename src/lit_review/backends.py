@@ -107,9 +107,48 @@ def completed(futures):
         yield from done
 
 
-def _when(ts: float) -> str:
+def when(ts: float) -> str:
     day = "%H:%M" if time.localtime(ts)[:3] == time.localtime()[:3] else "%d/%m %H:%M"
     return time.strftime(day, time.localtime(ts))
+
+
+def codex_usage(timeout: float = 20) -> tuple[float, float] | None:
+    """(fração usada da janela de 5 h do Codex, quando renova), perguntando ao próprio CLI; não chama modelo nenhum."""
+    exe = find_cli("codex")
+    if not exe:
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
+    try:
+        with tempfile.TemporaryDirectory(prefix="lit-review-codex-") as tmp:
+            p = subprocess.Popen([exe, "app-server"], cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+            lines: queue.Queue = queue.Queue()
+            threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()
+            end = time.monotonic() + timeout
+
+            def ask(message: dict) -> dict:
+                p.stdin.write(json.dumps(message) + "\n")
+                p.stdin.flush()
+                while "id" in message:
+                    reply = json.loads(lines.get(timeout=max(0.1, end - time.monotonic())))
+                    if reply.get("id") == message["id"]:
+                        return reply["result"]
+                return {}
+
+            try:
+                ask({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "lit-review", "version": "0"}}})
+                ask({"method": "initialized"})
+                window = ask({"id": 2, "method": "account/rateLimits/read", "params": None})["rateLimits"]["primary"]
+            finally:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+        return window["usedPercent"] / 100, float(window["resetsAt"])
+    except (OSError, KeyError, TypeError, ValueError, queue.Empty) as e:  # a resposta tem dados da conta: não vai para o log
+        obs.event("codex_usage_unavailable", error=type(e).__name__)
+        return None
 
 
 def _note_quota(info: dict) -> None:
@@ -138,14 +177,14 @@ def _wait_for_quota(on_wait=None) -> None:
             _quota["announced"] = resets
         if announce:
             obs.event("quota_pause", used=used, limit=limit, resets=resets, week=_quota["week"])
-            print(f"  cota de 5 h do Claude em {used:.0%} (limite {limit:.0%}): pausado até {_when(resets + RESET_MARGIN)}; uso da "
+            print(f"  cota de 5 h do Claude em {used:.0%} (limite {limit:.0%}): pausado até {when(resets + RESET_MARGIN)}; uso da "
                   f"semana: {_quota['week']:.0%}. Deixe o lit-review aberto, que ele continua sozinho; Ctrl+C interrompe.", flush=True)
         if _stop.is_set():
             raise BackendError("pausa pela cota interrompida")
         poll()
         start = start or time.time()
         if on_wait:
-            on_wait(f"pausado pela cota até {_when(resets + RESET_MARGIN)}", time.time() - start)
+            on_wait(f"pausado pela cota até {when(resets + RESET_MARGIN)}", time.time() - start)
         time.sleep(1)
     if start:
         obs.event("quota_resume", waited=round(time.time() - start))
@@ -379,7 +418,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         obs.error("llm.backend", exc, provider=provider, model=model, effort=effort, secs=secs, artifact=str(art))
         resets = float(limit.get("resetsAt") or 0)
         if limit.get("rateLimitType") == "seven_day":
-            raise QuotaExhausted(f"a cota semanal do Claude acabou; renova em {_when(resets) if resets else 'data não informada'}. "
+            raise QuotaExhausted(f"a cota semanal do Claude acabou; renova em {when(resets) if resets else 'data não informada'}. "
                                  "Rode /auto depois disso, ou troque o modelo no lit-review.toml: o que já foi feito está salvo.") from exc
         if limit.get("rateLimitType") == "five_hour" and resets > time.time():
             raise _LimitReached(str(exc)) from exc

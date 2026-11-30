@@ -64,6 +64,9 @@
 - Pedido do usuário (30/11/2026): o `/auto` para antes de começar bases, cada rodada de snowballing, mapeamento e revisão,
   mostra o consumo estimado e espera (`Guide.gate`), mesmo autônomo; essas etapas aparecem em seções distintas do `report.html`
   (`study/overview.py`), sem misturar os números de bases e snowballing.
+- Pedido do usuário (30/11/2026): a estimativa é sempre em % da janela de 5 h, por provedor. `backends.codex_usage` lê o uso
+  pelo `codex app-server` (sem modelo; a resposta tem dados da conta e não vai para o log). O OpenCode Go tem endpoint de uso que
+  exige a chave da pessoa: não ler o cofre de credenciais do OpenCode.
 - Estimativa de cota por escopo (`study/estimate.py`, `study quota`): só código, ordem de grandeza. As constantes (tamanhos,
   pesos, capacidade) são medidas únicas ou hipóteses declaradas na saída; não apresentar como número preciso.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta

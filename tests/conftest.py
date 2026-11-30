@@ -40,5 +40,8 @@ def _isolado(monkeypatch, tmp_path):
     def no_network(*a, **k):
         raise AssertionError("teste tentou acessar a rede")
 
+    from lit_review import backends
+    monkeypatch.setattr(backends, "codex_usage", lambda *a: None)  # os testes não perguntam o uso ao CLI da máquina
+
     from lit_review.tools.search import common
     monkeypatch.setattr(common.httpx, "request", no_network)

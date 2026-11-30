@@ -422,10 +422,13 @@ A sobra de 20% fica para o resto do seu uso do Claude, que conta na mesma janela
 uso pode passar um pouco do limite. Chat e `doctor` não esperam. Se a cota **semanal** acabar, a etapa para e informa a data de
 renovação; rode `/auto` depois. Vale só para o Claude: Codex e OpenCode não informam o uso.
 
-Para planejar o tamanho, `/study quota` (ou `/study quota 50 150`) estima o que **falta** gastar para cada quantidade de estudos:
-janelas de 5 horas, pausas e fração da semana, além da etapa que mais consome. Ela precisa da busca feita e aparece também na
-parada de volume e na seleção. É uma ordem de grandeza: a capacidade da janela é aprendida com o uso registrado no projeto (antes
-disso, vem de uma medição única) e o peso do Haiku na cota não é conhecido, por isso a faixa larga.
+Para planejar o tamanho, `/study quota` (ou `/study quota 50 150`) estima quanto da **janela de 5 horas** de cada assinatura o que
+**falta** vai consumir, para cada quantidade de estudos; acima de 100%, diz quantas janelas. Precisa da busca feita e aparece também
+na parada de volume, na seleção e, por etapa, antes de cada uma. Onde dá para consultar sem gastar tokens, mostra o já usado da
+janela (Claude, pelo último registro; Codex, perguntando ao próprio programa).
+
+É ordem de grandeza, com base fraca fora do Claude: no Codex só se conhece um piso da janela (por isso “até”), no OpenCode Go há
+uma recusa observada e o custo registrado, e modelos sem medida aparecem como “não medido”. A pausa automática vale só para o Claude.
 
 Antes de começar a **busca em bases**, cada rodada de **snowballing**, o **mapeamento** e a **revisão**, o `/auto` mostra o
 consumo estimado daquela etapa e espera: Enter começa, `p` pausa. Isso vale também no modo autônomo.

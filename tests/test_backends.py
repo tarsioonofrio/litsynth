@@ -198,3 +198,23 @@ def test_limite_vem_do_projeto(tmp_path, monkeypatch, cota):
     assert backends._quota["max"] == 0.6
     with pytest.raises(SystemExit):
         backends.set_quota(0)
+
+
+def test_uso_do_codex_vem_do_proprio_programa(tmp_path, monkeypatch):
+    exe = tmp_path / "fake-codex"
+    exe.write_text(f"""#!{sys.executable}
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" in m:
+        result = {{"rateLimits": {{"primary": {{"usedPercent": 6, "resetsAt": 123}}}}}} if m["id"] == 2 else {{}}
+        print(json.dumps({{"id": m["id"], "result": result}}), flush=True)
+""")
+    exe.chmod(0o755)
+    monkeypatch.setenv("LIT_REVIEW_CODEX_BIN", str(exe))
+    assert CODEX_USAGE(timeout=10) == (0.06, 123.0)
+    exe.write_text(f"#!{sys.executable}\nprint('nada')")
+    assert CODEX_USAGE(timeout=3) is None
+
+
+CODEX_USAGE = backends.codex_usage  # guardada antes de o conftest trocá-la
