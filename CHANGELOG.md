@@ -3,6 +3,7 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Licença AGPL-3.0-or-later.
 - Repositório renomeado para `litsynth` e aberto; o histórico foi reescrito para retirar artigos em PDF versionados por engano.
   Clones antigos precisam ser refeitos.
 - Opção sem revisor (`reviewer = "none"`), oferecida ao criar o projeto quando só um programa de modelos está pronto: uma

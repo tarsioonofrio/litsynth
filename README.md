@@ -705,3 +705,12 @@ Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 
 triagem, download (arXiv + IEEE via navegador), índice, extração com citação literal verificada, revisão e síntese citada.
 Scopus testado (25 resultados via proxy, cache). Em 2026-11-27: extração, revisão e síntese em três papéis com os modelos hosted
 (1 artigo). **Não testado:** lote grande de downloads, ACM no fluxo completo.
+
+## Licença
+
+Copyright (C) 2026 Társio Onofrio.
+
+O litsynth é software livre: pode ser redistribuído e modificado nos termos da GNU Affero General Public License, versão 3 ou
+posterior (`AGPL-3.0-or-later`), publicada pela Free Software Foundation. É distribuído sem nenhuma garantia. Texto completo em
+[LICENSE](LICENSE). As dependências têm licenças próprias; o PyMuPDF, usado para ler os PDFs, é distribuído sob AGPL ou licença
+comercial.
