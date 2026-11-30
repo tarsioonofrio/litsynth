@@ -149,7 +149,7 @@ def build(con, root: Path, study: str, p: Protocol) -> Path:
     detailed = {c for c, d in title.items() if d.get("final", {}).get("decision") == "include"} | fulltext_ids
     classified, classes = _classification(con, study, p, detailed)
     extra: list[tuple[str, str, dict, list[str]]] = []
-    if "slr" in p.methods:
+    if "review" in p.methods:
         from .slr import versions
         v = versions(p)
         for kind, name, labels in (("quality", "Quality assessment", p.quality), ("extraction", "Data extraction", p.extraction)):

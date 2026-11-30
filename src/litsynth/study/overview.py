@@ -5,9 +5,11 @@ from pathlib import Path
 
 from .. import report_html
 from .protocol import NO_HUMAN, Protocol, folder
+
 from .screen import decisions, eligible, in_years, included
 from .search import records, runs
 from .select import deferred
+from .slr import document
 from .snowball import table
 
 PENDING = "_Not completed yet._"
@@ -83,8 +85,8 @@ def build(con, root: Path, study: str, p: Protocol) -> Path:
         parts.append(("Snowballing", "snowballing", body))
     if "mapping" in p.methods:
         parts.append(("Mapping study", "mapping-study", _embed(out / "mapping.md")))
-    if "slr" in p.methods:
-        parts.append(("Systematic review", "systematic-review", _embed(out / "slr.md")))
+    if "review" in p.methods:
+        parts.append(("Systematic review", "systematic-review", _embed(out / document(out))))
     L = [f"# Study report: {study}", "",
          *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
          *([] if p.human_check else [f"> {NO_HUMAN}", ""]), f"**Question:** {p.question}", "",

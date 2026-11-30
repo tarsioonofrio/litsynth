@@ -56,7 +56,7 @@ def test_analise_padrao_e_so_snowballing(tmp_path, monkeypatch):
     model_returns(monkeypatch, methods=["snowballing"], queries=[], known_papers=["Paper Semente Dado"])
     path = protocol.propose(tmp_path, "main", None, "USER: só snowballing a partir de Paper Semente Dado", "m")
     p = protocol.Protocol.model_validate_json(path.read_text())
-    assert p.methods == ["snowballing", "slr"] and p.queries == [] and p.known_papers == ["Paper Semente Dado"]
+    assert p.methods == ["snowballing", "review"] and p.queries == [] and p.known_papers == ["Paper Semente Dado"]
 
 
 def test_tela_de_confirmacao(tmp_path, monkeypatch):

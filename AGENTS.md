@@ -75,6 +75,8 @@
 - Nome (decisão do usuário, 30/11/2026): a ferramenta é `litsynth` (antes `lit-review`; há um produto de terceiros chamado
   LitSynth, informado ao usuário). Compatibilidade em `names.py` e no pacote `src/lit_review` (comando antigo): não remover. O
   repositório e as pastas do clone continuam `lit-review` até o usuário pedir a troca.
+- Pedido do usuário (30/11/2026): `slr` chama-se `review` (método, comando, arquivos). Módulo `study/slr.py` e chaves do banco
+  `report:*:slr` mantêm o nome interno; `slr` e `slr.md` antigos continuam lidos.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

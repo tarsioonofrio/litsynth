@@ -143,7 +143,7 @@ def _human(samples: list[tuple[str, dict | None]], p: Protocol) -> str:
 def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str, str]:
     t, f = n["phases"]["title"], n["phases"]["fulltext"]
     versions = con.execute("SELECT version, ts, reason FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
-    slr = "slr" in p.methods
+    slr = "review" in p.methods
     human = _human([("title and abstract screening", t["sample"]), ("full-text screening", f["sample"])], p)
     third = "disagreements and unsure votes were decided by a third model"
 
@@ -198,8 +198,8 @@ def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str
                       f"not resolved: both answers are reported and scores count the lower one. {checked('quality')}")
                      if quality else "Not performed yet.")
         out["13d"] = f"Narrative synthesis written and edited by language models; no meta-analysis. Rationale: {AUTHORS}"
-        out["18"] = "Per study, in the quality table of [slr.md](slr.md) and in [evidence.md](evidence.md)."
-        out["23c"] = f"The threats to validity section of [slr.md](slr.md) lists the limitations of the automated process. {AUTHORS}"
+        out["18"] = "Per study, in the quality table of [review.md](review.md) and in [evidence.md](evidence.md)."
+        out["23c"] = f"The threats to validity section of [review.md](review.md) lists the limitations of the automated process. {AUTHORS}"
     return out
 
 
@@ -232,7 +232,7 @@ def build(con, root: Path, study: str, p: Protocol, n: dict) -> Path:
          "items marked “Authors”." + ("" if p.human_check else f" {NO_HUMAN}"), "",
          *([f"> **PILOT RUN:** only the first {p.pilot} results of each query were retrieved. Not a valid review.", ""] if p.pilot else []),
          *(["PRISMA 2020 is a guideline for systematic reviews; for a mapping study, consider whether a scoping-review extension fits "
-            "better.", ""] if "slr" not in p.methods else []),
+            "better.", ""] if "review" not in p.methods else []),
          "## PRISMA 2020", "", "| Item | Topic | Checklist item | From the study record |", "|---|---|---|---|",
          *(f"| {i} | {topic} | {text} | {review.get(i, AUTHORS)} |" for i, topic, text in ITEMS_2020), "",
          "## PRISMA-S (search reporting)", "", "| Item | Topic | Checklist item | From the study record |", "|---|---|---|---|",

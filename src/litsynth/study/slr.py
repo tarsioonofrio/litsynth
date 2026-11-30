@@ -65,18 +65,23 @@ def _hash(items: list[str]) -> str:
     return hashlib.sha256(json.dumps(items, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
+def document(out: Path) -> str:
+    """Nome do relatório da revisão na pasta do estudo: review.md, ou slr.md nos estudos escritos antes da troca de nome."""
+    return "slr.md" if not (out / "review.md").exists() and (out / "slr.md").exists() else "review.md"
+
+
 def versions(p: Protocol) -> dict:
     return {"quality": _hash(p.quality), "extraction": _hash(p.extraction)}
 
 
 def studies(con, study: str, p: Protocol, force: bool = False) -> list[dict]:
     """Estudos primários: incluídos pela leitura completa, com a triagem terminada e conferida."""
-    if "slr" not in p.methods:
-        raise SystemExit("litsynth: o protocolo não inclui SLR.")
+    if "review" not in p.methods:
+        raise SystemExit("litsynth: o protocolo não inclui a revisão (review).")
     require_screened(con, study, p)
     rows, phase = included(con, study, p)
     if phase != "fulltext" or not rows:
-        raise SystemExit("litsynth: a SLR exige a triagem por texto completo (study fetch, study screen fulltext).")
+        raise SystemExit("litsynth: a revisão exige a triagem por texto completo (study fetch, study screen fulltext).")
     pending = unchecked(con, study, "fulltext", p)
     if pending and p.human_check and not force:
         raise SystemExit(f"litsynth: confira a amostra do texto completo (study sample fulltext); rodadas pendentes: {pending}. "

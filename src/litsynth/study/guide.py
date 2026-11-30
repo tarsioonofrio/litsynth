@@ -26,7 +26,7 @@ PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mín
 _ASKED = {"databases": r"scopus|openalex|arxiv|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
           "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
-          "slr": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
+          "review": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
 RESUME = "Pausado. Use /auto (ou litsynth auto) para retomar."
 
 
@@ -69,7 +69,7 @@ def _draft_changed(root: Path, study: str, approved) -> bool:
 
 
 # etapas cujo custo cresce com o número de artigos: antes delas o volume é conferido
-_EXPENSIVE = ("fetch", "facets", "classify", "quality", "extract", "slr")
+_EXPENSIVE = ("fetch", "facets", "classify", "quality", "extract", "review")
 
 
 def _checkpoint_key(study: str, p) -> str:
@@ -100,7 +100,7 @@ def state(con, root: Path, study: str) -> tuple[str, str | None]:
     if code in _EXPENSIVE or (code, arg) == ("screen", "fulltext"):
         if n := oversize(con, study, protocol.require(con, study)):
             return "checkpoint", str(n)
-    if code == "slr":
+    if code == "review":
         p = protocol.require(con, study)
         if n := unsized(con, study, p):
             return "size", str(n)
@@ -183,7 +183,7 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
             if p.human_check and (not r or (not r["passed"] and not waived(con, study, "classification", version))):
                 return "sample", "classification"
             return "map", None
-    if "slr" in p.methods:
+    if "review" in p.methods:
         versions = slr.versions(p)
         if not answers.report_current(con, study, "slr", ids, str(cur[0])):
             for kind, step in (("quality", "quality"), ("extraction", "extract")):
@@ -192,7 +192,7 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
                 r = answers.result(con, study, kind, versions[kind], p)
                 if p.human_check and (not r or (not r["passed"] and not waived(con, study, kind, versions[kind]))):
                     return "sample", kind
-            return "slr", None
+            return "review", None
     return "done", None
 
 
@@ -308,7 +308,7 @@ class Guide:
         if not known:
             if self.con.execute("SELECT 1 FROM tasks LIMIT 1").fetchone():
                 self.say("Este projeto só tem o fluxo antigo (/plan, /run), que continua como está.")
-                self.choose("Criar um estudo com método (mapeamento, SLR, snowballing)?", {"s": "sim", "p": "agora não"})
+                self.choose("Criar um estudo com método (mapeamento, revisão, snowballing)?", {"s": "sim", "p": "agora não"})
             return "main"
         if len(known) == 1:
             return known[0]
@@ -391,7 +391,7 @@ class Guide:
 
         get = ([f"busca nas bases ({asked('databases')})"] if p.queries else []) + (
             [f"snowballing: referências e citações ({asked('snowballing')})"] if "snowballing" in p.methods else [])
-        analyse = [f"{label} ({asked(key)})" for key, label in (("mapping", "mapeamento da área"), ("slr", "revisão sistemática"))
+        analyse = [f"{label} ({asked(key)})" for key, label in (("mapping", "mapeamento da área"), ("review", "revisão sistemática"))
                    if key in p.methods]
         self.say(f"\nComo obter os artigos: {'; '.join(get) or 'nada definido'}")
         self.say(f"Como analisar: {'; '.join(analyse)}")
@@ -700,7 +700,7 @@ class Guide:
         self.quota(study, p)
         options = {"s": f"seguir com os {n}", "m": "ficar com os mais importantes (título, resumo e metadados)",
                    "a": "recortar por ano (reaproveita o que já foi feito)", "p": "pausar"}
-        if "slr" in p.methods:
+        if "review" in p.methods:
             self.say("Quantos estudos a redação vai discutir em detalhe eu pergunto antes de escrever, com a recomendação do Advisor.")
         self.say("Você também pode escrever um critério novo para restringir; isso refaz a triagem.")
         got, change = self.request("O que faço?", options)
@@ -923,7 +923,7 @@ class Guide:
         if changed:
             raise Replan
         # a confirmação vale também para o aviso da própria etapa (modo com conferência)
-        self.auto_confirm = code in ("screen", "snowball", "facets", "classify", "quality", "extract", "slr")
+        self.auto_confirm = code in ("screen", "snowball", "facets", "classify", "quality", "extract", "review")
 
     def limit_articles(self, study: str, p, wanted: int) -> None:
         """Aplica a quantidade escolhida pela seleção por prioridade: com registros já triados, abre a escolha; antes disso,
@@ -1041,10 +1041,10 @@ class Guide:
             what = "avaliar a qualidade" if code == "quality" else "extrair os dados"
             self.go(f"Vou {what} de {len(screen.included(con, study, p)[0])} estudos.")
             say(f"  {getattr(slr, code)(con, study, p, models, say, force=force)}")
-        elif code == "slr":
+        elif code == "review":
             self.go("Vou escrever o relatório. É a etapa mais demorada.")
             res = slr.report(con, root, study, p, self.cfg, say, force)
-            say(f"\nSLR salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
+            say(f"\nRevisão salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
             if res["open_issues"] or res["skipped"] or res["editor_warning"]:
                 say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.html); {res['skipped']} estudos sem ficha; "
                     f"{res['editor_warning']}")
@@ -1175,10 +1175,10 @@ class Guide:
         methods = cur[1].methods if cur else []
         stages = ["Plano", "Busca", "Triagem por resumo", "Triagem por texto completo",
                   *(["Snowballing"] if "snowballing" in methods else []), *(["Mapeamento"] if "mapping" in methods else []),
-                  *(["Revisão sistemática"] if "slr" in methods else [])]
+                  *(["Revisão sistemática"] if "review" in methods else [])]
         stage = {"new": "Plano", "approve": "Plano", "checkpoint": "Triagem por texto completo", "size": "Revisão sistemática", "select": "Triagem por texto completo", "prioritize": "Triagem por texto completo", "search": "Busca", "start_set": "Busca", "fetch": "Triagem por texto completo",
                  "snowball": "Snowballing", "facets": "Mapeamento", "facets_approve": "Mapeamento", "classify": "Mapeamento",
-                 "map": "Mapeamento", "quality": "Revisão sistemática", "extract": "Revisão sistemática", "slr": "Revisão sistemática"}.get(code)
+                 "map": "Mapeamento", "quality": "Revisão sistemática", "extract": "Revisão sistemática", "review": "Revisão sistemática"}.get(code)
         if code in ("screen", "sample"):
             stage = {"title": "Triagem por resumo", "fulltext": "Triagem por texto completo", "classification": "Mapeamento",
                      "quality": "Revisão sistemática", "extraction": "Revisão sistemática"}[arg]
@@ -1190,7 +1190,7 @@ class Guide:
         """Entrega: o resumo do relatório na tela e onde estão os arquivos."""
         folder = self.root / "outputs" / study
         self.say(f"\nRelatório do estudo, com uma seção por etapa: {overview.build(self.con, self.root, study, p).with_suffix('.html')}")
-        for name in ("slr.md", "mapping.md"):
+        for name in (slr.document(folder), "mapping.md"):
             report = folder / name
             if not report.exists():
                 continue
@@ -1265,11 +1265,11 @@ class Guide:
 
 
 STAGE_OF = {"search": "base", "start_set": "snowball", "fetch": "fulltext", "snowball": "snowball", "facets": "mapping", "facets_approve": "mapping",
-            "classify": "mapping", "quality": "review", "extract": "review", "slr": "review"}
+            "classify": "mapping", "quality": "review", "extract": "review", "review": "review"}
 LABELS = {"checkpoint": "volume de artigos", "select": "seleção dos mais importantes", "prioritize": "notas de prioridade", "size": "tamanho da redação", "new": "novo protocolo", "approve": "aprovação do protocolo", "search": "busca", "start_set": "conjunto inicial",
           "screen": "triagem", "fetch": "download dos PDFs", "sample": "sua conferência", "snowball": "snowballing",
           "facets": "facetas", "facets_approve": "aprovação das facetas", "classify": "classificação", "map": "mapeamento",
-          "quality": "qualidade", "extract": "extração", "slr": "síntese da SLR"}
+          "quality": "qualidade", "extract": "extração", "review": "síntese da revisão"}
 PHASE_LABELS = {"title": "título e resumo", "fulltext": "texto completo", "classification": "classificação",
                 "quality": "qualidade", "extraction": "extração", "changed": "o arquivo mudou"}
 

@@ -128,7 +128,7 @@ def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_respost
     assert len(asked) == 1
     assert "Model change (advisor): C to C2" in protocol.amendments(con, "main")[-1] and "cota esgotada" in protocol.amendments(con, "main")[-1]
 
-    q = p.model_copy(update={"methods": ["slr"], "quality": ["ok?"], "extraction": []})
+    q = p.model_copy(update={"methods": ["review"], "quality": ["ok?"], "extraction": []})
     version = slr.versions(q)["quality"]
     for cid, a in ((1, "old"), (2, "A")):
         for role, model in (("A", a), ("B", "B"), ("final", slr.RULE)):

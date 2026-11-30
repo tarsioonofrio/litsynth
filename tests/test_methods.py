@@ -15,7 +15,7 @@ SENT = "Our separable softmax unit reaches 12.5% lower energy on the frozen mode
 
 
 def make(**kw):
-    base = dict(methods=["slr", "mapping", "snowballing"], question="Can softmax be approximated?", research_questions=["Which units?"],
+    base = dict(methods=["review", "mapping", "snowballing"], question="Can softmax be approximated?", research_questions=["Which units?"],
                 picoc={"population": "transformers", "intervention": "approximation", "outcome": "energy"},
                 inclusion=["About softmax hardware."], exclusion=["Training only."], quality=["Is the baseline fair?", "Is energy measured?"],
                 extraction=["energy reduction", "technology node"], known_papers=["Seed paper about softmax units"], sample_min=100,
@@ -262,8 +262,8 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     monkeypatch.setattr(survey, "index_candidate", lambda *a: 1)
     cfg = {"models": {"candidate": "A", "advisor": "C", "reviewer": "B"}}
     out = slr.report(con, tmp_path, "main", p, cfg, quiet, force=True)
-    assert "No human verification" not in (tmp_path / "outputs" / "main" / "slr.md").read_text()
-    doc = (tmp_path / "outputs" / "main" / "slr.md").read_text()
+    assert "No human verification" not in (tmp_path / "outputs" / "main" / "review.md").read_text()
+    doc = (tmp_path / "outputs" / "main" / "review.md").read_text()
     assert out["references"] == 2 and out["core"] == 0 and out["related"] == 2 and out["off"] == 0
     for expected in ("Answers to the research questions", "Threats to validity", "### Study quality", "1/2", "yes/no",
                      "disagreed on 2 of 4 answers (2 between yes and no)", "### F1: energy reduction",
@@ -279,7 +279,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     prompts.clear()
     con.execute("DELETE FROM survey")
     slr.report(con, tmp_path, "main", p.model_copy(update={"human_check": False}), cfg, titles.append)
-    doc = (tmp_path / "outputs" / "main" / "slr.md").read_text()
+    doc = (tmp_path / "outputs" / "main" / "review.md").read_text()
     assert doc.startswith("# Softmax: An Automated Review")
     assert "No human verification" in doc.split("## ")[0] and any("never call this work a systematic review" in x for x in prompts)
 

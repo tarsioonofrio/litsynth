@@ -203,7 +203,7 @@ def test_volume_aceito_nao_pergunta_de_novo_e_criterio_novo_volta_para_aprovacao
 
 def test_advisor_recomenda_o_tamanho_da_redacao_e_a_pessoa_decide(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
-    p = p.model_copy(update={"methods": ["slr"]})
+    p = p.model_copy(update={"methods": ["review"]})
     (tmp_path / "outputs" / "main" / "protocol.json").write_text(p.model_dump_json())
     protocol.approve(con, tmp_path, "main", "slr")
     monkeypatch.setattr(guide, "ASK_SIZE", 2)

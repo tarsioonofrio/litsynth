@@ -1009,7 +1009,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     missing = [f"- {r['title']} ({r['year']}){', doi:' + r['doi'] if r['doi'] else ''}" for r in without]
     out = w.out
     out.mkdir(parents=True, exist_ok=True)
-    doc = out / ("slr.md" if study else "review.md")
+    doc = out / "review.md"
     if not study:  # num estudo, quem chama guardou a versão anterior antes de mexer nos CSVs
         record.snapshot(out)
     appendices = ["Study selection, including exclusions and full texts not retrieved: see [flow.md](flow.md).", ""] if study else [

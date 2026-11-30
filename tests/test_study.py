@@ -40,7 +40,7 @@ def test_protocolo_congela_e_exige_motivo(tmp_path):
     with pytest.raises(SystemExit, match="incompleto"):
         approve(con, tmp_path, make(inclusion=[], queries=[{"source": "arxiv", "query": "(softmax"}]))
     with pytest.raises(SystemExit, match="PICOC|picoc"):
-        approve(con, tmp_path, make(methods=["slr"]))
+        approve(con, tmp_path, make(methods=["review"]))
     assert approve(con, tmp_path, make()) == (1, [])
     assert approve(con, tmp_path, make()) == (1, [])
     with pytest.raises(SystemExit, match="motivo"):
@@ -48,7 +48,7 @@ def test_protocolo_congela_e_exige_motivo(tmp_path):
     assert approve(con, tmp_path, make(exclusion=["Other."]), "piloto mostrou ruído") == (2, ["exclusion"])
     assert "piloto mostrou ruído" in protocol.render(con, "main")
     assert make().criteria_hash() != make(exclusion=["Other."]).criteria_hash() == make(exclusion=["Other."], seed=9).criteria_hash()
-    assert protocol.parse_methods("SLR, mapeamento") == ["slr", "mapping"]
+    assert protocol.parse_methods("SLR, mapeamento") == ["review", "mapping"]
 
 
 def test_advisor_nao_inventa_artigos_conhecidos(tmp_path, monkeypatch):

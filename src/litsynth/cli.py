@@ -111,8 +111,8 @@ def _main() -> None:
     b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
     b.add_argument("--url", default="about:blank")
     b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/litsynth/chrome-profile)")
-    sub.add_parser("study", help="estudos com método (SLR, mapeamento, snowballing): litsynth study", add_help=False)
-    co = sub.add_parser("auto", help="conduz o estudo (SLR, mapeamento, snowballing) e só para quando precisa de você")
+    sub.add_parser("study", help="estudos com método (revisão, mapeamento, snowballing): litsynth study", add_help=False)
+    co = sub.add_parser("auto", help="conduz o estudo (revisão, mapeamento, snowballing) e só para quando precisa de você")
     co.add_argument("study", nargs="?")
     argv = sys.argv[1:]
     if "--version" in argv[:2]:

@@ -6,16 +6,16 @@ from .. import obs, record
 from . import answers, citations, edit, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "slr", "flow", "graph", "package", "replay", "stability", "next")
+           "classify", "map", "quality", "extract", "review", "flow", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
 HELP = """Uso normal: litsynth auto (ou /auto no chat). Etapa por etapa:
-study new --methods slr,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
+study new --methods review,mapeamento,snowballing "pergunta"   Advisor propõe outputs/<estudo>/protocol.json
 study approve [--reason "..."]     congela o protocolo (mudanças exigem motivo)
 study show                         protocolo aprovado e histórico
 study set [CAMPO [VALOR]]          mostra ou muda qualquer campo do protocol.json e do facets.json, gravando a versão nova:
-                                   set anos 2024-2026 | set metodos slr,mapping | set volume 100 | set inclusao.2 TEXTO |
+                                   set anos 2024-2026 | set metodos review,mapping | set volume 100 | set inclusao.2 TEXTO |
                                    set exclusao.+ TEXTO | set exclusao.3 - | set facetas.1.categories.+ NOME (itens a partir de 1)
 study quota [N ...]                estima a cota do Claude que falta, para N estudos (padrão: 30, 100, 200 e todos)
 study count                        total de resultados de cada consulta (piloto, nada é baixado para o banco)
@@ -44,10 +44,10 @@ study facets approve [--reason]    congela as facetas
 study classify                     classifica cada incluído, com citação
 study map                          mapping.html (e .md), gráficos SVG, mapping.csv
                                    (mesmos dados = mesmas respostas; --force pede respostas novas)
-SLR (exige a triagem por texto completo):
+Revisão sistemática (exige a triagem por texto completo):
 study quality                      avaliação de qualidade (dois modelos; divergências ficam no relatório)
 study extract                      formulário de extração, conferido pelo Reviewer
-study slr                          síntese longa em slr.html (e .md)
+study review                       revisão: síntese longa em review.html (e .md)
 Opção comum: --study NOME (padrão: main)."""
 
 
@@ -58,7 +58,7 @@ class _Parser(argparse.ArgumentParser):
 
 def parser() -> argparse.ArgumentParser:
     ap = _Parser(prog="litsynth study", description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
-    ap.add_argument("action", nargs="?", choices=ACTIONS)
+    ap.add_argument("action", nargs="?", choices=ACTIONS, type=lambda x: "review" if x == "slr" else x)  # nome antigo
     ap.add_argument("args", nargs="*")
     ap.add_argument("--study", default="main")
     ap.add_argument("--methods")
@@ -116,7 +116,7 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         return
     if a.action == "new":
         if not a.methods:
-            raise SystemExit("litsynth: escolha os métodos: --methods slr,mapeamento,snowballing")
+            raise SystemExit("litsynth: escolha os métodos: --methods review,mapeamento,snowballing")
         methods = protocol.parse_methods(a.methods)
         asked = "\n".join(x for x in (" ".join(a.args), request) if x.strip())
         if not asked:
@@ -255,9 +255,9 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         say(f"  {slr.quality(con, a.study, p, models, say, a.workers, a.force)}")
     elif a.action == "extract":
         say(f"  {slr.extract(con, a.study, p, models, say, a.workers, a.force)}")
-    elif a.action == "slr":
+    elif a.action == "review":
         res = slr.report(con, root, a.study, p, cfg, say, a.force)
-        say(f"SLR salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
+        say(f"Revisão salva em {res['html']}: {res['words']} palavras, {res['references']} referências")
         if res["open_issues"] or res["skipped"] or res["editor_warning"]:
             say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (review_checks.html); {res['skipped']} estudos sem ficha; "
                 f"{res['editor_warning']}")

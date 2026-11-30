@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS refcheck(candidate_id INTEGER, source TEXT, found INT
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, role TEXT, content TEXT);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, stage TEXT,
   role TEXT, model TEXT, prompt TEXT, response TEXT, seconds REAL);
--- estudos com método (SLR, mapeamento, snowballing): protocolo, registros encontrados, decisões e amostras
+-- estudos com método (revisão, mapeamento, snowballing): protocolo, registros encontrados, decisões e amostras
 CREATE TABLE IF NOT EXISTS protocols(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS query_runs(id INTEGER PRIMARY KEY, study TEXT, source TEXT, query TEXT, total INTEGER, retrieved INTEGER,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS cite_runs(id INTEGER PRIMARY KEY, study TEXT, paper_i
 CREATE TABLE IF NOT EXISTS cite_refs(run_id INTEGER, doi TEXT, arxiv_id TEXT, eid TEXT, title TEXT, year INTEGER);
 CREATE TABLE IF NOT EXISTS schemes(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
--- classificação (mapeamento), qualidade e extração (SLR): uma linha por artigo, item e avaliador; version = hash do esquema
+-- classificação (mapeamento), qualidade e extração (revisão): uma linha por artigo, item e avaliador; version = hash do esquema
 CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, role TEXT, value TEXT,
   quote TEXT, page INTEGER, verified INTEGER, note TEXT, model TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(study, kind, version, candidate_id, item, role));

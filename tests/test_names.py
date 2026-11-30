@@ -4,7 +4,7 @@ import zipfile
 
 from litsynth import names, project
 from litsynth.db import connect
-from litsynth.study import package
+from litsynth.study import commands, package, protocol, slr
 
 from test_guide import _many
 
@@ -55,3 +55,15 @@ def test_pacote_de_projeto_antigo_guarda_os_nomes_do_projeto(tmp_path, monkeypat
     con = connect(names.database(tmp_path))
     with zipfile.ZipFile(package.build(con, tmp_path, "main", say=lambda *a: None)) as z:
         assert {"lit-review.db", "lit-review.toml"} <= set(z.namelist())
+
+
+def test_slr_continua_aceito_e_vira_review(tmp_path):
+    p = protocol.Protocol(methods=["slr", "mapping"], question="q")
+    assert p.methods == ["review", "mapping"] and protocol.parse_methods("SLR, revisão") == ["review"]
+    assert p.summary_key() == protocol.Protocol(methods=["review", "mapping"], question="q").summary_key()
+    assert commands.parser().parse_args(["slr"]).action == commands.parser().parse_args(["review"]).action == "review"
+    assert slr.document(tmp_path) == "review.md"
+    (tmp_path / "slr.md").write_text("antigo")
+    assert slr.document(tmp_path) == "slr.md"
+    (tmp_path / "review.md").write_text("novo")
+    assert slr.document(tmp_path) == "review.md"

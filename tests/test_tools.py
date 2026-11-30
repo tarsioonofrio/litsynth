@@ -99,7 +99,7 @@ def test_versao_igual_no_pacote_e_no_changelog():
 
 
 def test_tamanho_do_trabalho():
-    text = "\n".join(workload.estimate(make(methods=["slr"], quality=["a"] * 5, extraction=["b"] * 4), 1000))
+    text = "\n".join(workload.estimate(make(methods=["review"], quality=["a"] * 5, extraction=["b"] * 4), 1000))
     assert "triagem por título e resumo: 100" in text and "texto completo: 30 a 30" not in text and "notas de qualidade: 50 a 150" in text
     assert "até 25 registros" in "\n".join(workload.estimate(make(pilot=25), 1000))
     assert "não dá para estimar" in workload.estimate(make(), 0)[0]

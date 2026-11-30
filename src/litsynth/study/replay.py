@@ -303,7 +303,7 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
     kinds = []
     if "mapping" in p.methods and src.con.execute("SELECT 1 FROM schemes WHERE study=?", (study,)).fetchone():
         kinds.append(("classification", mapping.scheme(src.con, study).version()))
-    if "slr" in p.methods:
+    if "review" in p.methods:
         kinds += [(k, slr.versions(p)[k]) for k in ("quality", "extraction")]
     for kind, version in kinds:
         con = _workspace(src, tmp / f"{kind}.db")
@@ -401,7 +401,7 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
     if (original / "mapping.md").is_file():
         steps.append(("mapping", lambda: mapping.report(
             con, base, study, p, _report_models(src.con, study, "mapping", {"C": cfg.get("advisor")}), quiet)))
-    if (original / "slr.md").is_file():
+    if (original / "slr.md").is_file() or (original / "review.md").is_file():
         steps.append(("slr", lambda: slr.report(
             con, base, study, p, {"models": _report_models(src.con, study, "slr", cfg)}, quiet, True)))
     if (original / "citations.md").is_file() and len(steps) == 1:
@@ -417,8 +417,9 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
         produced |= {f.relative_to(out).as_posix() for d in (out, out / "figures") if d.is_dir() for f in d.iterdir()
                      if f.suffix in (".md", ".csv", ".svg", ".bib", ".graphml")}
     for name in sorted(produced):
-        if (original / name).is_file():
-            same = _text(original / name) == _text(out / name)
+        stored = slr.document(original) if name == "review.md" else name
+        if (original / stored).is_file():
+            same = _text(original / stored) == _text(out / name)
             found.add("reports", SAME if same else DIFF, name,
                       "" if same else "differs (changed study, edited file or other tool version)")
         elif not failed and name != "report.md":  # estudos anteriores ao relatório único não o têm
@@ -428,7 +429,7 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
 
 def _text(path: Path) -> bytes:
     """Relatórios escritos antes da troca de nome citam a ferramenta como lit-review: não é diferença do estudo."""
-    return path.read_bytes().replace(names.OLD.encode(), b"litsynth")
+    return path.read_bytes().replace(names.OLD.encode(), b"litsynth").replace(b"slr.md", b"review.md")
 
 
 # ---------------------------------------------------------------- execução

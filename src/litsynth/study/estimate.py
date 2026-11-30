@@ -145,7 +145,7 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
         classified = known & set(answers_of(con, study, "classification"))
         add("keywords", "A", studies - len(classified), size["title"])
         add("classification", "A", studies - len(classified), size["fulltext"])
-    if "slr" in p.methods:
+    if "review" in p.methods:
         v = slr.versions(p)
         for role in ("A", "B"):
             graded = known & set(answers.load(con, study, "quality", v["quality"], role))

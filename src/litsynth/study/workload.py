@@ -20,11 +20,11 @@ def estimate(p: Protocol, records: int) -> list[str]:
         return ["Tamanho do trabalho: não dá para estimar sem os totais das consultas."]
     low, high = (records * f for f in INCLUDED)
     rows = [("triagem por título e resumo", _sample(records, p), _sample(records, p), MINUTES["title"])]
-    if set(p.methods) & {"slr", "snowballing"} or "mapping" in p.methods:
+    if set(p.methods) & {"review", "snowballing"} or "mapping" in p.methods:
         rows.append(("triagem por texto completo", _sample(low, p), _sample(high, p), MINUTES["fulltext"]))
     if "mapping" in p.methods:  # facetas ainda não existem: supõe 3 a 6 respostas por artigo
         rows.append(("classificações do mapeamento", _sample(low * 3, p), _sample(high * 6, p), MINUTES["answer"]))
-    if "slr" in p.methods:
+    if "review" in p.methods:
         rows.append(("notas de qualidade", _sample(low * len(p.quality), p), _sample(high * len(p.quality), p), MINUTES["answer"]))
         rows.append(("valores extraídos", _sample(low * len(p.extraction), p), _sample(high * len(p.extraction), p), MINUTES["answer"]))
     hours = [sum(row[i] * row[3] for row in rows) / 60 for i in (1, 2)]
@@ -49,7 +49,7 @@ def remaining(con, study: str, p: Protocol, rows: list, phase: str) -> list[str]
         out.append(f"  texto completo: baixar {n} PDFs e {2 * n} leituras, mais os desempates")
     if "mapping" in p.methods:
         out.append(f"  mapeamento: leitura e classificação de {n} artigos")
-    if "slr" in p.methods:
+    if "review" in p.methods:
         v = versions(p)
         graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")]
         extracted = ids & set(answers.load(con, study, "extraction", v["extraction"]))

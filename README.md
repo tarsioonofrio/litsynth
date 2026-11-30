@@ -242,7 +242,7 @@ snowballing ou ambos), como analisar (mapeamento, revisão sistemática ou ambos
 
 Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a
 100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em
-[Estudos com método](#estudos-com-método-slr-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
+[Estudos com método](#estudos-com-método-revisão-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
 (`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
 
 ### Roteiro do primeiro teste (piloto)
@@ -442,7 +442,7 @@ para você revisar quem fica, e a mudança entra no histórico do protocolo e na
 porque todos os registros são triados.
 
 O arquivo `outputs/<estudo>/report.html` reúne o estudo com uma seção para cada uma dessas partes (os números das bases e do
-snowballing ficam separados). `mapping.html`, `slr.html` e `flow.html` continuam existindo.
+snowballing ficam separados). `mapping.html`, `review.html` e `flow.html` continuam existindo.
 
 ## Uso
 
@@ -479,7 +479,7 @@ Documento em inglês em `outputs/review.html` (fonte em `review.md`; mais `revie
 
 Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
 
-## Estudos com método (SLR, mapeamento, snowballing)
+## Estudos com método (revisão, mapeamento, snowballing)
 Antes de aprovar o protocolo, o programa mostra o tamanho estimado do trabalho e oferece o **modo piloto** (`t`).
 
 **Como uma pesquisa automática:** você diz o que quer pesquisar e o que considerar, confirma o plano e recebe o relatório. O plano
@@ -500,7 +500,7 @@ retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<e
 
 ```
 /study set anos 2024-2026                 (ou 2024, ou todos)
-/study set metodos slr,mapping
+/study set metodos review,mapping
 /study set volume 100                     (também detalhe e selecao)
 /study set inclusao.2 The study reports measured results.
 /study set exclusao.+ The study is a poster.
@@ -542,7 +542,7 @@ protocolo ficam no histórico com o motivo.
 Para refazer ou controlar uma etapa específica há `litsynth study` (ou `/study`), descrito a seguir.
 
 **Base comum**
-1. `study new --methods slr,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
+1. `study new --methods review,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
    consulta booleana por base; na SLR, checklist de qualidade e formulário de extração). Edite, `study count` (piloto) e
    `study approve`; mudar depois exige `--reason`.
 2. `study search` baixa **todos** os resultados, com as consultas como aprovadas; acima de `max_per_query` a consulta é recusada, não
@@ -606,7 +606,7 @@ Na qualidade não há desempate: quando os dois avaliadores divergem, o resumo d
 duas respostas (ex.: `yes/partial`) e a nota conta a mais baixa.
 
 **SLR** (Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
-`extraction` -> `study slr`: a revisão longa organizada pelas perguntas, em `slr.html`, com metodologia, tabelas de qualidade e
+`extraction` -> `study review`: a revisão longa organizada pelas perguntas, em `review.html`, com metodologia, tabelas de qualidade e
 extração e ameaças à validade. Não há metanálise.
 
 Papéis na redação: o Candidate lê os artigos e escreve, o Advisor lê as fichas e o documento e orienta, o Reviewer revisa. Com mais de 30 estudos,

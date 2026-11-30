@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- A revisão passa a se chamar `review`: método `review`, comando `study review` e arquivos `review.md/.html`. `slr` continua
+  aceito, e estudos antigos mantêm o `slr.html` até a revisão ser escrita de novo.
 - **A ferramenta passa a se chamar litsynth** (comando `litsynth`; arquivos `litsynth.toml`, `litsynth.db`,
   `~/.config/litsynth/env`; variáveis `LITSYNTH_*`). Projetos, credenciais, modelos baixados e variáveis do nome `lit-review`
   continuam sendo lidos, sem renomear nada. Quem já tinha instalado: depois de atualizar, na pasta do clone,

@@ -127,7 +127,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(snowball, "SOURCES", {"semanticscholar": snowball.s2_neighbours})
     snowball._found.clear()
     (tmp_path / "litsynth.toml").write_text('[models]\ncandidate = "A"\nreviewer = "B"\nadvisor = "C"\n[embedding]\nmodel = "openai:falso"\n')
-    p = make(methods=["mapping", "slr", "snowballing"], queries=[{"source": "openalex", "query": '"softmax" AND "hardware"'}],
+    p = make(methods=["mapping", "review", "snowballing"], queries=[{"source": "openalex", "query": '"softmax" AND "hardware"'}],
              known_papers=[], human_check=False)
     con = connect(tmp_path / "x.db")
     (protocol.folder(tmp_path, "main") / "protocol.json").write_text(p.model_dump_json())
@@ -184,7 +184,7 @@ def test_numeros_ligam_a_evidencia_e_prisma(world):
     page = (out / "evidence.html").read_text()
     anchors = set(re.findall(r'id="([\w-]+)"', page))
     linked = set()
-    for name in ("flow.md", "mapping.md", "slr.md", "prisma.md"):
+    for name in ("flow.md", "mapping.md", "review.md", "prisma.md"):
         found = set(re.findall(r"evidence\.md#([\w-]+)", (out / name).read_text()))
         assert found, name
         linked |= found
@@ -295,7 +295,7 @@ def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkey
     monkeypatch.setattr(survey.Writer, "note_prompt", lambda self, paper, frame: read.append(paper["id"]) or real(self, paper, frame))
     said: list[str] = []
     out = slr.report(con, root, "main", limited, {"models": CFG}, said.append)
-    doc = (protocol.folder(root, "main") / "slr.md").read_text()
+    doc = (protocol.folder(root, "main") / "review.md").read_text()
     assert len(read) == 1 and out["references"] == total and f"discusses 1 of the {total} included studies" in doc
     assert "Post hoc amendment" in doc and any("em detalhe" in x for x in said)
     quality = doc.split("### Study quality")[1].split("### F1")[0]

@@ -6,14 +6,14 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .. import obs
 from ..llm import chat_model
 from ..tools.search.common import norm_doi, norm_title
 from . import querystring
 
-METHODS = {"slr": "slr", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
+METHODS = {"review": "review", "revisao": "review", "revisão": "review", "slr": "review", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
 NO_HUMAN = ("No human verification: study selection and data were produced by language models and were not checked by a person. "
             "The result is an automated, AI-assisted review, not a systematic review in the methodological sense.")
@@ -46,7 +46,7 @@ class Picoc(BaseModel):
 
 
 class Protocol(BaseModel):
-    methods: list[Literal["slr", "mapping", "snowballing"]]
+    methods: list[Literal["review", "mapping", "snowballing"]]
     question: str
     research_questions: list[str] = Field(default_factory=list)
     picoc: Picoc = Field(default_factory=Picoc)
@@ -63,19 +63,24 @@ class Protocol(BaseModel):
     human_check: bool = False  # True: a pessoa confere amostras (exigido para chamar o resultado de revisão sistemática)
     pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
     checkpoint: int = 200  # /auto para e pergunta quando mais artigos que isto iriam para as etapas caras (0: nunca)
-    deep_limit: int = 60  # SLR: estudos discutidos em detalhe na redação; os demais ficam nas tabelas (0: todos)
+    deep_limit: int = 60  # revisão: estudos discutidos em detalhe na redação; os demais ficam nas tabelas (0: todos)
     selection_limit: int = 0  # >0: só os N mais prioritários seguem para a leitura completa (study/select.py)
     selection_weight: float = 0.7  # peso da aderência (notas do modelo); o resto são metadados
     priorities: list[str] = Field(default_factory=list)  # o que a pessoa considera mais importante
     force_in: list[int] = Field(default_factory=list)  # ids que a pessoa manda entrar na seleção
     force_out: list[int] = Field(default_factory=list)
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
-    quality: list[str] = Field(default_factory=list)  # SLR: perguntas de qualidade (yes/partial/no)
-    extraction: list[str] = Field(default_factory=list)  # SLR: campos do formulário de extração
+    quality: list[str] = Field(default_factory=list)  # revisão: perguntas de qualidade (yes/partial/no)
+    extraction: list[str] = Field(default_factory=list)  # revisão: campos do formulário de extração
     sample_fraction: float = 0.10
     sample_min: int = 30
     max_error: float = 0.05
     seed: int = 1
+
+    @field_validator("methods", mode="before")
+    @classmethod
+    def _old_name(cls, value):  # protocolos gravados como "review"
+        return ["review" if m == "slr" else m for m in value] if isinstance(value, list) else value
 
     def criteria_hash(self) -> str:
         """Muda quando muda o que a triagem julga; decisões antigas deixam de valer."""
@@ -83,7 +88,8 @@ class Protocol(BaseModel):
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def summary_key(self) -> str:
-        data = [self.criteria_hash(), [q.model_dump(exclude={"origin"}) for q in self.queries], self.year_from, self.year_to, self.methods]
+        data = [self.criteria_hash(), [q.model_dump(exclude={"origin"}) for q in self.queries], self.year_from, self.year_to,
+                ["slr" if m == "review" else m for m in self.methods]]  # a chave não muda com o nome novo
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def problems(self) -> list[str]:
@@ -92,12 +98,12 @@ class Protocol(BaseModel):
             out.append("nenhum método escolhido")
         if not self.inclusion or not self.exclusion:
             out.append("faltam critérios de inclusão ou de exclusão")
-        if set(self.methods) & {"slr", "mapping"} and not self.research_questions:
+        if set(self.methods) & {"review", "mapping"} and not self.research_questions:
             out.append("faltam perguntas de pesquisa (research_questions)")
-        if "slr" in self.methods and not all((self.picoc.population, self.picoc.intervention, self.picoc.outcome)):
-            out.append("SLR: preencha ao menos população, intervenção e resultado (picoc)")
-        if "slr" in self.methods and (not self.quality or not self.extraction):
-            out.append("SLR: preencha quality (perguntas de qualidade) e extraction (campos a extrair)")
+        if "review" in self.methods and not all((self.picoc.population, self.picoc.intervention, self.picoc.outcome)):
+            out.append("revisão: preencha ao menos população, intervenção e resultado (picoc)")
+        if "review" in self.methods and (not self.quality or not self.extraction):
+            out.append("revisão: preencha quality (perguntas de qualidade) e extraction (campos a extrair)")
         if not self.queries and not ("snowballing" in self.methods and self.known_papers):
             out.append("sem consultas às bases (só o snowballing dispensa, com o conjunto inicial em known_papers)")
         for q in self.queries:
@@ -115,7 +121,7 @@ class Protocol(BaseModel):
 
 SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (computer architecture / AI accelerators).
 - Write question, research_questions, picoc, inclusion and exclusion in English; each criterion is one testable sentence.
-- mapping asks broad questions (what exists, how it is distributed, how it evolved); slr asks focused, answerable questions.
+- mapping asks broad questions (what exists, how it is distributed, how it evolved); review asks focused, answerable questions.
 - queries: for EACH database (scopus, openalex, arxiv) write boolean queries expressing the same logic, in its own syntax:
   scopus: TITLE-ABS-KEY(("a" OR "b") AND "c")
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
@@ -123,13 +129,13 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (co
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.
 - methods: infer from the user's text how the papers are obtained and how they are analysed. Acquisition: database search
   (write `queries`) and/or snowballing (include "snowballing" in methods; leave `queries` empty if the user wants ONLY
-  snowballing). Analysis: "mapping" and/or "slr". If the text does not say: database search and "slr".
+  snowballing). Analysis: "mapping" and/or "review" (systematic review). If the text does not say: database search and "review".
 - user_queries: every search string the user wrote (boolean expression), copied LITERALLY, character by character; empty
   if none. Do not put your own queries here.
 - known_papers: EVERY paper the user mentions as seed, reference or must-have, one entry each: the title exactly as written,
   or the DOI, or the arXiv identifier as "arXiv:2009.14794" (also from links). ONLY what the user wrote: NEVER invent papers,
   authors or DOIs.
-- When slr is chosen: `quality` = 5 to 8 questions answerable with yes/partial/no about the reliability of one study
+- When review is chosen: `quality` = 5 to 8 questions answerable with yes/partial/no about the reliability of one study
   (comparison fairness, measurement method, reporting, reproducibility); `extraction` = the data fields needed to answer the
   research questions, each a short name with units and conditions to record. Otherwise leave both empty.
 - `summary`: in Brazilian Portuguese, plain language, 4 to 7 short lines starting with "- ": what will be researched, what
@@ -165,7 +171,7 @@ def cited(ref: str, text: str) -> bool:
 def parse_methods(text: str) -> list[str]:
     bad = [m for m in text.lower().replace(" ", "").split(",") if m and m not in METHODS]
     if bad:
-        raise SystemExit(f"litsynth: método desconhecido: {', '.join(bad)} (use slr, mapeamento, snowballing)")
+        raise SystemExit(f"litsynth: método desconhecido: {', '.join(bad)} (use review, mapeamento, snowballing)")
     return list(dict.fromkeys(METHODS[m] for m in text.lower().replace(" ", "").split(",") if m))
 
 
@@ -222,8 +228,8 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     p.queries = [q for q in p.queries if q.source in bases]
     if methods:
         p.methods = methods
-    if not set(p.methods) & {"mapping", "slr"}:
-        p.methods = [*p.methods, "slr"]
+    if not set(p.methods) & {"mapping", "review"}:
+        p.methods = [*p.methods, "review"]
     p.methods = list(dict.fromkeys(p.methods))
     p.year_from, p.year_to = p.year_from or None, p.year_to or None
     for name in ("research_questions", "inclusion", "exclusion", "quality", "extraction"):

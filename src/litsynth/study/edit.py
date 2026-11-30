@@ -22,7 +22,7 @@ HIDDEN = ("summary", "summary_of")  # escritos pelo programa
 INTS, DICTS = ("force_in", "force_out"), ("queries", "facets")  # tipo dos itens destas listas (as outras são de texto)
 YEARS = ("year_from", "year_to")
 STUDY = re.compile(r"[\w-]+")
-USAGE = ("use study set CAMPO VALOR (ex.: set anos 2024; set metodos slr,mapping; set inclusao.2 texto; set exclusao.+ texto; "
+USAGE = ("use study set CAMPO VALOR (ex.: set anos 2024; set metodos review,mapping; set inclusao.2 texto; set exclusao.+ texto; "
          "set exclusao.3 -). study set mostra os campos.")
 
 
@@ -88,7 +88,7 @@ def _item(name: str, value: str):
     if name == "methods":
         got = protocol.parse_methods(value)
         if len(got) != 1:
-            raise SystemExit("litsynth: acrescente um método por vez (slr, mapping ou snowballing).")
+            raise SystemExit("litsynth: acrescente um método por vez (review, mapping ou snowballing).")
         return got[0]
     if name in DICTS:
         return _json(value, name)

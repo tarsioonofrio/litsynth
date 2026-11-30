@@ -11,7 +11,7 @@ MODELS = {"A": "claude:haiku", "B": "claude:haiku", "C": "claude:sonnet"}
 def _study(tmp_path, monkeypatch, n=400):
     obs.init(tmp_path, "teste")
     con = connect(tmp_path / "litsynth.db")
-    p = protocol.Protocol(methods=["slr"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
+    p = protocol.Protocol(methods=["review"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
                           queries=[{"source": "arxiv", "query": "abs:a"}], quality=["q1"], extraction=["f1", "f2"])
     rows = [{"id": i, "year": 2025} for i in range(1, n + 1)]
     monkeypatch.setattr(screen, "records", lambda *a: rows)

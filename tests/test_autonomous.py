@@ -86,9 +86,9 @@ def test_poucas_informacoes_no_inicio(tmp_path, monkeypatch):
 def test_slr_sem_conferencia_declara_e_nao_se_diz_sistematica(tmp_path, monkeypatch):
     from test_methods import prepared
 
-    p = make(methods=["slr"], human_check=False, known_papers=["Seed paper about softmax units"])
+    p = make(methods=["review"], human_check=False, known_papers=["Seed paper about softmax units"])
     con, models = prepared(tmp_path, monkeypatch, make())
-    changed = p.model_copy(update={"methods": ["slr", "snowballing"]})
+    changed = p.model_copy(update={"methods": ["review", "snowballing"]})
     method, tables, threats, _ = slr.sections(con, "main", changed, slr.studies(con, "main", changed))
     assert "This automated review follows the steps" in method and "systematic literature review follows a protocol" not in method
     assert "No human verification" in threats and "random samples" not in threats
@@ -150,7 +150,7 @@ def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
     text = "\n".join(estimate.stage(con, tmp_path, "main", p, {"A": "claude:haiku", "B": "codex:x", "C": "claude:sonnet"}, "review"))
     assert "a revisão sistemática" in text and "de 5 h" in text and "Codex: não medido" in text and "qualidade" in text
     assert "classificação" not in text
-    both = p.model_copy(update={"methods": ["mapping", "slr"]})
+    both = p.model_copy(update={"methods": ["mapping", "review"]})
     doc = overview.build(con, tmp_path, "main", both).read_text()
     assert "## 1. Mapping study" in doc and "## 2. Systematic review" in doc and overview.PENDING in doc
 
