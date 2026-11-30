@@ -17,7 +17,6 @@ funcionar. **macOS e Windows não foram testados**, e não esperamos que funcion
 | Item | Precisa? | Para quê |
 |---|---|---|
 | Linux, `git`, `curl` | sim | instalar e rodar |
-| Acesso ao repositório (privado) | sim | baixar o código; peça ao dono para adicionar sua conta do GitHub |
 | Alguns GB livres em disco | sim | programa, navegador (~300 MB) e modelo de embeddings (~570 MB) |
 | Assinaturas de modelos: Claude, ChatGPT e OpenCode Go | sim, no padrão | os três papéis (com um ou dois também funciona, ver passo 3) |
 | Chave da API da Elsevier (Scopus) | recomendado | busca e snowballing no Scopus |
@@ -39,13 +38,10 @@ Abra um novo terminal e confira com `uv --version`.
 
 ### 2. Baixar e instalar o litsynth
 
-O repositório é privado: sua conta do GitHub precisa ter acesso e uma
-[chave SSH](https://docs.github.com/pt/authentication/connecting-to-github-with-ssh) configurada.
-
 ```bash
 mkdir -p ~/repos && cd ~/repos
-git clone git@github.com:tarsioonofrio/lit-review.git
-cd lit-review
+git clone https://github.com/tarsioonofrio/litsynth.git
+cd litsynth
 uv tool install --editable .
 ```
 
@@ -59,9 +55,10 @@ Se o terminal disser que o comando não existe, rode `uv tool update-shell` e ab
 
 A instalação é *editável*: o comando usa o código desta pasta. Não a apague nem a mova.
 
-**Vinha do `lit-review`?** O nome mudou para `litsynth`. Atualize o clone (`git pull --ff-only`) e, na pasta dele, rode
-`uv tool uninstall lit-review && uv tool install --editable .`. A pasta do clone e o repositório continuam chamados
-`lit-review`; seus projetos (`lit-review.toml`, `lit-review.db`) e o `~/.config/lit-review/env` funcionam sem mudança.
+**Vinha do `lit-review`?** O nome mudou para `litsynth` e o histórico do repositório foi reescrito, então um clone antigo não
+atualiza com `git pull`. Clone de novo (comandos acima) e, na pasta nova, rode
+`uv tool uninstall lit-review; uv tool install --editable --reinstall .`. Seus projetos (`lit-review.toml`, `lit-review.db`) e
+o `~/.config/lit-review/env` funcionam sem mudança.
 
 > **Home em disco de rede (NFS):** se o `uv` falhar com erro de entrada/saída, aponte o cache para um disco local antes de
 > instalar: `export UV_CACHE_DIR=/caminho/local/uv-cache UV_LINK_MODE=copy`.
@@ -267,7 +264,7 @@ litsynth --version
 
 Só avança o código sem conflitos, não mexe se houver mudanças locais e reinstala quando as dependências mudam. Feche e reabra
 qualquer `litsynth chat` aberto. Na primeira vez, vindo de uma versão sem esse comando:
-`cd ~/repos/lit-review && git pull --ff-only && uv tool install --editable --reinstall .`. As mudanças de cada versão estão no
+`cd ~/repos/litsynth && git pull --ff-only && uv tool install --editable --reinstall .`. As mudanças de cada versão estão no
 [CHANGELOG](CHANGELOG.md).
 
 ### Remover
@@ -322,7 +319,7 @@ Você está instalando o litsynth para uma pessoa. Siga os passos acima, na orde
 
 **Antes de começar**
 - Verifique o que já existe: `uname -a`, `git --version`, `uv --version`, `claude --version`, `codex --version`,
-  `opencode --version`, `ls ~/repos/lit-review ~/.config/litsynth/env` (sem exibir o conteúdo do arquivo). Pule o que já
+  `opencode --version`, `ls ~/repos/litsynth ~/.config/litsynth/env` (sem exibir o conteúdo do arquivo). Pule o que já
   estiver pronto; não reinstale nem sobrescreva sem perguntar.
 - Se o sistema não for Linux, avise que não é suportado e pergunte se a pessoa quer continuar.
 

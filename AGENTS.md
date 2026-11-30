@@ -74,7 +74,7 @@
 - Grafo de citações (pedido do usuário, 30/11/2026): circular, os mais citados ao centro (`charts.citations`).
 - Nome (decisão do usuário, 30/11/2026): a ferramenta é `litsynth` (antes `lit-review`; há um produto de terceiros chamado
   LitSynth, informado ao usuário). Compatibilidade em `names.py` e no pacote `src/lit_review` (comando antigo): não remover. O
-  repositório e as pastas do clone continuam `lit-review` até o usuário pedir a troca.
+  repositório passou a `litsynth` em 30/11/2026.
 - Pedido do usuário (30/11/2026): `slr` chama-se `review` (método, comando, arquivos). Módulo `study/slr.py` e chaves do banco
   `report:*:slr` mantêm o nome interno; `slr` e `slr.md` antigos continuam lidos.
 - Sem revisor (aprovado em 30/11/2026): `reviewer = "none"` é escolha explícita, nunca padrão. Um avaliador em triagem e
@@ -91,8 +91,9 @@
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.
-- Remoto: `git@github.com:tarsioonofrio/lit-review.git`. Clones: notebook `~/repos/lit-review`; workstation
-  `/sim/tarsio.onofrio/etc/lit-review` (instalação editável com `uv tool`; `core.sshCommand` usa `~/.ssh/github`).
+- Repositório público `tarsioonofrio/litsynth` (instalação editável com `uv tool`). Nunca versionar artigos, PDFs, credenciais,
+  projetos de pesquisa ou dados pessoais.
 - Sincronizar **só por git**. Antes de atualizar um clone, conferir `git status`, `git log` e processos em uso. Nunca `rsync`
-  por cima (em 27/11 isso sobrescreveu trabalho não enviado; recuperado no commit `641823b`).
+  por cima (já sobrescreveu trabalho não enviado).
+- O histórico foi reescrito em 30/11/2026 (retirada de PDFs): nunca enviar branches ou stashes criados antes disso.
 - Commits **sem** `Co-Authored-By` nem outra assinatura de agente.

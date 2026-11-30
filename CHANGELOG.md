@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Repositório renomeado para `litsynth` e aberto; o histórico foi reescrito para retirar artigos em PDF versionados por engano.
+  Clones antigos precisam ser refeitos.
 - Opção sem revisor (`reviewer = "none"`), oferecida ao criar o projeto quando só um programa de modelos está pronto: uma
   avaliação por artigo, citações conferidas pelo Advisor e a ausência do segundo avaliador declarada nos relatórios.
 - Quem só tem o Codex passa a usar o `gpt-6.1-terra@high` como Advisor (Candidate e Reviewer continuam no `gpt-6-luna`).
