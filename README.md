@@ -407,6 +407,21 @@ mantêm os modelos antigos até você editar o arquivo.
 - Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
   Trocar de modelo exige `lit-review run index --force`.
 
+### Cota do Claude
+
+Para rodar um estudo longo sem estourar a janela de 5 horas, o programa lê, em cada chamada, quanto dela já foi usado. Ao chegar a
+80%, ele avisa, espera a renovação e **continua sozinho**. Deixe o `lit-review` aberto (num `tmux`, se a máquina for remota) e o
+computador sem suspender. Ctrl+C interrompe; o que foi feito fica salvo.
+
+```toml
+[quota]
+five_hour = 80   # % da janela; 100 = só pausar quando acabar
+```
+
+A sobra de 20% fica para o resto do seu uso do Claude, que conta na mesma janela. As chamadas já em andamento terminam, então o
+uso pode passar um pouco do limite. Chat e `doctor` não esperam. Se a cota **semanal** acabar, a etapa para e informa a data de
+renovação; rode `/auto` depois. Vale só para o Claude: Codex e OpenCode não informam o uso.
+
 ## Uso
 
 ```bash

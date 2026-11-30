@@ -3,13 +3,12 @@ import csv
 import json
 import math
 import random
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
-from .. import fulltext, obs, record
+from .. import backends, fulltext, obs, record
 from ..agents.extract import locate_quote
 from ..agents.survey import body_text
 from ..index import pdf_pages
@@ -118,25 +117,23 @@ def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
         with record.collect() as ids:
             return work(job), ids
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with backends.pool(workers) as pool:
         futures = {pool.submit(tracked, j): j for j in jobs}
-        try:
-            for n, f in enumerate(as_completed(futures), 1):
-                try:
-                    result, ids = f.result()
-                    with record.attach(ids):
-                        store(futures[f], result)
-                except Exception as e:  # noqa: BLE001  (um lote com falha não derruba os outros; fica pendente)
-                    errors += 1
-                    obs.error("study.screen", e, label=label)
-                    say(f"  {label}: ERRO {type(e).__name__}: {str(e)[:160]}")
-                step = max(1, len(jobs) // 10)  # cerca de dez avisos, qualquer que seja o tamanho
-                if n % step == 0 or n == len(jobs):
-                    say(f"  {label}: {n} de {len(jobs)} ({n * 100 // len(jobs)}%)")
-        except KeyboardInterrupt:
-            for f in futures:
-                f.cancel()
-            raise
+        for n, f in enumerate(backends.completed(futures), 1):
+            try:
+                result, ids = f.result()
+                with record.attach(ids):
+                    store(futures[f], result)
+            except backends.QuotaExhausted as e:
+                obs.error("study.screen", e, label=label)
+                raise SystemExit(f"lit-review: {e}") from e
+            except Exception as e:  # noqa: BLE001  (um lote com falha não derruba os outros; fica pendente)
+                errors += 1
+                obs.error("study.screen", e, label=label)
+                say(f"  {label}: ERRO {type(e).__name__}: {str(e)[:160]}")
+            step = max(1, len(jobs) // 10)  # cerca de dez avisos, qualquer que seja o tamanho
+            if n % step == 0 or n == len(jobs):
+                say(f"  {label}: {n} de {len(jobs)} ({n * 100 // len(jobs)}%)")
     return errors
 
 

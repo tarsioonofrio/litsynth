@@ -58,7 +58,9 @@
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
 - Qualidade sem desempate (decisão do usuário, 29/11/2026): o código junta A e B (conta a mais baixa), e a divergência vai
   para o resumo, a tabela e as limitações. A triagem continua com desempate do Advisor.
-- Ideia oferecida e ainda não aprovada: parar a etapa quando a cota de um modelo acaba.
+- Cota (pedido do usuário, 30/11/2026: executar o projeto inteiro sem estourar a janela de 5 h): `backends.py` lê o
+  `rate_limit_event` do Claude, espera a renovação acima de `[quota] five_hour` e para só na cota semanal. Chat e `doctor` não
+  esperam. Chamadas em paralelo usam `backends.pool`/`completed` (interrompíveis). Codex e OpenCode não informam uso: sem pausa.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

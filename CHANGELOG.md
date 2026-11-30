@@ -3,6 +3,9 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Cota do Claude: ao chegar a 80% da janela de 5 horas (`[quota] five_hour` no `lit-review.toml`), as chamadas esperam a
+  renovação e continuam sozinhas; se a janela acabar no meio, a chamada é repetida depois. Com a cota semanal esgotada, a etapa
+  para com a data de renovação.
 - Só com o Claude, o Reviewer padrão passa a ser `claude:haiku`, o mesmo modelo do Candidate: gasta menos cota e perde a
   independência entre os dois (o programa avisa).
 - Qualidade sem desempate pelo Advisor: quando os dois avaliadores divergem, o relatório informa (resumo, tabela com as duas

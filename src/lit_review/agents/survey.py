@@ -11,7 +11,7 @@ Cada chamada ao modelo fica na tabela `survey`, indexada pela entrada: repetir o
 import json
 import os
 import re
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -19,7 +19,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field
 
-from .. import fulltext, obs, record, report_html
+from .. import backends, fulltext, obs, record, report_html
 from ..export import bibkey, _bib
 from ..index import index_candidate, is_indexed, pdf_pages, search_all, search_chunks
 from ..llm import chat_model, chat_stream
@@ -379,38 +379,36 @@ class Writer:
                 out = chat_model(self.reader, NOTE_SYS, user, Note, log=self.log, reasoning_effort="low", max_tokens=12000)
             return out.model_dump(), ids
 
-        with ThreadPoolExecutor(max_workers=NOTE_WORKERS) as pool:
-            try:
-                while waiting or running:
-                    while waiting and len(running) < NOTE_WORKERS:  # só lê o PDF quando há vaga
-                        p = waiting.pop(0)
-                        try:
-                            user, pages, html = self.note_prompt(p, frame)
-                            inputs = [self.reader, NOTE_SYS, user]
-                            saved = record.lookup(self.con, "note", inputs)
-                            if saved is None:
-                                running[pool.submit(call, user)] = (p, inputs, pages, html)
-                                continue
-                            count += 1
-                            finish(p, Note.model_validate(saved).model_dump(), pages, html)
-                        except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a revisão; é listado no final)
-                            count += 1
-                            failed(p, e)
-                    if not running:
-                        continue
-                    for f in wait(running, return_when=FIRST_COMPLETED).done:
-                        p, inputs, pages, html = running.pop(f)
+        with backends.pool(NOTE_WORKERS) as pool:
+            while waiting or running:
+                while waiting and len(running) < NOTE_WORKERS:  # só lê o PDF quando há vaga
+                    p = waiting.pop(0)
+                    try:
+                        user, pages, html = self.note_prompt(p, frame)
+                        inputs = [self.reader, NOTE_SYS, user]
+                        saved = record.lookup(self.con, "note", inputs)
+                        if saved is None:
+                            running[pool.submit(call, user)] = (p, inputs, pages, html)
+                            continue
                         count += 1
-                        try:
-                            raw, ids = f.result()
-                            record.keep(self.con, "note", inputs, raw, ids)
-                            finish(p, raw, pages, html)
-                        except Exception as e:  # noqa: BLE001
-                            failed(p, e)
-            except BaseException:
-                for f in running:
-                    f.cancel()
-                raise
+                        finish(p, Note.model_validate(saved).model_dump(), pages, html)
+                    except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a revisão; é listado no final)
+                        count += 1
+                        failed(p, e)
+                if not running:
+                    continue
+                backends.poll()
+                for f in wait(running, timeout=1, return_when=FIRST_COMPLETED).done:
+                    p, inputs, pages, html = running.pop(f)
+                    count += 1
+                    try:
+                        raw, ids = f.result()
+                        record.keep(self.con, "note", inputs, raw, ids)
+                        finish(p, raw, pages, html)
+                    except backends.QuotaExhausted as e:
+                        raise SystemExit(f"lit-review: {e}") from e
+                    except Exception as e:  # noqa: BLE001
+                        failed(p, e)
         return {key_of(p["id"]): done[p["id"]] for p in papers if p["id"] in done}
 
     def compact(self, k: str, notes: dict, doubts: bool = False) -> str:

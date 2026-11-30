@@ -22,7 +22,7 @@ from textual.containers import VerticalScroll
 from textual.message import Message
 from textual.widgets import Input, Markdown, Static, TextArea
 
-from . import chat, obs
+from . import backends, chat, obs
 from .db import connect
 from .llm import chat_stream
 
@@ -171,7 +171,8 @@ class TuiChat(chat.Chat):
             app.ui(app.set_status, f"{state}… {secs:.0f}s (Ctrl+C cancela)")
 
         try:
-            reply = chat_stream(self.model, messages, on_token=on_token, on_wait=on_wait, temperature=0.3)
+            with backends.no_pause():
+                reply = chat_stream(self.model, messages, on_token=on_token, on_wait=on_wait, temperature=0.3)
         except KeyboardInterrupt:
             app.ui(app.update_entry, entry, "".join(parts) + "\n\n*(interrompido; esta resposta não foi salva)*")
             raise
@@ -244,6 +245,7 @@ class ChatApp(App):
         self.query_one(Composer).focus()
         self.worker = threading.Thread(target=self.work, daemon=True, name="chat-worker")
         self.worker.start()
+        backends.cancel_check = self.check_cancel
         if self.first:
             self.start(self.first)
 

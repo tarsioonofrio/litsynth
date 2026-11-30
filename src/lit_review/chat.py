@@ -8,7 +8,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from . import obs
+from . import backends, obs
 from .agents import advisor
 from .db import connect
 from .llm import chat_model, chat_stream
@@ -104,7 +104,8 @@ class Chat:
             print(t, end="", flush=True)
 
         try:
-            reply = chat_stream(self.model, msgs, on_token=on_token, on_wait=on_wait, temperature=0.3)
+            with backends.no_pause():
+                reply = chat_stream(self.model, msgs, on_token=on_token, on_wait=on_wait, temperature=0.3)
         except Exception as e:  # noqa: BLE001
             clear()
             obs.error("chat.advisor", e, model=self.model)

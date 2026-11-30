@@ -39,6 +39,9 @@ proxy = ""        # ex.: "proxy.exemplo.edu:3128" (Scopus e navegador; credencia
 cdp_url = "http://localhost:9222"
 max_steps = 10
 min_interval_s = 3.0
+
+[quota]
+five_hour = 80   # Claude: pausa ao chegar a este % da janela de 5 h e continua sozinho na renovação (100 = só quando acabar)
 """
 
 PLAN = "# Plano de pesquisa\n\n(O Advisor preenche e você aprova antes de qualquer busca.)\n"
@@ -115,7 +118,8 @@ def load(root: Path) -> dict:
     os.environ.setdefault("EMBED_MODEL", model)
     if key:
         os.environ.setdefault("EMBED_API_KEY_ENV", key)
-    from .backends import parse
+    from .backends import QUOTA_DEFAULT, parse, set_quota
+    set_quota(cfg.get("quota", {}).get("five_hour", QUOTA_DEFAULT))
     provider, browser, _ = parse(m.get("browser") or m["candidate"])
     os.environ.setdefault("BROWSER_MODEL", browser if provider == "local" else "qwen3.8-27b")
     os.environ.setdefault("BROWSER_VISION", "1" if m.get("browser_vision") else "0")

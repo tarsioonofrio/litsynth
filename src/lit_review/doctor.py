@@ -90,7 +90,8 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
         if exe and deep:  # consome uma chamada da assinatura
             try:
                 t = time.time()
-                r = backends.run(spec, [{"role": "user", "content": "Responda apenas: ok"}])
+                with backends.no_pause():
+                    r = backends.run(spec, [{"role": "user", "content": "Responda apenas: ok"}])
                 add(f"modelo {role} (chamada real)", "ok", f"{r[:40]!r} em {time.time() - t:.1f}s")
             except Exception as e:  # noqa: BLE001
                 add(f"modelo {role} (chamada real)", "fail", f"{type(e).__name__}: {str(e)[:300]}",

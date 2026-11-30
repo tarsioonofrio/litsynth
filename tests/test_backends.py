@@ -94,3 +94,107 @@ def test_partidas_do_opencode_sao_escalonadas(monkeypatch):
     backends._stagger("claude")
     backends._stagger("codex")
     assert clock[0] == before
+
+
+# ---------------------------------------------------------------- cota do Claude
+
+@pytest.fixture
+def cota(monkeypatch):
+    """Estado limpo e relógio falso: esperar não demora."""
+    clock = [1000.0]
+    monkeypatch.setattr(backends, "_quota", {"max": 0.8, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0})
+    monkeypatch.setattr(backends.time, "time", lambda: clock[0])
+    monkeypatch.setattr(backends.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(backends, "cancel_check", None)
+    return clock
+
+
+def _event(status="allowed", used=0.5, resets=5000, kind="five_hour"):
+    return {"type": "rate_limit_event", "rate_limit_info": {
+        "status": status, "resetsAt": resets, "rateLimitType": kind,
+        "unifiedWindows": {"five_hour": {"utilization": used, "resetsAt": resets}, "seven_day": {"utilization": 0.4}}}}
+
+
+def _answer(tmp_path, monkeypatch, event):
+    _fake(tmp_path, monkeypatch, f"""sys.stdin.read()
+print({json.dumps(json.dumps(event))})
+print(json.dumps({{"type": "result", "is_error": False, "result": "ok"}}))""")
+
+
+def test_espera_a_renovacao_quando_passa_do_limite(tmp_path, monkeypatch, cota, capsys):
+    _answer(tmp_path, monkeypatch, _event(used=0.85))
+    assert backends.run("claude:x", [{"role": "user", "content": "oi"}]) == "ok" and cota[0] == 1000
+    states = []
+    assert backends.run("claude:x", [{"role": "user", "content": "oi"}], on_wait=lambda s, t: states.append(s)) == "ok"
+    assert cota[0] >= 5000 + backends.RESET_MARGIN and "pausado pela cota" in states[0]
+    assert capsys.readouterr().out.count("pausado até") == 1
+
+
+def test_chat_nao_segura_e_outro_provedor_nao_espera(tmp_path, monkeypatch, cota):
+    backends._note_quota(_event(used=0.95)["rate_limit_info"])
+    _answer(tmp_path, monkeypatch, _event(used=0.96))
+    with backends.no_pause():
+        assert backends.run("claude:x", [{"role": "user", "content": "oi"}]) == "ok"
+    monkeypatch.setattr(backends, "_run_once", lambda *a: "codex")
+    assert backends.run("codex:x", []) == "codex" and cota[0] == 1000
+
+
+def test_janela_esgotada_repete_depois_da_renovacao(monkeypatch, cota):
+    calls = []
+
+    def once(*a):
+        calls.append(cota[0])
+        if len(calls) == 1:
+            backends._note_quota(_event("rejected", 1.0)["rate_limit_info"])
+            raise backends._LimitReached("You've hit your 5-hour limit")
+        return "ok"
+
+    monkeypatch.setattr(backends, "_run_once", once)
+    backends.set_quota(100)
+    assert backends.run("claude:x", []) == "ok" and calls[1] >= 5000 + backends.RESET_MARGIN
+
+
+@pytest.mark.parametrize("kind, error", [("five_hour", backends._LimitReached), ("seven_day", backends.QuotaExhausted)])
+def test_recusa_por_cota_vira_erro_proprio(tmp_path, monkeypatch, cota, kind, error):
+    _fake(tmp_path, monkeypatch, f"""sys.stdin.read()
+print({json.dumps(json.dumps(_event("rejected", 1.0, 5000, kind)))})
+print(json.dumps({{"type": "result", "is_error": True, "result": "limit"}}))
+sys.exit(1)""")
+    with pytest.raises(error):
+        backends._run_once("claude:x", [{"role": "user", "content": "oi"}])
+
+
+def test_interromper_acorda_quem_espera(cota, monkeypatch):
+    backends._note_quota(_event(used=0.9, resets=10**9)["rate_limit_info"])
+
+    def stop():
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        with backends.pool(2) as pool:
+            waiting = pool.submit(backends._wait_for_quota)
+            monkeypatch.setattr(backends, "cancel_check", None)
+            stop()
+    assert "interrompida" in str(waiting.exception()) and not backends._stop.is_set()
+
+
+def test_semana_esgotada_para_a_etapa():
+    from lit_review.study.screen import _parallel
+
+    def work(_):
+        raise backends.QuotaExhausted("a cota semanal do Claude acabou")
+
+    with pytest.raises(SystemExit, match="semanal"):
+        _parallel(list(range(8)), work, lambda *a: None, lambda s: None, "x", 2)
+
+
+def test_limite_vem_do_projeto(tmp_path, monkeypatch, cota):
+    from lit_review import project
+
+    root = project.init(tmp_path / "p")
+    assert "five_hour = 80" in (root / "lit-review.toml").read_text()
+    (root / "lit-review.toml").write_text((root / "lit-review.toml").read_text().replace("five_hour = 80", "five_hour = 60"))
+    project.load(root)
+    assert backends._quota["max"] == 0.6
+    with pytest.raises(SystemExit):
+        backends.set_quota(0)

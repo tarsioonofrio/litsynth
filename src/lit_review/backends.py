@@ -1,9 +1,13 @@
 """Modelos hosted pelos CLIs oficiais (assinaturas do usuário): `claude -p`, `codex exec` e `opencode run`.
 
 Especificação do modelo no lit-review.toml: "provedor:modelo[@esforço]". Sem prefixo conhecido = endpoint local OpenAI-compatível.
+A cota de 5 h do Claude é respeitada: o CLI informa em cada chamada quanto da janela foi usado, e as chamadas seguintes esperam
+a renovação quando passa do limite ([quota] no lit-review.toml).
+
 Aqui o CLI é só um "texto entra, texto sai": sem ferramentas, memórias, hooks, MCPs ou instruções do usuário, numa pasta vazia,
 porque o prompt contém texto NÃO CONFIÁVEL (abstracts e PDFs). `temperature` não é suportado por esses CLIs.
 """
+import contextlib
 import json
 import os
 import queue
@@ -14,6 +18,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,6 +38,117 @@ _started: dict[str, float] = {}
 
 class BackendError(RuntimeError):
     pass
+
+
+class QuotaExhausted(BackendError):
+    """A cota semanal acabou: não adianta esperar nem tentar as próximas chamadas."""
+
+
+class _LimitReached(BackendError):
+    """A janela de 5 h acabou durante a chamada: dá para esperar e repetir."""
+
+
+# ---------------------------------------------------------------- cota do Claude
+
+QUOTA_DEFAULT = 80  # % da janela de 5 h a partir do qual as chamadas esperam; a sobra fica para o resto do seu uso
+RESET_MARGIN = 60  # segundos depois do horário informado de renovação
+_quota = {"max": QUOTA_DEFAULT / 100, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0}
+_quota_lock = threading.Lock()
+_stop = threading.Event()  # interrupção: acorda quem está esperando a cota dentro de um grupo de chamadas em paralelo
+_local = threading.local()
+cancel_check = None  # a tela põe aqui a função que levanta KeyboardInterrupt quando a pessoa pede para parar
+
+
+def set_quota(percent) -> None:
+    """Limite da janela de 5 h; 100 = só parar quando acabar."""
+    if not isinstance(percent, (int, float)) or not 0 < percent <= 100:
+        raise SystemExit("lit-review: [quota] five_hour no lit-review.toml deve ser um número entre 1 e 100")
+    _quota["max"] = percent / 100
+
+
+@contextlib.contextmanager
+def no_pause():
+    """Chamadas em que a pessoa está esperando a resposta (chat, doctor): não seguram pelo limite; se acabou, dizem."""
+    previous = getattr(_local, "no_pause", False)
+    _local.no_pause = True
+    try:
+        yield
+    finally:
+        _local.no_pause = previous
+
+
+def poll() -> None:
+    if cancel_check:
+        cancel_check()
+
+
+@contextlib.contextmanager
+def pool(workers: int):
+    """Grupo de chamadas em paralelo que continua interrompível mesmo com chamadas paradas esperando a cota."""
+    ex = ThreadPoolExecutor(max_workers=workers)
+    try:
+        yield ex
+    except BaseException:
+        _stop.set()
+        ex.shutdown(wait=True, cancel_futures=True)
+        raise
+    else:
+        ex.shutdown()
+    finally:
+        _stop.clear()
+
+
+def completed(futures):
+    """Como `as_completed`, mas atende um pedido de interrupção enquanto espera."""
+    pending = set(futures)
+    while pending:
+        poll()
+        done, pending = wait(pending, timeout=1, return_when=FIRST_COMPLETED)
+        yield from done
+
+
+def _when(ts: float) -> str:
+    day = "%H:%M" if time.localtime(ts)[:3] == time.localtime()[:3] else "%d/%m %H:%M"
+    return time.strftime(day, time.localtime(ts))
+
+
+def _note_quota(info: dict) -> None:
+    windows = info.get("unifiedWindows") or {}
+    five, week = windows.get("five_hour") or {}, windows.get("seven_day") or {}
+    with _quota_lock:
+        if five.get("utilization") is not None and five.get("resetsAt"):
+            _quota.update(used=float(five["utilization"]), resets=float(five["resetsAt"]))
+        if info.get("status") == "rejected" and info.get("rateLimitType") == "five_hour" and info.get("resetsAt"):
+            _quota.update(used=1.0, resets=float(info["resetsAt"]))
+        if week.get("utilization") is not None:
+            _quota["week"] = float(week["utilization"])
+
+
+def _wait_for_quota(on_wait=None) -> None:
+    """Antes de cada chamada ao Claude: se a janela passou do limite, espera a renovação."""
+    if getattr(_local, "no_pause", False):
+        return
+    start = None
+    while True:
+        with _quota_lock:
+            used, resets, limit = _quota["used"], _quota["resets"], _quota["max"]
+            if used < limit or time.time() >= resets + RESET_MARGIN:
+                break
+            announce = _quota["announced"] != resets
+            _quota["announced"] = resets
+        if announce:
+            obs.event("quota_pause", used=used, limit=limit, resets=resets, week=_quota["week"])
+            print(f"  cota de 5 h do Claude em {used:.0%} (limite {limit:.0%}): pausado até {_when(resets + RESET_MARGIN)}; uso da "
+                  f"semana: {_quota['week']:.0%}. Deixe o lit-review aberto, que ele continua sozinho; Ctrl+C interrompe.", flush=True)
+        if _stop.is_set():
+            raise BackendError("pausa pela cota interrompida")
+        poll()
+        start = start or time.time()
+        if on_wait:
+            on_wait(f"pausado pela cota até {_when(resets + RESET_MARGIN)}", time.time() - start)
+        time.sleep(1)
+    if start:
+        obs.event("quota_resume", waited=round(time.time() - start))
 
 
 def parse(spec: str) -> tuple[str, str, str | None]:
@@ -156,14 +272,21 @@ def _stagger(provider: str) -> None:
 
 
 def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
-    for wait in (*RETRY_WAITS, None):
+    waits = iter(RETRY_WAITS)
+    while True:
+        if parse(spec)[0] == "claude":
+            _wait_for_quota(on_wait)
         try:
             return _run_once(spec, messages, on_token, on_wait)
-        except BackendError as e:
-            if wait is None or not any(t in str(e) for t in TRANSIENT):
+        except _LimitReached:
+            if getattr(_local, "no_pause", False):
                 raise
-            obs.event("llm_backend_retry", model=spec, wait=wait)
-            time.sleep(wait)
+        except BackendError as e:
+            pause = next(waits, None) if any(t in str(e) for t in TRANSIENT) else None
+            if pause is None:
+                raise
+            obs.event("llm_backend_retry", model=spec, wait=pause)
+            time.sleep(pause)
 
 
 def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
@@ -178,6 +301,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     raw: list[str] = []
     streamed, texts, final, errors = [], [], None, []
     reported: set[str] = set()
+    limit: dict = {}  # recusa por cota nesta chamada
     if record.active():
         record.note(effort=effort, cli=cli_version(exe))
     with tempfile.TemporaryDirectory(prefix="lit-review-llm-") as tmp:
@@ -210,6 +334,11 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
                     raw.append(line)
                     try:
                         d = json.loads(line)
+                        if provider == "claude" and d.get("type") == "rate_limit_event":
+                            info = d.get("rate_limit_info") or {}
+                            _note_quota(info)
+                            if info.get("status") == "rejected":
+                                limit = info
                         kind, text = parse_line(provider, d)
                         if name := reported_model(d):
                             reported.add(name)
@@ -248,6 +377,12 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         art = obs.capture(f"backend-{provider}", {"stdout.jsonl": "".join(raw)[-200_000:], "stderr.txt": stderr[-50_000:],
                                                   "system.txt": system, "prompt.txt": prompt[-100_000:]})
         obs.error("llm.backend", exc, provider=provider, model=model, effort=effort, secs=secs, artifact=str(art))
+        resets = float(limit.get("resetsAt") or 0)
+        if limit.get("rateLimitType") == "seven_day":
+            raise QuotaExhausted(f"a cota semanal do Claude acabou; renova em {_when(resets) if resets else 'data não informada'}. "
+                                 "Rode /auto depois disso, ou troque o modelo no lit-review.toml: o que já foi feito está salvo.") from exc
+        if limit.get("rateLimitType") == "five_hour" and resets > time.time():
+            raise _LimitReached(str(exc)) from exc
         raise exc
     if on_token and not streamed:
         on_token(out)
