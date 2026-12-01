@@ -114,6 +114,9 @@ def _main() -> None:
     sub.add_parser("study", help="estudos com método (revisão, mapeamento, snowballing): litsynth study", add_help=False)
     co = sub.add_parser("auto", help="conduz o estudo (revisão, mapeamento, snowballing) e só para quando precisa de você")
     co.add_argument("study", nargs="?")
+    op = sub.add_parser("open", help="abre um relatório no navegador (HTML refeito se estiver desatualizado)")
+    op.add_argument("report", nargs="?", help="relatorio, revisao, mapeamento, grafo, selecao, fluxo, prisma, evidencias...")
+    op.add_argument("--study", default="main")
     argv = sys.argv[1:]
     if "--version" in argv[:2]:
         from .update import version
@@ -149,6 +152,11 @@ def _main() -> None:
             sys.exit(setup_cmd.run(project.find_root()))
         except (KeyboardInterrupt, EOFError):
             sys.exit("\nPreparação interrompida; o que já foi gravado fica. Rode litsynth setup para continuar.")
+
+    if a.cmd == "open":
+        from . import viewer
+        viewer.show(_root(), a.study, a.report)
+        return
 
     if a.cmd == "update":
         from .update import update

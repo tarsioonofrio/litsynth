@@ -1,9 +1,11 @@
-"""Relatórios em HTML: o Markdown gerado pelo código vira um arquivo único (figuras embutidas, sem scripts nem nada externo).
+"""Relatórios em HTML: o Markdown gerado pelo código vira um arquivo único (figuras e script embutidos, nada externo).
 
 Títulos, resumos e respostas vêm de artigos e da web (não confiáveis): HTML cru é escapado, só imagens da própria pasta do
-relatório entram, e a política de conteúdo da página bloqueia scripts e qualquer carregamento de fora.
+relatório entram, e a política de conteúdo da página só deixa rodar o nosso `assets/report.js` (autorizado pelo hash) e
+bloqueia qualquer carregamento de fora.
 """
 import base64
+import hashlib
 import html
 import re
 import sqlite3
@@ -15,7 +17,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 
-from . import names, obs
+from . import names, obs, report_charts
 
 # links entre eles apontam para o .html
 REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stability", "replay", "review", "review_checks", "report",
@@ -23,7 +25,14 @@ REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stabili
 SPLIT = ("review", "slr", "mapping", "report")  # relatórios cujas tabelas longas vão para o material suplementar
 SUPPLEMENT_ROWS = 30
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png"}
-CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+SCRIPT = (Path(__file__).parent / "assets" / "report.js").read_text(encoding="utf-8")
+STYLE_VIZ = (Path(__file__).parent / "assets" / "report.css").read_text(encoding="utf-8")
+CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-"
+       + base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode() + "'")
+# navegação entre os relatórios do estudo, nesta ordem
+TITLES = {"report": "Study report", "review": "Systematic review", "slr": "Systematic review", "mapping": "Mapping study",
+          "citations": "Citation graph", "selection": "Prioritised selection", "flow": "Study selection", "prisma": "PRISMA checklist",
+          "evidence": "Evidence", "review_checks": "Review checks", "stability": "Stability", "replay": "Replay"}
 
 # aparência de artigo: papel claro, serifa, texto justificado e tabelas só com filetes horizontais
 STYLE = """
@@ -92,19 +101,22 @@ def _math(content: str, display: bool) -> str:
         return f"<code>{html.escape(content)}</code>"
 
 
-def _image(folder: Path):
+def _image(folder: Path, figures: "report_charts.Figures"):
     def render(self, tokens, i, options, env):
         token = tokens[i]
         src, alt = str(token.attrGet("src") or ""), html.escape(token.content)
         path = (folder / src).resolve()
         if "://" in src or path.suffix.lower() not in IMAGES or not path.is_relative_to(folder.resolve()) or not path.is_file():
             return f"<em>{alt}</em>"
-        data = base64.b64encode(path.read_bytes()).decode()
-        image = f'<img class="fit" src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
         number = (token.meta or {}).get("n")
+        shown = figures.markup(path) if number and (token.meta or {}).get("block") else None
+        if not shown:
+            data = base64.b64encode(path.read_bytes()).decode()
+            shown = f'<img class="fit" src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
         if not number:
-            return image
-        return (f'<span class="figure" id="fig-{number}">{image}<span class="caption"><b>Fig. {number}.</b> {alt}</span></span>')
+            return shown
+        tag = "div" if token.meta.get("block") else "span"  # <div> não cabe dentro de parágrafo ou célula
+        return (f'<{tag} class="figure" id="fig-{number}">{shown}<span class="caption"><b>Fig. {number}.</b> {alt}</span></{tag}>')
 
     return render
 
@@ -307,7 +319,10 @@ def _numbered(tokens: list, split: str | None) -> tuple[list, list, list, list]:
             label = _plain(tokens[i + 1].content)
         for child in token.children or []:
             if child.type == "image":
-                child.meta = {"n": len(figures) + 1}
+                alone = tokens[i - 1].type == "paragraph_open" and len(token.children) == 1
+                if alone:  # figura sozinha vira bloco próprio, sem o <p> em volta
+                    tokens[i - 1].hidden = tokens[i + 1].hidden = True
+                child.meta = {"n": len(figures) + 1, "block": alone}
                 figures.append((f"fig-{len(figures) + 1}", f"Fig. {len(figures) + 1}. {child.content}"))
         if token.type != "table_open":
             body.append(token)
@@ -338,21 +353,37 @@ def _items(entries: list) -> str:
     return "".join(f'<li><a href="{html.escape(h if "#" in h else "#" + h)}">{html.escape(t)}</a></li>' for h, t in entries)
 
 
-def _page(title: str, body: str, aside: str = "") -> str:
+def _page(title: str, body: str, aside: str = "", data: str = "") -> str:
     main = f"<main>\n{body}</main>"
     content = f'<div class="page">\n<aside><nav>{aside}</nav></aside>\n{main}\n</div>' if aside else main
+    block = f'<script type="application/json" id="lit-data">{data}</script>\n' if data else ""
     return (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{html.escape(title)}</title>\n'
-            f"<style>{STYLE}</style>\n</head>\n<body>\n{content}\n</body>\n</html>\n")
+            f"<style>{STYLE}{STYLE_VIZ}</style>\n</head>\n<body>\n{content}\n{block}<script>{SCRIPT}</script>\n</body>\n</html>\n")
 
 
-def _render(text: str, folder: Path, name: str = "", eids: dict | None = None) -> tuple[str, str | None]:
+def _reports(folder: Path, current: str) -> str:
+    """Menu para os outros relatórios da pasta."""
+    have = {f.stem for f in folder.glob("*.md")}
+    if "review" in have:
+        have.discard("slr")  # versão com o nome antigo
+    listed = [(n, t) for n, t in TITLES.items() if n in have]
+    if len(listed) < 2:
+        return ""
+    here = ' aria-current="page"'
+    items = "".join(f'<li><a href="{n}.html"{here if n == current else ""}>{html.escape(t)}</a></li>' for n, t in listed)
+    return f'<strong>Reports</strong><ul class="reports">{items}</ul>'
+
+
+def _render(text: str, folder: Path, name: str = "", eids: dict | None = None,
+            known: dict | None = None) -> tuple[str, str | None]:
     """(página, material suplementar ou None). `name`: nome do arquivo sem extensão."""
     md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
     md.use(dollarmath_plugin, allow_space=False, allow_digits=False,
            renderer=lambda content, config: _math(content, config["display_mode"]))
-    md.add_render_rule("image", _image(folder))
+    figures_ = report_charts.Figures(folder, lambda ident, found: _describe((known or {}).get(ident), found))
+    md.add_render_rule("image", _image(folder, figures_))
 
     def table_open(self, tokens, i, options, env):
         meta = tokens[i].meta
@@ -409,50 +440,64 @@ def _render(text: str, folder: Path, name: str = "", eids: dict | None = None) -
     extra = f"{name}-supplement.html" if name in SPLIT else None
     tokens, moved, tables, figures = _numbered(tokens, extra)
     body = md.renderer.render(tokens, md.options, env)
-    aside = ""
+    aside = _reports(folder, name)
     if len(toc) > 2:
-        aside = "<strong>Outline</strong><ul>" + "".join(
+        aside += "<strong>Outline</strong><ul>" + "".join(
             f'<li><a href="#{a}">{html.escape(h)}</a>' + (f"<ul>{_items(sub)}</ul>" if sub else "") + "</li>"
             for a, h, sub in toc) + "</ul>"
-        aside += f"<strong>Figures</strong><ul>{_items(figures)}</ul>" if figures else ""
-        aside += f"<strong>Tables</strong><ul>{_items(tables)}</ul>" if tables else ""
+        aside += f"<details><summary>Figures</summary><ul>{_items(figures)}</ul></details>" if figures else ""
+        aside += f"<details><summary>Tables</summary><ul>{_items(tables)}</ul></details>" if tables else ""
         aside += f'<strong><a href="{extra}">Supplementary material</a></strong>' if moved else ""
+    data = figures_.data() if figures_.charts else ""
     if not moved:
-        return _page(title, body, aside), None
+        return _page(title, body, aside, data), None
     parts = [f"<h1>Supplementary material</h1>\n<p>{html.escape(title)}. "
              f'<a href="{name}.html">Back to the article</a>.</p>\n']
     for group in moved:
         parts.append(md.renderer.render(group, md.options, env).replace('href="#ref-', f'href="{name}.html#ref-'))
     listed = [(h.split("#", 1)[1], t) for h, t in tables if h.startswith(f"{extra}#")]
-    return _page(title, body, aside), _page(f"Supplementary material: {title}", "".join(parts),
-                                            f"<strong>Tables</strong><ul>{_items(listed)}</ul>")
+    return _page(title, body, aside, data), _page(f"Supplementary material: {title}", "".join(parts),
+                                                  _reports(folder, "") + f"<strong>Tables</strong><ul>{_items(listed)}</ul>")
 
 
 def render(text: str, folder: Path) -> str:
     return _render(text, folder)[0]
 
 
-def _eids(folder: Path) -> dict:
-    """{doi: eid} do banco do projeto (pasta outputs/<estudo>), para o link do Scopus nas referências."""
+def _candidates(folder: Path) -> tuple[dict, dict]:
+    """({doi: eid}, {id: referência}) do banco do projeto (pasta outputs/<estudo>), só para leitura."""
     root = folder.parent.parent
     database = names.database(root)
     if not names.config(root).is_file() or not database.is_file():
-        return {}
+        return {}, {}
     try:
         con = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
         try:
-            return {d.lower(): e for d, e in con.execute("SELECT doi, eid FROM candidates WHERE doi<>'' AND eid<>''")}
+            rows = con.execute("SELECT id, doi, eid, title, authors, year, venue FROM candidates").fetchall()
         finally:
             con.close()
     except sqlite3.Error as e:
-        obs.error("report.eids", e, database=str(database))
-        return {}
+        obs.error("report.candidates", e, database=str(database))
+        return {}, {}
+    return ({r[1].lower(): r[2] for r in rows if r[1] and r[2]},
+            {r[0]: {"doi": r[1], "title": r[3], "authors": r[4], "year": r[5], "venue": r[6]} for r in rows})
+
+
+def _describe(row: dict | None, found: dict) -> dict:
+    """A referência de um estudo para as figuras: o banco primeiro, completado pelo que o arquivo da figura sabe."""
+    row = row or {}
+    people = [_author(a) for a in str(row.get("authors") or "").split(";") if a.strip()]
+    short = "" if not people else people[0] if len(people) == 1 else f"{people[0]} et al."
+    doi = row.get("doi") or found.get("doi") or ""
+    return {"key": str(found.get("key") or ""), "who": short, "authors": ", ".join(people),
+            "title": str(row.get("title") or found.get("title") or ""), "venue": str(row.get("venue") or ""),
+            "year": str(row.get("year") or found.get("year") or ""), "doi": _trim(doi) if doi else ""}
 
 
 def write(source: Path) -> Path:
     """Gera `<nome>.html` (e `<nome>-supplement.html`, se houver tabelas longas) ao lado do Markdown; devolve o primeiro."""
     path = source.with_suffix(".html")
-    page, supplement = _render(source.read_text(), source.parent, source.stem, _eids(source.parent))
+    page, supplement = _render(source.read_text(), source.parent, source.stem, *_candidates(source.parent))
     path.write_text(page, encoding="utf-8")
     extra = source.with_name(f"{source.stem}-supplement.html")
     if supplement:

@@ -85,6 +85,11 @@
 - Formato dos relatórios (pedido do usuário, 30/11/2026): acadêmico, citações e DOI clicáveis. Toda formatação é feita em
   `report_html.py` a partir do `.md`, para `study html` refazer sem modelos; vai continuar mudando. Referência de estilo: revista
   eletrônica da Elsevier (numérico), sem logotipo, nome de periódico ou identidade deles.
+- Interação e UX (pedido do usuário, 01/12/2026; prioridade declarada): gráficos dinâmicos, grafo com zoom e referências ao passar
+  o mouse. `report_charts.py` desenha a partir dos arquivos do estudo e só torna interativa a figura que os dados reproduzem;
+  `assets/report.js` e `.css` cuidam do comportamento. A CSP autoriza só esse script, pelo hash: nada externo, e texto de artigos
+  só por `textContent` (nunca `innerHTML`). Mudou o visual: conferir no navegador, não só pelos testes. `/open` (`viewer.py`)
+  abre e atualiza o HTML.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

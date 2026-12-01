@@ -1200,10 +1200,12 @@ class Guide:
             if part:
                 body = part.group(1).strip()
                 self.say(f"\n{name}:\n\n{body[:3500]}{' […]' if len(body) > 3500 else ''}")
-            self.say(f"\nRelatório completo: {report_html.write(report)}")
+            self.say(f"\nRelatório completo: {report.with_suffix('.html')}")
+        report_html.rebuild(folder)  # agora que todos existem, o menu de cada página leva aos outros
         if not p.human_check:
             self.say("Sem verificação humana: confira nos artigos o que for usar.")
-        self.say(f"\nEstudo '{study}' concluído. Relatórios em {folder}\n"
+        which = "" if study == "main" else f" --study {study}"
+        self.say(f"\nEstudo '{study}' concluído. Para ler no navegador: /open{which} (ou litsynth open{which})\nRelatórios em {folder}\n"
                  f"Para arquivar com manifesto e hashes: litsynth study package --study {study}; para conferir o que está gravado: "
                  f"litsynth study replay --study {study}")
 

@@ -28,7 +28,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
-study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; use após mudar a formatação)
+study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; /open faz isso sozinho)
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
 study package [--pdfs]             zip arquivável: banco, respostas das bases, chamadas aos modelos, saídas, manifesto e SHA-256
 study replay [pacote.zip]          refaz o estudo só com o que está gravado (sem bases nem modelos) e compara: replay.html
@@ -180,7 +180,8 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         made = report_html.rebuild(out)
         if not made:
             raise SystemExit(f"litsynth: não há relatórios em {out}.")
-        say("HTML refeito:\n" + "\n".join(f"  {f}" for f in made))
+        start = out / "report.html" if out / "report.html" in made else made[0]
+        say(f"HTML refeito ({len(made)} relatórios em {out}).\nComece por: {start}\nNo chat: /open")
         if (out / "review.md").exists() and (out / "slr.md").exists():
             say(f"A revisão atual é {out / 'review.html'}. Os arquivos slr.* são da versão anterior (nome antigo) e não foram "
                 "refeitos; pode apagá-los.")

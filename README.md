@@ -238,7 +238,7 @@ snowballing ou ambos), como analisar (mapeamento, revisão sistemática ou ambos
 `Ctrl+C` pausa; `/auto` retoma.
 
 Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a
-100 resultados no total. Os relatórios ficam em `outputs/main/`. Use o `tmux` se a máquina for remota. Mais detalhes em
+100 resultados no total. Os relatórios ficam em `outputs/main/` e abrem com `/open`. Use o `tmux` se a máquina for remota. Mais detalhes em
 [Estudos com método](#estudos-com-método-revisão-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
 (`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
 
@@ -572,11 +572,30 @@ nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 **Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
 gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
 
+**Para ler:** `/open` no chat (ou `litsynth open`) abre o relatório do estudo no navegador, refazendo antes o HTML que estiver
+desatualizado; `/open mapeamento`, `/open grafo`, `/open revisao` etc. abrem os outros. Sem tela local (SSH), ele mostra o
+caminho do arquivo; para ler em outro computador, copie a pasta `outputs/<estudo>` inteira, e os links entre os relatórios
+continuam funcionando.
+
+**No navegador:**
+
+- **Grafo de citações:** passe o mouse num estudo para ver a referência, quem o cita e o que ele cita; clique para fixar o painel
+  com DOI e navegar entre os estudos. Zoom com os botões `+`/`−`, pinça, duplo clique, `Ctrl`+rolagem ou, depois de um clique no
+  grafo, só rolando; arraste para mover; há busca por autor, título ou ano, opção de esconder os sem ligação e tela cheia.
+- **Gráficos do mapeamento:** passe o mouse numa barra ou bolha para ver os estudos; clique para a lista com o trecho conferido
+  que justifica cada classificação. Se os dados da pasta não reproduzirem a figura (por exemplo, `facets.json` mudado depois do
+  mapeamento), ela aparece como imagem comum.
+- **Texto:** a referência aparece ao passar o mouse na citação, com botão para voltar de onde saiu; o menu lateral troca de
+  relatório e marca a seção atual; as tabelas ordenam pelo cabeçalho e as longas têm filtro.
+
+A página só executa o script embutido pela ferramenta (autorizado pelo hash na política de segurança) e não carrega nada de
+fora. Impressa, ou sem JavaScript, mostra o artigo com as figuras estáticas ou sem os controles.
+
 **Aparência dos relatórios:** o HTML segue o formato de artigo de revista eletrônica, com sumário lateral (seções, figuras e
 tabelas), tabelas e figuras numeradas, citações `[1–3,5]` que levam à referência, referências no estilo numérico com DOI, Crossref,
 Scopus e Google Scholar, e impressão em A4. Nas revisões e no mapeamento, tabelas com mais de 30 linhas vão para
 `<relatório>-supplement.html`. Ele é gerado a partir dos `.md`: depois de atualizar a ferramenta (ou de editar um `.md`),
-`study html` refaz todos sem chamar modelos nem mudar o texto.
+`study html` refaz todos sem chamar modelos nem mudar o texto (o `/open` faz isso quando preciso).
 
 **Grafo de citações** entre os incluídos: entra no mapeamento e na revisão; `study graph` o (re)gera sozinho em `citations.html`, com
 `citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
@@ -698,7 +717,7 @@ Para a cópia chegar à área de transferência do seu computador por SSH, o ter
 
 Digitar `/` mostra os comandos. Texto livre vai para o Advisor, que
 pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
-`/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/clear`, `/help`, `/quit`. Novos comandos entram em
+`/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/open [relatório]`, `/clear`, `/help`, `/quit`. Novos comandos entram em
 `COMMANDS` em `src/litsynth/chat.py` com o decorador `@command`.
 
 **Arquivos:** o Advisor não acessa o disco (recebe texto não confiável, então os modelos rodam sem ferramentas). Para mostrar um

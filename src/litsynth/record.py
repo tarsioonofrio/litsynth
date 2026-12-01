@@ -404,10 +404,12 @@ def snapshot(folder: Path) -> Path | None:
     files = _outputs(folder)
     if not any(p.name in REPORTS for p in files):
         return None  # ainda não há relatório
-    now = {str(p.relative_to(folder)): sha256(p) for p in files}
+    def content(base: Path, found: list) -> dict:  # o HTML é só a formatação do .md (menu, estilo): não faz versão nova
+        return {str(p.relative_to(base)): sha256(p) for p in found if p.suffix != ".html"}
+
     versions = folder / "versions"
     last = max((d for d in versions.iterdir() if d.is_dir()), default=None) if versions.is_dir() else None
-    if last and {str(p.relative_to(last)): sha256(p) for p in _outputs(last)} == now:
+    if last and content(last, _outputs(last)) == content(folder, files):
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target, n = versions / f"{stamp}-00", 0

@@ -158,7 +158,7 @@ def command(name: str, help_: str):
     return deco
 
 
-ESSENTIAL = ("auto", "read", "status", "help", "doctor", "debug", "quit")  # o que aparece sem pedir a ajuda completa
+ESSENTIAL = ("auto", "open", "read", "status", "help", "doctor", "debug", "quit")  # o que aparece sem pedir a ajuda completa
 
 
 @command("help", "mostra os comandos principais; /help tudo mostra também o fluxo manual")
@@ -287,6 +287,20 @@ def _auto(c: Chat, args: list[str]) -> None:
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
+@command("open", "abre um relatório no navegador: /open [relatorio|revisao|mapeamento|grafo...] [--study NOME]")
+def _open(c: Chat, args: list[str]) -> None:
+    from . import viewer
+    study = "main"
+    if "--study" in args[:-1]:
+        i = args.index("--study")
+        study, args = args[i + 1], args[:i] + args[i + 2:]
+    try:
+        viewer.show(c.root, study, args[0] if args else None)
+    except SystemExit as e:
+        c.failed = True
+        print(f"Parou: {e}")
+
+
 @command("study", "estudos com método (revisão, mapeamento, snowballing); /study mostra as ações")
 def _study(c: Chat, args: list[str]) -> None:
     from .study.commands import run as study
@@ -372,7 +386,7 @@ def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
 
-ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"], "study": ["--study", "--methods", "--reason", "--force", "--workers", "--from-title"]}  # opções sugeridas por comando (além das etapas do /run)
+ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"], "open": ["--study"], "study": ["--study", "--methods", "--reason", "--force", "--workers", "--from-title"]}  # opções sugeridas por comando (além das etapas do /run)
 
 
 def suggestions(text: str) -> list[tuple[str, int, str]]:
@@ -395,6 +409,9 @@ def suggestions(text: str) -> list[tuple[str, int, str]]:
     if name == "read" and not done:
         from .chat_files import complete
         return [(path, len(word), "arquivo") for path in complete(word)]
+    if name == "open" and not done and not word.startswith("-"):
+        from .viewer import SHORT
+        return [(n, len(word), "relatório") for n in SHORT if n.startswith(word)]
     if name == "study" and not word.startswith("-"):
         from .study.commands import ACTIONS
         if not done:

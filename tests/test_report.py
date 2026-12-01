@@ -1,10 +1,15 @@
 """Relatórios em HTML e grafo de citações."""
+import base64
 import csv
+import hashlib
+import json
 import re
 import xml.etree.ElementTree as ET
 
-from litsynth import report_html
-from litsynth.study import citations, commands, mapping, search, snowball
+import pytest
+
+from litsynth import report_html, viewer
+from litsynth.study import charts, citations, commands, mapping, search, snowball
 
 from test_methods import make, prepared
 
@@ -18,7 +23,8 @@ def test_html_escapa_conteudo_e_so_embute_imagens_da_pasta(tmp_path):
                   "[fluxo](flow.md)\n\n![ok](figures/years.svg) ![fora](../segredo.svg) ![web](https://x.test/a.svg)\n\n"
                   "| a | b |\n|---|---|\n| $x^2$ | 2 |\n\n## B\n\n$$\\frac{1}{2}$$\n\nCusta $5 e $10.\n\n## C\n")
     out = report_html.write(md).read_text()
-    assert "<script" not in out and "<img src=x" not in out and 'href="javascript' not in out
+    assert out.count("<script") == 1 and f"<script>{report_html.SCRIPT}</script>" in out  # só o nosso
+    assert "<img src=x" not in out and 'href="javascript' not in out
     assert out.count("data:image/svg+xml;base64,") == 1 and 'src="https' not in out and "segredo.svg" not in out
     assert 'href="flow.html"' in out and "<math" in out and "Custa $5 e $10." in out
     assert "default-src 'none'" in out and '<div class="scroll"><table>' in out and 'href="#s2"' in out
@@ -55,7 +61,9 @@ def test_grafo_entre_incluidos_sem_mexer_na_selecao(tmp_path, monkeypatch):
     assert len(tree.findall(".//g:node", ns)) == 2 and len(tree.findall(".//g:edge", ns)) == 1
     ET.parse(out / "figures" / "citations.svg")
     assert "2 included studies (1 links" in lines and "obtained for 2 of 2" in lines
-    assert "data:image/svg+xml" in (out / "citations.html").read_text()
+    page = (out / "citations.html").read_text()
+    assert 'class="viz graph"' in page and page.count('class="edge"') == 1 and page.count('data-id=') == 2
+    assert data_of(page)["charts"]["c1"]["edges"] == [[2, 1]]
     monkeypatch.setattr(snowball, "SOURCES", {n: None for n in snowball.SOURCES})  # não busca de novo
     citations.build(con, tmp_path, "main", p, lambda *a: None)
 
@@ -151,3 +159,85 @@ def test_sumario_legendas_faixas_e_material_suplementar(tmp_path):
     md.write_text("# T\n\n## A\n\ntext\n")
     report_html.write(md)
     assert not (out / "review-supplement.html").exists()
+
+
+def data_of(page: str) -> dict:
+    return json.loads(re.search(r'<script type="application/json" id="lit-data">(.*?)</script>', page, re.S)[1])
+
+
+def test_so_o_nosso_script_e_autorizado_e_nao_fecha_o_bloco():
+    digest = base64.b64encode(hashlib.sha256(report_html.SCRIPT.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in report_html.CSP and "unsafe-eval" not in report_html.CSP
+    assert "</script" not in report_html.SCRIPT.lower() and "innerHTML" not in report_html.SCRIPT
+
+
+def mapping_files(folder, title="Fast <script>alert(1)</script> engine"):
+    (folder / "figures").mkdir(parents=True)
+    (folder / "facets.json").write_text(json.dumps({"facets": [
+        {"name": "Platform", "description": "d", "categories": ["FPGA", "ASIC"]},
+        {"name": "Metric", "description": "d", "categories": ["Latency"]}], "crosses": [["Platform", "Metric"]]}))
+    with (folder / "mapping.csv").open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", "title", "year", "facet", "category", "verified", "quote", "page", "model", "calls"])
+        for i, year, platform, ok in ((1, 2025, "FPGA", 1), (2, 2026, "FPGA", 1), (3, 2026, "ASIC", 0)):
+            w.writerow([i, title, year, "Platform", platform, ok, "we use </script> it", 4, "m", ""])
+            w.writerow([i, title, year, "Metric", "Latency", 1, "latency drops", 5, "m", ""])
+    (folder / "figures" / "platform.svg").write_text(charts.bars("Platform", [("FPGA", 2), ("ASIC", 0), ("unverified", 1)]))
+    (folder / "figures" / "platform-x-metric.svg").write_text(charts.bubbles(
+        "Platform × Metric", ["FPGA", "ASIC", "unverified"], ["Latency"], {("FPGA", "Latency"): 2, ("unverified", "Latency"): 1}))
+    md = folder / "mapping.md"
+    md.write_text("# M\n\n![Platform](figures/platform.svg)\n\n![Cross](figures/platform-x-metric.svg)\n")
+    return md
+
+
+def test_grafico_do_mapeamento_mostra_os_estudos_de_cada_marca(tmp_path):
+    md = mapping_files(tmp_path / "outputs" / "main")
+    page = report_html.write(md).read_text()
+    assert page.count('class="viz chart"') == 2 and "<img " not in page and page.count("<script") == 2
+    assert "<script>alert" not in page and "we use </script>" not in page
+    data = data_of(page)
+    first = data["charts"]["c1"]["marks"]
+    assert [(m["label"], m["ids"]) for m in first] == [("FPGA", ["1", "2"]), ("ASIC", []), ("unverified", ["3"])]
+    assert data["studies"]["1"]["title"].startswith("Fast <script>")  # texto, inserido por textContent
+    assert data["quotes"]["1"]["Platform\tFPGA"] == ["we use </script> it", "4"]
+    assert "Platform\tunverified" not in data["quotes"].get("3", {})  # trecho não conferido não é mostrado
+    cross = data["charts"]["c2"]["marks"]
+    assert cross[0]["label"] == "FPGA × Latency" and cross[0]["facets"] == [["Platform", "FPGA"], ["Metric", "Latency"]]
+
+
+def test_figura_que_os_dados_nao_reproduzem_fica_como_imagem(tmp_path):
+    md = mapping_files(tmp_path / "outputs" / "main")
+    (md.parent / "figures" / "platform.svg").write_text(charts.bars("Platform", [("FPGA", 9)]))
+    page = report_html.write(md).read_text()
+    assert page.count('class="viz chart"') == 1 and page.count('<img class="fit"') == 1
+
+
+def test_menu_liga_os_relatorios_e_open_refaz_o_html_antigo(tmp_path, monkeypatch):
+    folder = tmp_path / "outputs" / "main"
+    folder.mkdir(parents=True)
+    for name in ("report", "slr", "review"):
+        (folder / f"{name}.md").write_text(f"# {name}\n")
+    monkeypatch.setattr(viewer, "_command", lambda: None)
+    said = []
+    path = viewer.show(tmp_path, "main", None, said.append)
+    assert path == folder / "report.html" and path.as_uri() in said[0]
+    page = path.read_text()
+    assert 'href="review.html"' in page and 'href="slr.html"' not in page and 'aria-current="page">Study report' in page
+    assert viewer.show(tmp_path, "main", "revisao", said.append) == folder / "review.html"
+    with pytest.raises(SystemExit, match="não existe"):
+        viewer.show(tmp_path, "main", "grafo", said.append)
+    with pytest.raises(SystemExit, match="ainda não há"):
+        viewer.show(tmp_path, "outro", None, said.append)
+
+
+def test_sem_tela_ou_por_ssh_nao_tenta_abrir(monkeypatch):
+    monkeypatch.setattr(viewer.sys, "platform", "linux")
+    monkeypatch.setattr(viewer.shutil, "which", lambda x: "/usr/bin/xdg-open")
+    for var in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_CONNECTION"):
+        monkeypatch.delenv(var, raising=False)
+    assert viewer._command() is None
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert viewer._command() == ["xdg-open"]
+    monkeypatch.setenv("DISPLAY", "localhost:10.0")
+    monkeypatch.setenv("SSH_CONNECTION", "x")
+    assert viewer._command() is None

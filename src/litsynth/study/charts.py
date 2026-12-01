@@ -77,8 +77,8 @@ def _rings(nodes: list[dict]) -> list[tuple[float, list[dict]]]:
     return rings
 
 
-def citations(nodes: list[dict], edges: list[tuple]) -> str:
-    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas."""
+def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
+    """(meio lado do desenho, {id: (x, y, raio do círculo, ângulo, nó)}) do grafo circular."""
     biggest = max([n["cited"] for n in nodes] + [1])
     rings = _rings(nodes)
     half = (rings[-1][0] if rings else 0) + 150
@@ -104,6 +104,12 @@ def citations(nodes: list[dict], edges: list[tuple]) -> str:
                 angle[n["id"]] = t
             at[n["id"]] = (half + radius * math.cos(t), half + radius * math.sin(t),
                            6 + 14 * math.sqrt(n["cited"] / biggest) if n["cited"] else 5, t, n)
+    return half, at
+
+
+def citations(nodes: list[dict], edges: list[tuple]) -> str:
+    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas."""
+    half, at = layout(nodes, edges)
     body = ['<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
             '<path d="M0 0L8 4L0 8z" fill="#7a8791"/></marker></defs>', _text(10, 20, "Citation graph", extra=' font-weight="bold"')]
     for a, b, _ in edges:
