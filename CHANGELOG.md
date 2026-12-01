@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Projeto novo com Claude e Codex, sem OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` e Reviewer
+  `claude:haiku` (antes o Haiku escrevia e o Luna revisava).
 - O mapeamento pode ter alcance próprio (`study set alcance todos`) e classificar só por título e resumo
   (`study set leitura resumo`); novo `study mapcheck` compara as duas leituras por faceta.
 - Panorama de cada parte do levantamento (`study explore`, `/open panorama`) com tabelas, gráficos interativos e mapa de temas, e

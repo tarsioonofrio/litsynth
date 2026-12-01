@@ -106,7 +106,7 @@ Confira que `opencode --version` mostra `2.x`.
 #### Não tenho as três assinaturas
 
 Não precisa fazer nada: o `litsynth init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
-entre eles. Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `litsynth.toml`. O formato é
+entre eles (com Claude e Codex: Sonnet orienta, Luna escreve e Haiku revisa). Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `litsynth.toml`. O formato é
 `provedor:modelo[@esforço]`, com provedores `claude`, `codex` e `opencode`. Com só o Claude, por exemplo, fica assim:
 
 ```toml
@@ -387,6 +387,8 @@ Ver `AGENTS.md` e `docs/DESIGN.md`.
 | Reviewer | `codex:gpt-6-luna@high` | `codex exec` (login ChatGPT) |
 | Navegador | `qwen3.8-27b` | endpoint local (só local) |
 | Embeddings | `bge-m3` no próprio programa | `[embedding]`: `model` (e `base_url`/`api_key_env` para servidor ou hosted) |
+
+Com Claude e Codex, sem o OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` e Reviewer `claude:haiku`.
 
 Com só um programa disponível, o projeto novo distribui os papéis nele. Só com o Codex: Advisor `codex:gpt-6.1-terra@high`, Candidate
 e Reviewer `codex:gpt-6-luna@high`.

@@ -41,6 +41,9 @@ def test_papeis_conforme_o_que_ha(tmp_path):
 
     full, notes = choose("claude", "codex", "opencode")
     assert full == {"advisor": "claude:sonnet", "candidate": accounts.DEEPSEEK, "reviewer": accounts.LUNA} and not notes
+    pair, notes = choose("claude", "codex")
+    assert pair == {"advisor": "claude:sonnet", "candidate": accounts.LUNA, "reviewer": "claude:haiku"}
+    assert not any("enfraquece" in n for n in notes) and any("OpenCode" in n for n in notes)
     only, notes = choose("claude")
     assert only == {"advisor": "claude:sonnet", "candidate": "claude:haiku", "reviewer": "claude:haiku"}
     assert any("não instalado" in n for n in notes)

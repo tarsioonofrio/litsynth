@@ -18,6 +18,8 @@ STATUS_ARGS = {"claude": ["auth", "status"], "codex": ["login", "status"], "open
 DEEPSEEK = "opencode:opencode-go/deepseek-v4.1-flash"
 LUNA = "codex:gpt-6-luna@high"
 TERRA = "codex:gpt-6.1-terra@high"  # Advisor de quem só tem o Codex
+# Claude e Codex sem OpenCode (decisão do usuário): o Luna escreve e o Haiku revisa
+CLAUDE_CODEX = {"advisor": "claude:sonnet", "candidate": LUNA, "reviewer": "claude:haiku"}
 # preferência de cada papel entre os provedores disponíveis
 PREFERENCE = {
     "advisor": ("claude:sonnet", LUNA, DEEPSEEK),
@@ -71,6 +73,8 @@ def choose_models(states: dict[str, str]) -> tuple[dict[str, str], list[str]]:
         return {}, ["nenhum programa de modelos está pronto; mantive o padrão (precisa dos três). Entre em ao menos um e ajuste "
                     "[models] no litsynth.toml", *notes]
     models = {role: next(m for m in options if m.split(":")[0] in ready) for role, options in PREFERENCE.items()}
+    if set(ready) == {"claude", "codex"}:
+        models = dict(CLAUDE_CODEX)
     if ready == ["codex"]:
         models["advisor"] = TERRA
         notes.insert(0, "só o Codex está pronto: o mesmo modelo escreve e revisa, o que enfraquece a revisão independente")
