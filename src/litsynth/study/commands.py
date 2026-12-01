@@ -173,6 +173,9 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
         if not made:
             raise SystemExit(f"litsynth: não há relatórios em {out}.")
         say("HTML refeito:\n" + "\n".join(f"  {f}" for f in made))
+        if (out / "review.md").exists() and (out / "slr.md").exists():
+            say(f"A revisão atual é {out / 'review.html'}. Os arquivos slr.* são da versão anterior (nome antigo) e não foram "
+                "refeitos; pode apagá-los.")
         return
     if a.action == "next":
         say(f"Próximo: {next_step(con, root, a.study)}")

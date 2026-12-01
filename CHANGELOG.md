@@ -3,6 +3,7 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- `study html` não refaz mais o `slr.html` antigo quando já existe `review.md`, e diz qual é a revisão atual.
 - Ajustes pedidos na reorganização passam a ser aplicados trecho por trecho, e a linguagem de rascunho ("the notes",
   "the supplied material") é reescrita no fim, sem mudar números nem citações.
 - Corrige a redação que duplicava seções (e podia copiar uma linha de tabela cortada) quando a reorganização pedia texto

@@ -464,5 +464,6 @@ def write(source: Path) -> Path:
 
 def rebuild(folder: Path) -> list[Path]:
     """Refaz o HTML de todos os relatórios da pasta a partir dos Markdown, sem chamar modelos nem mudar o texto."""
-    sources = [f for f in sorted(folder.glob("*.md")) if f.stem in REPORTS or f.with_suffix(".html").exists()]
+    sources = [f for f in sorted(folder.glob("*.md")) if (f.stem in REPORTS or f.with_suffix(".html").exists())
+               and not (f.stem == "slr" and (folder / "review.md").exists())]  # a revisão antiga não parece atual
     return [write(f) for f in sources]

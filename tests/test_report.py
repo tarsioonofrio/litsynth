@@ -111,7 +111,8 @@ def test_citacoes_referencias_e_chaves_internas(tmp_path):
     assert "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # sem par, fica como está
     assert body.count("Introduction</h") == 1 and "Fused units</h3>" in body and "see P22" in body
     assert md.read_text().count("P21 reports") == 1  # o Markdown não muda
-    assert report_html.rebuild(tmp_path) == [tmp_path / "review.html"]
+    (tmp_path / "slr.md").write_text("# antiga\n")
+    assert report_html.rebuild(tmp_path) == [tmp_path / "review.html"] and not (tmp_path / "slr.html").exists()
 
 
 def test_chaves_soltas_viram_citacao_na_redacao():
