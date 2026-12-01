@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- A pausa por cota passa a valer também para o Codex (no limite da janela e na recusa) e para o OpenCode Go (na recusa, com
+  nova tentativa a cada 15 minutos). Limite que não volta na janela de 5 h para a etapa, em vez de marcar itens como falhos.
 - `study html` não refaz mais o `slr.html` antigo quando já existe `review.md`, e diz qual é a revisão atual.
 - Ajustes pedidos na reorganização passam a ser aplicados trecho por trecho, e a linguagem de rascunho ("the notes",
   "the supplied material") é reescrita no fim, sem mudar números nem citações.

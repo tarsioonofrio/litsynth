@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from .. import obs, record, report_html
+from .. import backends, obs, record, report_html
 from . import answers, citations, edit, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
@@ -111,6 +111,14 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print) -> dict
 
 
 def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=print) -> None:
+    try:
+        _run(con, root, cfg, argv, request, say)
+    except backends.QuotaExhausted as e:
+        obs.error("study.quota", e, argv=argv)
+        raise SystemExit(f"litsynth: {e}") from e
+
+
+def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None:
     a = parser().parse_args(argv)
     if not a.action:
         say(HELP)

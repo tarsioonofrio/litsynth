@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .. import names, obs, project, report_html
+from .. import backends, names, obs, project, report_html
 from . import advice, answers, estimate, flow, mapping, overview, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
 from .protocol import POST_HOC
 
@@ -1245,6 +1245,9 @@ class Guide:
                     raise
                 except Replan:
                     continue
+                except backends.QuotaExhausted as e:  # não adianta tentar de novo: para e diz quando voltar
+                    obs.error("study.guide.quota", e, study=study, step=code)
+                    raise SystemExit(f"litsynth: {e}") from e
                 except Exception as e:  # noqa: BLE001
                     obs.error("study.guide.step", e, study=study, step=code)
                     self.troubleshoot(code, f"{type(e).__name__}: {e}")

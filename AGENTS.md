@@ -60,9 +60,11 @@
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.
 - Qualidade sem desempate (decisão do usuário, 29/11/2026): o código junta A e B (conta a mais baixa), e a divergência vai
   para o resumo, a tabela e as limitações. A triagem continua com desempate do Advisor.
-- Cota (pedido do usuário, 30/11/2026: executar o projeto inteiro sem estourar a janela de 5 h): `backends.py` lê o
-  `rate_limit_event` do Claude, espera a renovação acima de `[quota] five_hour` e para só na cota semanal. Chat e `doctor` não
-  esperam. Chamadas em paralelo usam `backends.pool`/`completed` (interrompíveis). Codex e OpenCode não informam uso: sem pausa.
+- Cota (pedidos do usuário, 30/11/2026): `backends.py` espera a renovação e continua sozinho. Claude: `rate_limit_event`;
+  Codex: `codex_usage` e a recusa; OpenCode Go: só a recusa (nova tentativa a cada 15 min, até 5 h 30). Limite longo ou prazo
+  esgotado levanta `QuotaExhausted`, que **nunca** pode ser capturado como falha de um item (re-levantar antes de `except
+  Exception`). Chat e `doctor` não esperam. Chamadas em paralelo usam `backends.pool`/`completed` (interrompíveis). Mensagens ao
+  usuário não repetem URLs de recusa (identificam a conta).
 - Pedido do usuário (30/11/2026): o `/auto` para antes de cada etapa (bases, triagens, rodada de snowballing, mapeamento e
   revisão), mostra o consumo estimado, deixa limitar os artigos e espera (`Guide.gate`), mesmo autônomo; essas etapas aparecem em seções distintas do `report.html`
   (`study/overview.py`), sem misturar os números de bases e snowballing.

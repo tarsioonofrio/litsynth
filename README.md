@@ -416,20 +416,25 @@ mantêm os modelos antigos até você editar o arquivo.
 - Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
   Trocar de modelo exige `litsynth run index --force`.
 
-### Cota do Claude
+### Cota das assinaturas
 
-Para rodar um estudo longo sem estourar a janela de 5 horas, o programa lê, em cada chamada, quanto dela já foi usado. Ao chegar a
-80%, ele avisa, espera a renovação e **continua sozinho**. Deixe o `litsynth` aberto (num `tmux`, se a máquina for remota) e o
-computador sem suspender. Ctrl+C interrompe; o que foi feito fica salvo.
+Em um estudo longo, o programa espera a cota voltar e **continua sozinho**. Deixe o `litsynth` aberto (num `tmux`, se a máquina
+for remota) e o computador sem suspender. Ctrl+C interrompe; o que foi feito fica salvo.
+
+| Assinatura | Como sabe | O que faz |
+|---|---|---|
+| Claude | uso informado em cada chamada | pausa no limite abaixo e continua na renovação |
+| Codex | pergunta o uso ao próprio programa (sem gastar tokens), no máximo uma vez por minuto | igual; se for recusado, espera o horário informado |
+| OpenCode Go | só pela recusa, que não diz quando volta | tenta de novo a cada 15 minutos, por até 5 h 30 |
 
 ```toml
 [quota]
-five_hour = 80   # % da janela; 100 = só pausar quando acabar
+five_hour = 80   # Claude e Codex: % da janela de 5 h; 100 = só pausar quando acabar
 ```
 
-A sobra de 20% fica para o resto do seu uso do Claude, que conta na mesma janela. As chamadas já em andamento terminam, então o
-uso pode passar um pouco do limite. Chat e `doctor` não esperam. Se a cota **semanal** acabar, a etapa para e informa a data de
-renovação; rode `/auto` depois. Vale só para o Claude: Codex e OpenCode não informam o uso.
+A sobra fica para o resto do seu uso, que conta na mesma janela. As chamadas já em andamento terminam, então o uso pode passar um
+pouco do limite. Chat e `doctor` não esperam. Quando a recusa é de um limite que só volta depois da janela de 5 h (semana ou
+mês), ou o OpenCode Go continua recusando além do prazo, a etapa **para** e informa o que fazer; rode o comando de novo depois.
 
 Para planejar o tamanho, `/study quota` (ou `/study quota 50 150`) estima quanto da **janela de 5 horas** de cada assinatura o que
 **falta** vai consumir, para cada quantidade de estudos; acima de 100%, diz quantas janelas. Precisa da busca feita e aparece também
@@ -437,7 +442,7 @@ na parada de volume, na seleção e, por etapa, antes de cada uma. Onde dá para
 janela (Claude, pelo último registro; Codex, perguntando ao próprio programa).
 
 É ordem de grandeza, com base fraca fora do Claude: no Codex só se conhece um piso da janela (por isso “até”), no OpenCode Go há
-uma recusa observada e o custo registrado, e modelos sem medida aparecem como “não medido”. A pausa automática vale só para o Claude.
+uma recusa observada e o custo registrado, e modelos sem medida aparecem como “não medido”.
 
 Antes de cada etapa (**busca em bases**, **triagem por resumo**, **triagem por texto completo**, cada rodada de **snowballing**,
 **mapeamento** e **revisão**), o `/auto` mostra quanto da janela de 5 horas ela deve consumir, também no modo autônomo, e espera:

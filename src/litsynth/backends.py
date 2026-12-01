@@ -48,7 +48,7 @@ class _LimitReached(BackendError):
     """A janela de 5 h acabou durante a chamada: dá para esperar e repetir."""
 
 
-# ---------------------------------------------------------------- cota do Claude
+# ---------------------------------------------------------------- cota das assinaturas
 
 NO_REVIEWER = "none"  # [models] reviewer: sem segundo avaliador (escolha da pessoa, declarada nos relatórios)
 
@@ -63,6 +63,14 @@ QUOTA_DEFAULT = 80  # % da janela de 5 h a partir do qual as chamadas esperam; a
 RESET_MARGIN = 60  # segundos depois do horário informado de renovação
 _quota = {"max": QUOTA_DEFAULT / 100, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0}
 _quota_lock = threading.Lock()
+# Codex: o uso é perguntado ao próprio CLI. OpenCode Go: só se sabe pela recusa, que não diz quando a cota volta
+_others = {"codex": {"used": 0.0, "resets": 0.0, "announced": 0.0, "checked": 0.0, "forced": 0.0, "since": 0.0},
+           "opencode": {"used": 0.0, "resets": 0.0, "announced": 0.0, "checked": 0.0, "forced": 0.0, "since": 0.0}}
+LABELS = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode Go"}
+CHECK_EVERY = 60  # segundos entre perguntas de uso ao Codex
+PROBE = 900  # sem horário de volta: nova tentativa depois disto
+LONG = 5 * 3600 + 900  # volta mais distante que isto não é a janela de 5 h (semana ou mês): para em vez de esperar
+GIVE_UP = 5.5 * 3600  # sem horário de volta, desiste depois disto
 _stop = threading.Event()  # interrupção: acorda quem está esperando a cota dentro de um grupo de chamadas em paralelo
 _local = threading.local()
 cancel_check = None  # a tela põe aqui a função que levanta KeyboardInterrupt quando a pessoa pede para parar
@@ -172,31 +180,94 @@ def _note_quota(info: dict) -> None:
             _quota["week"] = float(week["utilization"])
 
 
-def _wait_for_quota(on_wait=None) -> None:
-    """Antes de cada chamada ao Claude: se a janela passou do limite, espera a renovação."""
+def _refresh_codex() -> None:
+    state = _others["codex"]
+    with _quota_lock:
+        now = time.time()
+        if now < state["forced"] or now - state["checked"] < CHECK_EVERY:
+            return
+        state["checked"] = now
+    if got := codex_usage():
+        with _quota_lock:
+            state["used"], state["resets"] = got
+
+
+def _wait_for_quota(on_wait=None, provider: str = "claude") -> None:
+    """Antes de cada chamada: se a assinatura passou do limite (ou recusou), espera a renovação."""
     if getattr(_local, "no_pause", False):
         return
+    state = _quota if provider == "claude" else _others[provider]
     start = None
     while True:
+        if provider == "codex":
+            _refresh_codex()
         with _quota_lock:
-            used, resets, limit = _quota["used"], _quota["resets"], _quota["max"]
+            used, resets, limit = state["used"], state["resets"], _quota["max"]
             if used < limit or time.time() >= resets + RESET_MARGIN:
                 break
-            announce = _quota["announced"] != resets
-            _quota["announced"] = resets
+            announce = state["announced"] != resets
+            state["announced"] = resets
+        until = when(resets + RESET_MARGIN)
         if announce:
-            obs.event("quota_pause", used=used, limit=limit, resets=resets, week=_quota["week"])
-            print(f"  cota de 5 h do Claude em {used:.0%} (limite {limit:.0%}): pausado até {when(resets + RESET_MARGIN)}; uso da "
-                  f"semana: {_quota['week']:.0%}. Deixe o litsynth aberto, que ele continua sozinho; Ctrl+C interrompe.", flush=True)
+            obs.event("quota_pause", provider=provider, used=used, limit=limit, resets=resets)
+            if provider == "opencode":
+                said = (f"  o OpenCode Go recusou por cota e não informa quando volta: nova tentativa às {until} (a cada "
+                        f"{PROBE // 60} min, por até {GIVE_UP / 3600:g} h)")
+            else:
+                said = f"  cota de 5 h do {LABELS[provider]} em {used:.0%} (limite {limit:.0%}): pausado até {until}"
+                if provider == "claude":
+                    said += f"; uso da semana: {_quota['week']:.0%}"
+            print(said + ". Deixe o litsynth aberto, que ele continua sozinho; Ctrl+C interrompe.", flush=True)
         if _stop.is_set():
             raise BackendError("pausa pela cota interrompida")
         poll()
         start = start or time.time()
         if on_wait:
-            on_wait(f"pausado pela cota até {when(resets + RESET_MARGIN)}", time.time() - start)
+            on_wait(f"pausado pela cota do {LABELS[provider]} até {until}", time.time() - start)
         time.sleep(1)
     if start:
-        obs.event("quota_resume", waited=round(time.time() - start))
+        obs.event("quota_resume", provider=provider, waited=round(time.time() - start))
+
+
+_REFUSED = {"codex": re.compile(r"(?i)usage limit|rate.?limit"),
+            "opencode": re.compile(r"(?i)provider\.quota|insufficient balance|usage limit|rate.?limit|\"status\": ?(?:402|429)\b")}
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def retry_time(message: str) -> float:
+    """O horário de volta escrito na recusa do Codex ("try again at Dec 1st, 2026 12:17 AM" ou "in 2 hours"); 0 se não há."""
+    if m := re.search(r"try again at (\w{3})\w* (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? (\d{1,2}):(\d{2}) ?([AP]M)", message):
+        month, day, year, hour, minute, half = m.groups()
+        if month in _MONTHS:
+            hour = int(hour) % 12 + (12 if half == "PM" else 0)
+            return time.mktime((int(year), _MONTHS.index(month) + 1, int(day), hour, int(minute), 0, 0, 0, -1))
+    if m := re.search(r"try again in((?:\s*(?:\d+\s*(?:days?|hours?|minutes?)|and|,))+)", message):
+        units = {"day": 86400, "hour": 3600, "minute": 60}
+        return time.time() + sum(int(n) * units[u] for n, u in re.findall(r"(\d+)\s*(day|hour|minute)", m[1]))
+    return 0.0
+
+
+def _refusal(provider: str, message: str) -> BackendError | None:
+    """O erro que a recusa por cota do Codex ou do OpenCode vira: esperar e repetir, ou parar a etapa."""
+    if not _REFUSED[provider].search(message):
+        return None
+    state, now = _others[provider], time.time()
+    resets = retry_time(message) if provider == "codex" else 0.0
+    if provider == "codex" and not resets:
+        got = codex_usage()
+        resets = got[1] if got and got[0] >= 0.99 and got[1] > now else 0.0
+    if resets - now > LONG:
+        return QuotaExhausted(f"a cota do {LABELS[provider]} acabou e só volta em {when(resets)}. Rode de novo depois disso, ou "
+                              "troque o modelo no litsynth.toml: o que já foi feito está salvo.")
+    with _quota_lock:
+        if not resets:
+            state["since"] = state["since"] or now
+            if now - state["since"] >= GIVE_UP:
+                return QuotaExhausted(f"o {LABELS[provider]} continua recusando por cota há {GIVE_UP / 3600:g} h. Confira o uso na "
+                                      "sua conta e rode de novo, ou troque o modelo no litsynth.toml: o que já foi feito está salvo.")
+            resets = now + PROBE - RESET_MARGIN
+        state.update(used=1.0, resets=resets, forced=resets + RESET_MARGIN)
+    return _LimitReached(f"{LABELS[provider]}: cota recusada")
 
 
 def parse(spec: str) -> tuple[str, str, str | None]:
@@ -324,8 +395,8 @@ def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
         raise BackendError("este projeto está sem revisor ([models] reviewer = \"none\"); esta etapa pediu um")
     waits = iter(RETRY_WAITS)
     while True:
-        if parse(spec)[0] == "claude":
-            _wait_for_quota(on_wait)
+        if (provider := parse(spec)[0]) != "local":
+            _wait_for_quota(on_wait, provider)
         try:
             return _run_once(spec, messages, on_token, on_wait)
         except _LimitReached:
@@ -433,7 +504,14 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
                                  "Rode /auto depois disso, ou troque o modelo no litsynth.toml: o que já foi feito está salvo.") from exc
         if limit.get("rateLimitType") == "five_hour" and resets > time.time():
             raise _LimitReached(str(exc)) from exc
+        if provider in _REFUSED:  # só as mensagens de erro do programa; nunca o texto do modelo
+            said = " ".join([*map(str, errors), *(x for x in raw if '"type":"error"' in x.replace(" ", "") or "turn.failed" in x),
+                             stderr[-2000:]])
+            if refused := _refusal(provider, said):
+                raise refused from exc
         raise exc
+    if provider in _others:
+        _others[provider]["since"] = 0.0
     if on_token and not streamed:
         on_token(out)
     usage = {k: _quota[k] for k in ("used", "resets", "week")} if provider == "claude" and _quota["resets"] else {}

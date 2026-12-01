@@ -612,7 +612,7 @@ class Writer:
         for _ in range(2):
             try:
                 plan = self.ask("structure", self.writer, STRUCTURE_SYS, ask, Plan, "medium")
-            except httpx.TransportError:
+            except (httpx.TransportError, backends.QuotaExhausted):
                 raise
             except Exception as e:  # noqa: BLE001  (sem o plano, o documento fica como está)
                 obs.error("survey.structure", e)
@@ -649,7 +649,7 @@ class Writer:
                 f"TEXT ALREADY IN THE SECTION:\n{context}\n\nSOURCES:\n" + "\n".join(self.compact(k, notes) for k in keys))
         try:
             new = self.write("compose", WRITE_SYS, user, part.heading)
-        except httpx.TransportError:
+        except (httpx.TransportError, backends.QuotaExhausted):
             raise
         except Exception as e:  # noqa: BLE001
             obs.error("survey.compose", e, section=part.heading)
@@ -691,7 +691,7 @@ class Writer:
             old = parts[i]
             try:
                 new = self.write("reword", REWORD_SYS, old, "reword").strip()
-            except httpx.TransportError:
+            except (httpx.TransportError, backends.QuotaExhausted):
                 raise
             except Exception as e:  # noqa: BLE001  (fica o texto anterior)
                 obs.error("survey.reword", e)
@@ -715,7 +715,7 @@ class Writer:
                 f"BLOCK:\n{text.strip()}\n\nSOURCES:\n{material}")
         try:
             new = self.write("revise", REVISE_SYS, user, section.lstrip("# "), max_tokens=32000)
-        except httpx.TransportError:
+        except (httpx.TransportError, backends.QuotaExhausted):
             raise
         except Exception as e:  # noqa: BLE001  (um trecho sem correção não derruba a revisão)
             obs.error("survey.revise", e, section=section)
@@ -760,7 +760,7 @@ class Writer:
         def safe(fn, what, *a):
             try:
                 return fn(*a)
-            except httpx.TransportError:
+            except (httpx.TransportError, backends.QuotaExhausted):
                 raise
             except Exception as e:  # noqa: BLE001  (parágrafo sem conferência fica registrado no relatório)
                 obs.error(f"survey.{what}", e)

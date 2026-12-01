@@ -41,7 +41,7 @@ max_steps = 10
 min_interval_s = 3.0
 
 [quota]
-five_hour = 80   # Claude: pausa ao chegar a este % da janela de 5 h e continua sozinho na renovação (100 = só quando acabar)
+five_hour = 80   # Claude e Codex: pausa neste % da janela de 5 h e continua sozinho na renovação (100 = só quando acabar)
 """
 
 PLAN = "# Plano de pesquisa\n\n(O Advisor preenche e você aprova antes de qualquer busca.)\n"

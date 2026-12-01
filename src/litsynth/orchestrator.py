@@ -54,6 +54,8 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                             .replace('"', " ").split() if w.upper() not in ("AND", "OR"))[:200]
                         try:
                             say(f"  {run_search(con, root / 'cache', src, q_text, 50)}")
+                        except backends.QuotaExhausted:
+                            raise
                         except Exception as e:  # noqa: BLE001
                             say(f"  {src}: erro {type(e).__name__}: {str(e)[:120]}")
             elif st == "screen":
@@ -81,6 +83,8 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
                     try:
                         say(f"  #{r['candidate_id']}: {extract_candidate(con, r['candidate_id'], r['path'], task, log)}")
+                    except backends.QuotaExhausted:
+                        raise
                     except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a etapa)
                         obs.error("extract.candidate", e, candidate_id=r["candidate_id"], path=r["path"])
                         say(f"  #{r['candidate_id']}: ERRO {type(e).__name__}: {str(e)[:200]} (detalhes: litsynth debug)")
@@ -106,6 +110,8 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                     say(f"  AVISO: {res['editor_warning']}")
         except SystemExit:
             obs.event("stage_stop", stage=st, secs=round(__import__("time").time() - t0, 1))
+            raise
+        except backends.QuotaExhausted:
             raise
         except Exception as e:  # noqa: BLE001
             obs.error("stage", e, stage=st, secs=round(__import__("time").time() - t0, 1))

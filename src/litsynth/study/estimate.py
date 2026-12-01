@@ -383,8 +383,9 @@ def stage(con, root, study: str, p: Protocol, models: dict, name: str, records: 
             if high is None:
                 line += f" ({_millions(chars)})"
             out.append(line)
-        if "claude" in usage(need, models, caps):
-            out.append(f"  No Claude a ferramenta pausa sozinha em {backends._quota['max']:.0%}; nos outros não há pausa.")
+        if set(usage(need, models, caps)) & {"claude", "codex", "opencode"}:
+            out.append(f"  No Claude e no Codex a ferramenta pausa sozinha em {backends._quota['max']:.0%}; no OpenCode Go, só quando "
+                       "ele recusa.")
     else:
         out.append("  nada que chame modelos.")
     if name != "title" and available > 1:

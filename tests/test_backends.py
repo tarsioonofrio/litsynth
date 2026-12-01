@@ -1,5 +1,7 @@
 import json
+import os
 import sys
+import time
 
 import pytest
 
@@ -218,3 +220,61 @@ for line in sys.stdin:
 
 
 CODEX_USAGE = backends.codex_usage  # guardada antes de o conftest trocá-la
+
+
+@pytest.fixture
+def outros(cota, monkeypatch):
+    clean = {k: dict.fromkeys(("used", "resets", "announced", "checked", "forced", "since"), 0.0) for k in ("codex", "opencode")}
+    monkeypatch.setattr(backends, "_others", clean)
+    return cota
+
+
+def test_codex_pausa_no_limite_pelo_uso_informado(outros, monkeypatch):
+    monkeypatch.setattr(backends, "codex_usage", lambda *a: (0.85, 3000.0) if outros[0] < 3000 else (0.0, 20000.0))
+    monkeypatch.setattr(backends, "_run_once", lambda *a: "ok")
+    assert backends.run("codex:x", []) == "ok" and outros[0] >= 3000  # a nova consulta já mostra a janela renovada
+    at = outros[0]
+    assert backends.run("opencode:x", []) == "ok" and outros[0] == at
+
+
+def test_horario_de_volta_do_codex():
+    got = backends.retry_time("You've hit your usage limit. ... try again at Dec 1st, 2026 12:17 AM.")
+    assert time.localtime(got)[:5] == (2026, 12, 1, 0, 17)
+    assert 7000 < backends.retry_time("try again in 2 hours 5 minutes") - time.time() < 7600
+    assert backends.retry_time("usage limit") == 0
+
+
+def test_recusa_do_codex_espera_ou_para(outros, monkeypatch):
+    monkeypatch.setattr(backends, "retry_time", lambda m: outros[0] + 1200)
+    assert isinstance(backends._refusal("codex", "You've hit your usage limit"), backends._LimitReached)
+    assert backends._others["codex"]["resets"] == outros[0] + 1200
+    monkeypatch.setattr(backends, "retry_time", lambda m: outros[0] + 3 * 86400)
+    stop = backends._refusal("codex", "You've hit your usage limit")
+    assert isinstance(stop, backends.QuotaExhausted) and "só volta em" in str(stop)
+    assert backends._refusal("codex", "stream disconnected") is None
+
+
+def test_opencode_tenta_de_novo_e_desiste_depois_do_prazo(tmp_path, outros, monkeypatch):
+    error = ('{"type":"error","error":{"type":"provider.quota","message":"Insufficient balance. Top up at '
+             'https://opencode.ai/console/wrk_secreto","status":402}}')
+    _fake(tmp_path, monkeypatch, f"""sys.stdin.read()
+print({json.dumps(error)})
+sys.exit(1)""")
+    monkeypatch.setenv("LITSYNTH_OPENCODE_BIN", os.environ["LITSYNTH_CLAUDE_BIN"])
+    monkeypatch.setitem(backends.STAGGER, "opencode", 0.0)
+    tries = []
+    real = backends._run_once
+
+    def counted(*a):
+        tries.append(outros[0])
+        return real(*a)
+
+    monkeypatch.setattr(backends, "_run_once", counted)
+    with pytest.raises(backends.QuotaExhausted) as e:
+        backends.run("opencode:m", [{"role": "user", "content": "oi"}])
+    gaps = {round(b - a) for a, b in zip(tries, tries[1:])}
+    assert len(tries) > 20 and min(gaps) >= backends.PROBE and tries[-1] - tries[0] >= backends.GIVE_UP
+    assert "wrk_secreto" not in str(e.value)
+    with backends.no_pause(), pytest.raises(backends._LimitReached):
+        backends._others["opencode"]["since"] = 0.0
+        backends.run("opencode:m", [{"role": "user", "content": "oi"}])

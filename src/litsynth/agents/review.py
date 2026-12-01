@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .. import obs
+from .. import backends, obs
 from ..llm import chat_model
 
 
@@ -33,6 +33,8 @@ def review_evidence(con, task_question: str, log=None) -> dict:
     for r in rows:
         try:
             v = _judge(r, model, task_question, log)
+        except backends.QuotaExhausted:
+            raise
         except Exception as e:  # noqa: BLE001
             c["erro"] += 1
             obs.error("review.evidence", e, evidence_id=r["id"], field=r["field"])
