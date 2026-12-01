@@ -80,6 +80,8 @@
 - Sem revisor (aprovado em 30/11/2026): `reviewer = "none"` é escolha explícita, nunca padrão. Um avaliador em triagem e
   qualidade, sem desempate; `backends.checker` passa as conferências de citação ao Advisor; todo relatório declara a avaliação
   única. Todo uso novo do papel Reviewer tem de tratar esse caso.
+- Formato dos relatórios (pedido do usuário, 30/11/2026): acadêmico, citações e DOI clicáveis. Toda formatação é feita em
+  `report_html.py` a partir do `.md`, para `study html` refazer sem modelos; vai continuar mudando.
 - Adiado pelo usuário (29/11/2026), não implementar sem pedido: busca semântica por serviços de embeddings. Usos propostos, nesta
   ordem: conferir o que a busca booleana deixou passar (uma consulta por pergunta de pesquisa); fonte complementar declarada no
   protocolo, com a mesma triagem; sementes para snowballing. Não substitui a busca booleana (o índice muda) nem reduz o volume.

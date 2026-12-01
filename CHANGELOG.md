@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Relatórios em HTML com aparência de artigo: citações ligadas às referências, DOI e arXiv clicáveis, códigos internos
+  ("P21") trocados pelo número da referência e impressão em A4. Novo `study html` refaz o HTML sem chamar modelos.
 - Licença AGPL-3.0-or-later.
 - Repositório renomeado para `litsynth` e aberto; o histórico foi reescrito para retirar artigos em PDF versionados por engano.
   Clones antigos precisam ser refeitos.

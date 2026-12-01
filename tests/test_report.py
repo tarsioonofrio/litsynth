@@ -91,3 +91,29 @@ def test_listas_do_snowballing_sao_reaproveitadas(tmp_path, monkeypatch):
 
 def test_comando_graph():
     assert "graph" in commands.ACTIONS and hasattr(mapping, "citations")
+
+
+def test_citacoes_referencias_e_chaves_internas(tmp_path):
+    md = tmp_path / "review.md"
+    md.write_text("# T\n\n## Abstract\n\nShort [1, 2].\n\n## 1. Introduction\n\n### Introduction\n\nP21 reports gains (P22); Tesla P21 is a GPU, "
+                  "and P99 is unknown [7].\n\n### Fused units (P21)\n\n| Study (score) | X |\n|---|---|\n| P21 (4.5) | see P22 |\n\n"
+                  "| Study | Score |\n|---|---|\n| [1] | [4/7](evidence.md#p21-quality) |\n| [2] | [3/7](evidence.md#p22-quality) |\n\n"
+                  "## References\n\n[1] Silva A.. “One”. V (2025). doi:10.1145/12.34(5). Reference check: not checked.\n\n"
+                  "[2] Souza B. “Two”. V (2024). arXiv:2401.01234v2. Reference check: ok.\n")
+    out = report_html.write(md).read_text()
+    body = out.split("</style>")[1]
+    assert body.count('<a href="#ref-1" class="cite">1</a>') == 4 and 'href="#ref-2" class="cite"' in body
+    assert 'id="ref-1"' in body and 'class="ref"' in body and 'class="abstract"' in body and 'class="check"' in body
+    assert 'href="https://doi.org/10.1145/12.34(5)"' in body and 'href="https://arxiv.org/abs/2401.01234v2"' in body
+    assert "Silva A. “One”" in body and "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # sem par, fica como está
+    assert body.count("Introduction</h") == 1 and "Fused units</h3>" in body and "see P22" in body
+    assert md.read_text().count("P21 reports") == 1  # o Markdown não muda
+    assert report_html.rebuild(tmp_path) == [tmp_path / "review.html"]
+
+
+def test_chaves_soltas_viram_citacao_na_redacao():
+    from litsynth.agents import survey
+
+    text = "## Units (P3)\nP3 beats [@P4; @P3] on a Tesla P4.\n| P4 (5.0) | P3 |\n"
+    got = survey.bare_keys(text, {"P3": 1, "P4": 1})
+    assert got == "## Units\n[@P3] beats [@P4; @P3] on a Tesla P4.\n| [@P4] (5.0) | P3 |\n"

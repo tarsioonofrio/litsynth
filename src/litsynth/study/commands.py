@@ -2,11 +2,11 @@
 import argparse
 from pathlib import Path
 
-from .. import obs, record
+from .. import obs, record, report_html
 from . import answers, citations, edit, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "review", "flow", "graph", "package", "replay", "stability", "next")
+           "classify", "map", "quality", "extract", "review", "flow", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -28,6 +28,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
+study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; use após mudar a formatação)
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
 study package [--pdfs]             zip arquivável: banco, respostas das bases, chamadas aos modelos, saídas, manifesto e SHA-256
 study replay [pacote.zip]          refaz o estudo só com o que está gravado (sem bases nem modelos) e compara: replay.html
@@ -163,6 +164,15 @@ def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=prin
             except Exception as e:  # noqa: BLE001
                 obs.error("study.count", e, source=q.source, query=q.query)
                 say(f"     ERRO  {q.source}: {type(e).__name__}: {str(e)[:200]}")
+        return
+    if a.action == "html":
+        out = protocol.folder(root, a.study)
+        if cur := protocol.latest(con, a.study):
+            overview.build(con, root, a.study, cur[1])  # o relatório único junta o que já foi escrito
+        made = report_html.rebuild(out)
+        if not made:
+            raise SystemExit(f"litsynth: não há relatórios em {out}.")
+        say("HTML refeito:\n" + "\n".join(f"  {f}" for f in made))
         return
     if a.action == "next":
         say(f"Próximo: {next_step(con, root, a.study)}")

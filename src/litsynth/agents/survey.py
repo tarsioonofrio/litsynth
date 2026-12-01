@@ -805,6 +805,22 @@ def dollar_math(text: str) -> str:
     return re.sub(r"\\\((.*?)\\\)", lambda m: f"${m.group(1).strip()}$", text, flags=re.S)
 
 
+def bare_keys(text: str, known) -> str:
+    """"P12 reports" escrito pelo modelo vira "[@P12] reports"; em títulos, "(P12)" sai."""
+    out = []
+    for line in text.split("\n"):
+        if line.startswith("#"):
+            line = re.sub(r"\s*\((?:P\d+(?:\s*[,;/]\s*P\d+)*)\)", "", line)
+        elif line.startswith("|"):  # nas tabelas, só a primeira coluna no formato "P21 (4.5)"
+            line = re.sub(r"^(\|\s*)(P\d+)(?=\s*\([\d.]+\)\s*\|)", lambda m: f"{m[1]}[@{m[2]}]" if m[2] in known else m[0], line)
+        else:
+            line = re.sub(r"(?<![\w@#/\-.])P\d+(?![\w\-])",
+                          lambda m: f"[@{m[0]}]" if m[0] in known and not re.search(r"(Tesla|NVIDIA|Nvidia|GPU|Quadro)\s+$",
+                          m.string[:m.start()]) and m.string[:m.start()].rfind("[") <= m.string[:m.start()].rfind("]") else m[0], line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def number_citations(text: str) -> tuple[str, list[str]]:
     """Troca [@P3; @P9] por [1, 2] na ordem da primeira aparição; devolve também as chaves nessa ordem."""
     order: list[str] = []
@@ -1010,7 +1026,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
         status = f"{status} {study.note}"
     L = [f"# {frame.title}", "", f"> Machine-generated draft. {status} Verify claims against the cited papers before using them.", "",
          assembled, ""]
-    body, order = number_citations(dollar_math("\n".join(L)))
+    body, order = number_citations(bare_keys(dollar_math("\n".join(L)), papers))
     refst = status_map(con)
     refs = [_reference(i, papers[k], refst.get(papers[k]["id"], "not checked")) for i, k in enumerate(order, 1)]
     off = [f"- {papers[k]['title']} ({papers[k]['year']}): {notes[k]['relevance_reason']}" for k, n in notes.items()

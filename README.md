@@ -567,6 +567,10 @@ nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 **Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
 gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
 
+**Aparência dos relatórios:** o HTML segue o formato de artigo, com citações que levam à referência, DOI e arXiv clicáveis e
+estilo de impressão A4. Ele é gerado a partir dos `.md`: depois de atualizar a ferramenta (ou de editar um `.md`),
+`study html` refaz todos sem chamar modelos nem mudar o texto.
+
 **Grafo de citações** entre os incluídos: entra no mapeamento e na revisão; `study graph` o (re)gera sozinho em `citations.html`, com
 `citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
 listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
