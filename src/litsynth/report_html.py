@@ -6,6 +6,7 @@ relatório entram, e a política de conteúdo da página bloqueia scripts e qual
 import base64
 import html
 import re
+import sqlite3
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,11 +15,13 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 
-from . import obs
+from . import names, obs
 
 # links entre eles apontam para o .html
 REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stability", "replay", "review", "review_checks", "report",
            "selection")
+SPLIT = ("review", "slr", "mapping", "report")  # relatórios cujas tabelas longas vão para o material suplementar
+SUPPLEMENT_ROWS = 30
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png"}
 CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
@@ -28,7 +31,11 @@ STYLE = """
 html { background: #fff; }
 body { background: #fff; color: var(--fg); margin: 0; font: 17px/1.55 "Source Serif 4", "Source Serif Pro", Charter, "XCharter",
   "Libertinus Serif", "STIX Two Text", Cambria, Georgia, "Times New Roman", serif; }
-main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.2rem 5rem; overflow-wrap: break-word; counter-reset: table; }
+main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.2rem 5rem; overflow-wrap: break-word; min-width: 0; }
+.page { display: grid; grid-template-columns: 17rem minmax(0, 46rem); gap: 1.5rem; justify-content: center; }
+.page main { margin: 0; width: 100%; box-sizing: border-box; }
+aside { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; box-sizing: border-box;
+  padding: 2rem .8rem 2rem 1rem; border-right: 1px solid var(--line); font-size: .8rem; line-height: 1.35; }
 p { text-align: justify; hyphens: auto; margin: .55rem 0; }
 h1 { font-size: 1.65rem; line-height: 1.3; text-align: center; margin: 0 auto 1.4rem; max-width: 40rem; }
 h2 { font-size: 1.22rem; margin: 2.2rem 0 .7rem; }
@@ -38,8 +45,12 @@ a { color: var(--link); text-decoration: none; } a:hover { text-decoration: unde
 :target { background: #fff3c4; }
 blockquote { margin: 1.2rem 0; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 3px; background: var(--soft);
   color: var(--muted); font-size: .86rem; } blockquote p { text-align: left; }
-nav { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: .6rem 0; margin: 1.5rem 0; font-size: .9rem; }
-nav ul { margin: .3rem 0 0; padding: 0; list-style: none; columns: 2 18rem; }
+nav strong { display: block; margin: 1rem 0 .3rem; text-transform: uppercase; letter-spacing: .05em; font-size: .72rem; }
+nav ul { margin: 0; padding: 0; list-style: none; } nav li { margin: .28rem 0; } nav ul ul { padding-left: .8rem; font-size: .95em; }
+figure.table { margin: 1.6rem 0; } figcaption, .caption { display: block; font-size: .85rem; line-height: 1.35; margin: 0 0 .4rem; }
+.figure { display: block; margin: 1.4rem 0; } .figure .caption { margin: .5rem 0 0; }
+.supplement { font-size: .9rem; border-left: 3px solid var(--line); padding-left: .8rem; text-align: left; }
+.reflinks { display: block; text-indent: 0; font-size: .82em; } .reflinks a { margin-right: .9rem; }
 p.abstract { margin-left: 2rem; margin-right: 2rem; font-size: .95rem; }
 li { margin: .15rem 0; }
 .scroll { overflow-x: auto; margin: 1.1rem 0; }
@@ -57,9 +68,11 @@ math[display="block"] { margin: 1rem 0; overflow-x: auto; }
 a.cite { white-space: nowrap; }
 p.ref { font-size: .88rem; line-height: 1.4; padding-left: 2.8rem; text-indent: -2.8rem; text-align: left; overflow-wrap: anywhere; }
 .check { color: var(--muted); font-size: .85em; }
+@media (max-width: 68rem) { .page { display: block; } .page main { margin: 0 auto; }
+  aside { position: static; max-height: 18rem; border-right: 0; border-bottom: 1px solid var(--line); padding-top: .5rem; } }
 @media (max-width: 36rem) { body { font-size: 16px; } p { text-align: left; } p.abstract { margin-left: 0; margin-right: 0; } }
 @page { size: A4; margin: 22mm 20mm; }
-@media print { body { font-size: 10.5pt; } main { max-width: none; padding: 0; } nav { display: none; } a { color: inherit; }
+@media print { body { font-size: 10.5pt; } main { max-width: none; padding: 0; } .page { display: block; } aside, .reflinks { display: none; } a { color: inherit; }
   h1, h2, h3, h4 { break-after: avoid; } tr, figure, p.ref { break-inside: avoid; } .scroll, figure { overflow: visible; }
   img { max-width: 100%; } table { font-size: 8pt; } thead { display: table-header-group; } }
 """
@@ -87,14 +100,19 @@ def _image(folder: Path):
         if "://" in src or path.suffix.lower() not in IMAGES or not path.is_relative_to(folder.resolve()) or not path.is_file():
             return f"<em>{alt}</em>"
         data = base64.b64encode(path.read_bytes()).decode()
-        return f'<img class="fit" src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
+        image = f'<img class="fit" src="data:{IMAGES[path.suffix.lower()]};base64,{data}" alt="{alt}">'
+        number = (token.meta or {}).get("n")
+        if not number:
+            return image
+        return (f'<span class="figure" id="fig-{number}">{image}<span class="caption"><b>Fig. {number}.</b> {alt}</span></span>')
 
     return render
 
 
 _REFS = re.compile(r"^#{1,6}\s+References\s*$", re.M)
 _CITES = re.compile(r"\[(\d{1,4}(?:\s*[,;]\s*\d{1,4})*)\]")
-_IDENT = re.compile(r"\bdoi:\s?(10\.\d{4,9}/\S+)|\barXiv:\s?(\d{4}\.\d{4,5}(?:v\d+)?)")
+_IDENT = re.compile(r"(?:\bdoi:\s?|https://doi\.org/)(10\.\d{4,9}/\S+)|(?:\barXiv:\s?|https://arxiv\.org/abs/)(\d{4}\.\d{4,5}(?:v\d+)?)")
+_ENTRY = re.compile(r"^\[(\d+)\] (.*?) “(.*)”\. (.*?) ?\((\d{4}|None)\)\. (?:doi:(\S+)|arXiv:(\S+)|no identifier)\. (Reference check: .*)$")
 _KEY = re.compile(r"(?<![\w@#/\-.])P(\d{1,6})(?![\w\-])")
 _HARDWARE = re.compile(r"(Tesla|NVIDIA|Nvidia|GPU|Quadro)\s+$")  # "Tesla P100" não é um estudo
 _SCORED = re.compile(r"^(\|\s*)P(\d+)(?=\s*\([\d.]+\)\s*\|)")  # linha de tabela "| P21 (4.5) |"
@@ -145,6 +163,44 @@ def _trim(doi: str) -> str:
     return doi
 
 
+def _author(name: str) -> str:
+    """"Chen C.T." (Scopus) vira "C.T. Chen"; outras formas ficam como estão."""
+    family, _, initials = name.strip().rpartition(" ")
+    return f"{initials} {family}" if family and re.fullmatch(r"(?:-?[^\W\d_]{1,2}\.)+", initials) else name.strip()
+
+
+def _bibliography(text: str, start: int) -> tuple[str, dict[str, dict]]:
+    """Referências no estilo numérico da Elsevier ("[1] C.T. Chen, H.G. Mun, Título, Veículo (2025). https://doi.org/…").
+
+    Devolve o texto e {número: {doi, title}} para os links de busca. Linha em outro formato fica como está.
+    """
+    out, found = [], {}
+    for line in text[start:].split("\n"):
+        if m := _ENTRY.match(line):
+            n, authors, title, venue, year, doi, arxiv, rest = m.groups()
+            authors = authors[:-1] if authors.endswith("..") else authors
+            authors = ", ".join(_author(a) for a in authors.split(";") if a.strip())
+            doi = _trim(doi) if doi else ""
+            url = f"https://doi.org/{doi}" if doi else f"https://arxiv.org/abs/{arxiv}" if arxiv else ""
+            where = " ".join(x for x in (venue, "" if year == "None" else f"({year})") if x)
+            line = f"[{n}] " + ", ".join(x for x in (authors, title, where) if x) + "." + (f" {url}" if url else "") + f" {rest}"
+            found[n] = {"doi": doi, "title": title}
+        out.append(line)
+    return text[:start] + "\n".join(out), found
+
+
+def _search_links(entry: dict, eids: dict) -> list[Token]:
+    links = []
+    if entry["doi"]:
+        links.append(("Crossref", f"https://search.crossref.org/?q={quote(entry['doi'], safe='')}"))
+    if eid := eids.get(entry["doi"].lower()):
+        links.append(("Scopus", f"https://www.scopus.com/record/display.uri?eid={quote(eid, safe='-.')}&origin=resultslist"))
+    title = re.sub(r"[\\*_]", "", entry["title"])
+    links.append(("Google Scholar", f"https://scholar.google.com/scholar?q={quote(title, safe='')}"))
+    start, end = Token("reflinks_open", "span", 1), Token("reflinks_close", "span", -1)
+    return [start, *[t for label, href in links for t in _link(href, label)], end]
+
+
 def _linked(content: str, refs: set[str]) -> list[Token]:
     """O texto com as citações numéricas ligadas à lista de referências e DOI/arXiv ligados à origem."""
     found = []
@@ -156,9 +212,18 @@ def _linked(content: str, refs: set[str]) -> list[Token]:
     for m in _CITES.finditer(content):
         numbers = re.findall(r"\d+", m[1])
         if refs and all(n in refs for n in numbers):
+            runs: list[list[int]] = []
+            for n in sorted({int(x) for x in numbers}):
+                if runs and n == runs[-1][-1] + 1:
+                    runs[-1].append(n)
+                else:
+                    runs.append([n])
             parts = [_text_token("[")]
-            for i, n in enumerate(numbers):
-                parts += ([_text_token(", ")] if i else []) + _link(f"#ref-{n}", n, "cite")
+            for run in runs:  # [1,2] e [1–3]
+                shown = [(run[0], ""), (run[-1], "–")] if len(run) > 2 else [(x, "," if i else "") for i, x in enumerate(run)]
+                for i, (n, joined) in enumerate(shown):
+                    lead = joined if i else ("," if len(parts) > 1 else "")
+                    parts += ([_text_token(lead)] if lead else []) + _link(f"#ref-{n}", str(n), "cite")
             found.append((m.start(), m.end(), [*parts, _text_token("]")]))
     out, at = [], 0
     for start, end, tokens in sorted(found, key=lambda x: x[0]):
@@ -168,7 +233,7 @@ def _linked(content: str, refs: set[str]) -> list[Token]:
     return [*out, _text_token(content[at:])] if out else []
 
 
-def _academic(tokens: list, refs: set[str]) -> None:
+def _academic(tokens: list, refs: set[str], entries: dict, eids: dict) -> None:
     """Âncoras das referências, resumo destacado, citações e identificadores clicáveis."""
     section = ""
     for i, token in enumerate(tokens):
@@ -204,6 +269,8 @@ def _academic(tokens: list, refs: set[str]) -> None:
                     tail, text = [start, _text_token(m[0]), end], text[:m.start()]
             child.content = text
             children += [*head, *(_linked(text, refs) or [child]), *tail]
+        if number in entries:
+            children += _search_links(entries[number], eids)
         token.children = children
 
 
@@ -224,22 +291,94 @@ def _without_repeated_titles(tokens: list) -> list:
     return out
 
 
-def render(text: str, folder: Path) -> str:
+def _plain(text: str) -> str:
+    return re.sub(r"\\(.)", r"\1", _ANCHOR.sub("", text)).replace("**", "").strip()
+
+
+def _numbered(tokens: list, split: str | None) -> tuple[list, list, list, list]:
+    """Numera tabelas e figuras; com `split`, tira as tabelas longas. Devolve (corpo, suplemento, tabelas, figuras)."""
+    body, moved, tables, figures = [], [], [], []
+    label, used, i = "Table", {}, 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.type == "heading_open":
+            label = _plain(tokens[i + 1].content)
+        elif token.type == "paragraph_open" and re.fullmatch(r"\*\*[^*]+\*\*", tokens[i + 1].content.strip()):
+            label = _plain(tokens[i + 1].content)
+        for child in token.children or []:
+            if child.type == "image":
+                child.meta = {"n": len(figures) + 1}
+                figures.append((f"fig-{len(figures) + 1}", f"Fig. {len(figures) + 1}. {child.content}"))
+        if token.type != "table_open":
+            body.append(token)
+            i += 1
+            continue
+        end = next(j for j in range(i, len(tokens)) if tokens[j].type == "table_close")
+        rows = sum(t.type == "tr_open" for t in tokens[i:end]) - 1
+        used[label] = used.get(label, 0) + 1
+        caption = label + (" (continued)" if used[label] > 1 else "")
+        if split and rows > SUPPLEMENT_ROWS:
+            number = f"S{len(moved) + 1}"
+            note = Token("supplement_note", "p", 0)
+            note.meta = {"n": number, "rows": rows, "href": f"{split}#tab-{number}"}
+            body.append(note)
+            tables.append((note.meta["href"], f"Table {number}. {caption}"))
+            token.meta = {"n": number, "caption": caption}
+            moved.append(tokens[i:end + 1])
+        else:
+            number = str(sum(not h.startswith(f"{split}#") for h, _ in tables) + 1)
+            token.meta = {"n": number, "caption": caption}
+            tables.append((f"tab-{number}", f"Table {number}. {caption}"))
+            body += tokens[i:end + 1]
+        i = end + 1
+    return body, moved, tables, figures
+
+
+def _items(entries: list) -> str:
+    return "".join(f'<li><a href="{html.escape(h if "#" in h else "#" + h)}">{html.escape(t)}</a></li>' for h, t in entries)
+
+
+def _page(title: str, body: str, aside: str = "") -> str:
+    main = f"<main>\n{body}</main>"
+    content = f'<div class="page">\n<aside><nav>{aside}</nav></aside>\n{main}\n</div>' if aside else main
+    return (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{html.escape(title)}</title>\n'
+            f"<style>{STYLE}</style>\n</head>\n<body>\n{content}\n</body>\n</html>\n")
+
+
+def _render(text: str, folder: Path, name: str = "", eids: dict | None = None) -> tuple[str, str | None]:
+    """(página, material suplementar ou None). `name`: nome do arquivo sem extensão."""
     md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
     md.use(dollarmath_plugin, allow_space=False, allow_digits=False,
            renderer=lambda content, config: _math(content, config["display_mode"]))
     md.add_render_rule("image", _image(folder))
-    md.add_render_rule("table_open", lambda *a: '<div class="scroll"><table>\n')
-    md.add_render_rule("table_close", lambda *a: "</table></div>\n")
+
+    def table_open(self, tokens, i, options, env):
+        meta = tokens[i].meta
+        return (f'<figure class="table" id="tab-{meta["n"]}"><figcaption><b>Table {meta["n"]}.</b> {html.escape(meta["caption"])}'
+                '</figcaption><div class="scroll"><table>\n')
+
+    def note(self, tokens, i, options, env):
+        meta = tokens[i].meta
+        return (f'<p class="supplement">Table {meta["n"]} ({meta["rows"]} rows) is in the '
+                f'<a href="{meta["href"]}">supplementary material</a>.</p>\n')
+
+    md.add_render_rule("table_open", table_open)
+    md.add_render_rule("table_close", lambda *a: "</table></div></figure>\n")
+    md.add_render_rule("supplement_note", note)
+    for kind, markup in (("check_open", '<span class="check">'), ("check_close", "</span>"),
+                         ("reflinks_open", '<span class="reflinks">'), ("reflinks_close", "</span>")):
+        md.add_render_rule(kind, lambda *a, markup=markup: markup)
     env: dict = {}
     references = _REFS.search(text)
     refs = set(re.findall(r"^\[(\d+)\] ", text[references.end():], re.M)) if references else set()
+    entries: dict = {}
     if refs:
         text = _internal_keys(text)
-    md.add_render_rule("check_open", lambda *a: '<span class="check">')
-    md.add_render_rule("check_close", lambda *a: "</span>")
+        text, entries = _bibliography(text, _REFS.search(text).end())
     tokens = _without_repeated_titles(md.parse(text, env))
-    title, toc = "Report", []
+    title, toc = "Report", []  # toc: [(âncora, título, [(âncora, subtítulo)])]
     for i, token in enumerate(tokens):
         anchored = ""
         if token.type == "heading_open" and (m := _ANCHOR.search(tokens[i + 1].content)):  # "## Título {#ancora}"
@@ -249,36 +388,77 @@ def render(text: str, folder: Path) -> str:
             inline.content = _ANCHOR.sub("", inline.content)
             if inline.children and inline.children[-1].type == "text":
                 inline.children[-1].content = _ANCHOR.sub("", inline.children[-1].content)
-        if token.type == "heading_open" and token.tag in ("h1", "h2"):
-            heading = tokens[i + 1].content
+        if token.type == "heading_open" and token.tag in ("h1", "h2", "h3"):
+            heading = _plain(tokens[i + 1].content)
             if token.tag == "h1" and title == "Report":
                 title = heading
             elif token.tag == "h2":
                 anchor = anchored or f"s{len(toc) + 1}"
                 token.attrSet("id", anchor)
-                toc.append((anchor, re.sub(r"\\(.)", r"\1", heading)))
+                toc.append((anchor, heading, []))
+            elif token.tag == "h3" and toc:
+                anchor = anchored or f"{toc[-1][0]}-{len(toc[-1][2]) + 1}"
+                token.attrSet("id", anchor)
+                toc[-1][2].append((anchor, heading))
         for child in token.children or []:
             if child.type == "link_open":
                 href = str(child.attrGet("href") or "")
                 if (m := re.fullmatch(r"(\w+)\.md(#[\w-]+)?", href)) and m.group(1) in REPORTS:
                     child.attrSet("href", f"{m.group(1)}.html{m.group(2) or ''}")
-    _academic(tokens, refs)
+    _academic(tokens, refs, entries, eids or {})
+    extra = f"{name}-supplement.html" if name in SPLIT else None
+    tokens, moved, tables, figures = _numbered(tokens, extra)
     body = md.renderer.render(tokens, md.options, env)
+    aside = ""
     if len(toc) > 2:
-        nav = "<nav><strong>Contents</strong><ul>" + "".join(
-            f'<li><a href="#{a}">{html.escape(h)}</a></li>' for a, h in toc) + "</ul></nav>\n"
-        end = body.find("</h1>")
-        body = body[:end + 5] + "\n" + nav + body[end + 5:] if end >= 0 else nav + body
-    return (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{html.escape(title)}</title>\n'
-            f"<style>{STYLE}</style>\n</head>\n<body>\n<main>\n{body}</main>\n</body>\n</html>\n")
+        aside = "<strong>Outline</strong><ul>" + "".join(
+            f'<li><a href="#{a}">{html.escape(h)}</a>' + (f"<ul>{_items(sub)}</ul>" if sub else "") + "</li>"
+            for a, h, sub in toc) + "</ul>"
+        aside += f"<strong>Figures</strong><ul>{_items(figures)}</ul>" if figures else ""
+        aside += f"<strong>Tables</strong><ul>{_items(tables)}</ul>" if tables else ""
+        aside += f'<strong><a href="{extra}">Supplementary material</a></strong>' if moved else ""
+    if not moved:
+        return _page(title, body, aside), None
+    parts = [f"<h1>Supplementary material</h1>\n<p>{html.escape(title)}. "
+             f'<a href="{name}.html">Back to the article</a>.</p>\n']
+    for group in moved:
+        parts.append(md.renderer.render(group, md.options, env).replace('href="#ref-', f'href="{name}.html#ref-'))
+    listed = [(h.split("#", 1)[1], t) for h, t in tables if h.startswith(f"{extra}#")]
+    return _page(title, body, aside), _page(f"Supplementary material: {title}", "".join(parts),
+                                            f"<strong>Tables</strong><ul>{_items(listed)}</ul>")
+
+
+def render(text: str, folder: Path) -> str:
+    return _render(text, folder)[0]
+
+
+def _eids(folder: Path) -> dict:
+    """{doi: eid} do banco do projeto (pasta outputs/<estudo>), para o link do Scopus nas referências."""
+    root = folder.parent.parent
+    database = names.database(root)
+    if not names.config(root).is_file() or not database.is_file():
+        return {}
+    try:
+        con = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            return {d.lower(): e for d, e in con.execute("SELECT doi, eid FROM candidates WHERE doi<>'' AND eid<>''")}
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        obs.error("report.eids", e, database=str(database))
+        return {}
 
 
 def write(source: Path) -> Path:
-    """Gera `<nome>.html` ao lado do Markdown e devolve o caminho."""
+    """Gera `<nome>.html` (e `<nome>-supplement.html`, se houver tabelas longas) ao lado do Markdown; devolve o primeiro."""
     path = source.with_suffix(".html")
-    path.write_text(render(source.read_text(), source.parent), encoding="utf-8")
+    page, supplement = _render(source.read_text(), source.parent, source.stem, _eids(source.parent))
+    path.write_text(page, encoding="utf-8")
+    extra = source.with_name(f"{source.stem}-supplement.html")
+    if supplement:
+        extra.write_text(supplement, encoding="utf-8")
+    elif source.stem in SPLIT:
+        extra.unlink(missing_ok=True)  # sobra de uma geração anterior
     return path
 
 

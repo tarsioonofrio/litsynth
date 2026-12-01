@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Relatórios no padrão de revista eletrônica: sumário lateral, tabelas e figuras numeradas, citações em faixas, referências
+  no estilo numérico com links de busca e tabelas longas em material suplementar.
 - Relatórios em HTML com aparência de artigo: citações ligadas às referências, DOI e arXiv clicáveis, códigos internos
   ("P21") trocados pelo número da referência e impressão em A4. Novo `study html` refaz o HTML sem chamar modelos.
 - Licença AGPL-3.0-or-later.

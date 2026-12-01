@@ -567,8 +567,10 @@ nesse modo. Acima de `max_per_paper` o artigo fica pendente.
 **Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
 gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
 
-**Aparência dos relatórios:** o HTML segue o formato de artigo, com citações que levam à referência, DOI e arXiv clicáveis e
-estilo de impressão A4. Ele é gerado a partir dos `.md`: depois de atualizar a ferramenta (ou de editar um `.md`),
+**Aparência dos relatórios:** o HTML segue o formato de artigo de revista eletrônica, com sumário lateral (seções, figuras e
+tabelas), tabelas e figuras numeradas, citações `[1–3,5]` que levam à referência, referências no estilo numérico com DOI, Crossref,
+Scopus e Google Scholar, e impressão em A4. Nas revisões e no mapeamento, tabelas com mais de 30 linhas vão para
+`<relatório>-supplement.html`. Ele é gerado a partir dos `.md`: depois de atualizar a ferramenta (ou de editar um `.md`),
 `study html` refaz todos sem chamar modelos nem mudar o texto.
 
 **Grafo de citações** entre os incluídos: entra no mapeamento e na revisão; `study graph` o (re)gera sozinho em `citations.html`, com

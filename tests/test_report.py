@@ -1,5 +1,6 @@
 """Relatórios em HTML e grafo de citações."""
 import csv
+import re
 import xml.etree.ElementTree as ET
 
 from litsynth import report_html
@@ -103,9 +104,11 @@ def test_citacoes_referencias_e_chaves_internas(tmp_path):
     out = report_html.write(md).read_text()
     body = out.split("</style>")[1]
     assert body.count('<a href="#ref-1" class="cite">1</a>') == 4 and 'href="#ref-2" class="cite"' in body
+    assert '[<a href="#ref-1" class="cite">1</a>,<a href="#ref-2" class="cite">2</a>]' in body
     assert 'id="ref-1"' in body and 'class="ref"' in body and 'class="abstract"' in body and 'class="check"' in body
     assert 'href="https://doi.org/10.1145/12.34(5)"' in body and 'href="https://arxiv.org/abs/2401.01234v2"' in body
-    assert "Silva A. “One”" in body and "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # sem par, fica como está
+    assert "[1] A. Silva, One, V (2025). " in body and ">Crossref</a>" in body and ">Google Scholar</a>" in body and ">Scopus</a>" not in body
+    assert "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # sem par, fica como está
     assert body.count("Introduction</h") == 1 and "Fused units</h3>" in body and "see P22" in body
     assert md.read_text().count("P21 reports") == 1  # o Markdown não muda
     assert report_html.rebuild(tmp_path) == [tmp_path / "review.html"]
@@ -117,3 +120,33 @@ def test_chaves_soltas_viram_citacao_na_redacao():
     text = "## Units (P3)\nP3 beats [@P4; @P3] on a Tesla P4.\n| P4 (5.0) | P3 |\n"
     got = survey.bare_keys(text, {"P3": 1, "P4": 1})
     assert got == "## Units\n[@P3] beats [@P4; @P3] on a Tesla P4.\n| [@P4] (5.0) | P3 |\n"
+
+
+def test_sumario_legendas_faixas_e_material_suplementar(tmp_path):
+    (tmp_path / "lit-review.toml").write_text("")
+    from litsynth.db import connect
+
+    con = connect(tmp_path / "lit-review.db")
+    con.execute("INSERT INTO candidates(title,doi,eid,source) VALUES('One','10.1/A','2-s2.0-1','x')")
+    con.commit()
+    con.close()
+    out = tmp_path / "outputs" / "main"
+    (out / "figures").mkdir(parents=True)
+    (out / "figures" / "years.svg").write_text("<svg/>")
+    refs = "\n\n".join(f"[{i}] Silva A.; Kim J.J.. “One”. V (2025). doi:10.1/{'a' if i == 1 else i}. Reference check: ok." for i in range(1, 6))
+    big = "| Study | X |\n|---|---|\n" + "".join(f"| [{1 + i % 5}] | v |\n" for i in range(31))
+    md = out / "review.md"
+    md.write_text("# T\n\n## A\n\nSee [1, 2, 3, 5] and [4, 5].\n\n![Per year](figures/years.svg)\n\n## B\n\n### Small\n\n| a |\n|---|\n| 1 |\n\n"
+                  f"### Study quality\n\n{big}\n## C\n\n## References\n\n{refs}\n")
+    page = report_html.write(md).read_text().split("</style>")[1]
+    extra = (out / "review-supplement.html").read_text().split("</style>")[1]
+    flat = re.sub(r"<[^>]+>", "", page)
+    assert "See [1–3,5] and [4,5]." in flat and "A. Silva, J.J. Kim, One, V (2025). https://doi.org/10.1/a" in flat
+    assert '<aside><nav><strong>Outline</strong>' in page and 'href="#s2-1">Small</a>' in page
+    assert "<b>Fig. 1.</b> Per year" in page and "<b>Table 1.</b> Small" in page and "<b>Table S1.</b>" not in page
+    assert 'href="review-supplement.html#tab-S1"' in page and "(31 rows)" in page
+    assert "<b>Table S1.</b> Study quality" in extra and 'href="review.html#ref-1"' in extra and 'href="#ref-' not in extra
+    assert "scopus.com/record/display.uri?eid=2-s2.0-1" in page
+    md.write_text("# T\n\n## A\n\ntext\n")
+    report_html.write(md)
+    assert not (out / "review-supplement.html").exists()
