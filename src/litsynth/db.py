@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS model_changes(id INTEGER PRIMARY KEY, ts TEXT DEFAULT
   reason TEXT);
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 -- /ask: vetores de resumos e parágrafos (pelo hash do texto) e perguntas feitas, fora do histórico do chat
+-- referências de todo o levantamento, buscadas em lote para o panorama (não mudam o estudo)
+CREATE TABLE IF NOT EXISTS batch_refs(candidate_id INTEGER, source TEXT, data TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(candidate_id, source));
 CREATE TABLE IF NOT EXISTS text_vecs(sha TEXT, model TEXT, embedding BLOB, PRIMARY KEY(sha, model));
 CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, study TEXT, question TEXT, guidance TEXT,
   reply TEXT, sources TEXT);

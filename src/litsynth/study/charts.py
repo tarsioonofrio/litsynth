@@ -84,11 +84,15 @@ def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
     half = (rings[-1][0] if rings else 0) + 150
     at: dict = {}
     angle: dict = {}
+    beside: dict = {}
+    for a, b, _ in edges:
+        beside.setdefault(a, []).append(b)
+        beside.setdefault(b, []).append(a)
     for number, (radius, ring) in enumerate(rings):
         step = math.tau / len(ring)
 
         def wanted(n):  # direção média dos vizinhos já colocados, para encurtar as setas
-            near = [angle[o] for a, b, _ in edges for me, o in ((a, b), (b, a)) if me == n["id"] and o in angle]
+            near = [angle[o] for o in beside.get(n["id"], ()) if o in angle]
             if not near:
                 return None
             return math.atan2(sum(map(math.sin, near)), sum(map(math.cos, near))) % math.tau
@@ -107,9 +111,27 @@ def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
     return half, at
 
 
-def citations(nodes: list[dict], edges: list[tuple]) -> str:
-    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas."""
-    half, at = layout(nodes, edges)
+def spiral(nodes: list[dict]) -> tuple[float, dict]:
+    """Como `layout`, para grafos grandes: espiral compacta (girassol) com os mais citados no centro; cada círculo ocupa
+    uma área proporcional ao seu tamanho, sem anéis vazios entre níveis de citação."""
+    biggest = max([n["cited"] for n in nodes] + [1])
+    order = sorted(nodes, key=lambda n: (-n["cited"], -n["cites"], n["id"]))
+    placed, area = [], 0.0
+    for i, n in enumerate(order):
+        r = 7 + 27 * math.sqrt(n["cited"] / biggest) if n["cited"] else 6
+        room = (r + 9) ** 2 * 1.5
+        radius = math.sqrt(area + room / 2) if i else 0.0
+        area += room
+        placed.append((radius, i * math.pi * (3 - math.sqrt(5)), r, n))
+    half = (placed[-1][0] if placed else 0) + 60
+    return half, {n["id"]: (half + d * math.cos(t), half + d * math.sin(t), r, t % math.tau, n) for d, t, r, n in placed}
+
+
+def citations(nodes: list[dict], edges: list[tuple], large: bool = False) -> str:
+    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas.
+    `large`: grafo de todo o levantamento (espiral; nomes só nos mais citados)."""
+    half, at = spiral(nodes) if large else layout(nodes, edges)
+    named = {n["id"] for n in sorted(nodes, key=lambda n: (-n["cited"], n["id"]))[:25]}
     body = ['<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
             '<path d="M0 0L8 4L0 8z" fill="#7a8791"/></marker></defs>', _text(10, 20, "Citation graph", extra=' font-weight="bold"')]
     for a, b, _ in edges:
@@ -124,6 +146,8 @@ def citations(nodes: list[dict], edges: list[tuple]) -> str:
         body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{"#cfe0ee" if n["cited"] else "#eef1f3"}" '
                     f'stroke="{BLUE}"{dash}><title>{escape(n["key"])}: cited by {n["cited"]}</title></circle>')
         label = textwrap.shorten(n["key"], 30, placeholder="…")
+        if large and n["id"] not in named:
+            continue
         if n["cited"]:  # número dentro do círculo, chave embaixo
             body += [_text(f"{x:.1f}", f"{y + 4:.1f}", n["cited"], "middle"),
                      _text(f"{x:.1f}", f"{y + r + 13:.1f}", label, "middle", halo)]
@@ -173,8 +197,24 @@ def theme_map(title: str, points: list, groups: list[str]) -> str:
     return _svg(900, height, body)
 
 
+def threshold(nodes: list[dict], most: int = 150) -> int:
+    """Menor número de citações que deixa no máximo `most` registros à mostra de início."""
+    for least in range(0, max([n["cited"] for n in nodes] + [0]) + 1):
+        if sum(n["cited"] >= least for n in nodes) <= most:
+            return least
+    return 1
+
+
+def shown_graph(spec: dict) -> tuple[list[dict], list[tuple]]:
+    nodes = [n for n in spec["nodes"] if n["cited"] >= spec["least"]]
+    ids = {n["id"] for n in nodes}
+    return nodes, [(a, b, []) for a, b in spec["edges"] if a in ids and b in ids]
+
+
 def from_spec(spec: dict) -> str:
     """O SVG de uma figura descrita em dados (as do panorama)."""
+    if spec["kind"] == "graph":  # a imagem parada mostra só os mais citados; o resto fica para a versão interativa
+        return citations(*shown_graph(spec), large=True)
     if spec["kind"] == "bars":
         return bars(spec["title"], [(label, len(ids)) for label, ids in spec["rows"]])
     if spec["kind"] == "bubbles":

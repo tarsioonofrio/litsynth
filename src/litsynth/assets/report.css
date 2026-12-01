@@ -115,6 +115,20 @@ div.figure { text-align: left; }
 .theme-key[aria-pressed="true"] { border-color: #191919; background: var(--soft); }
 .theme-key .key { width: .7rem; height: .7rem; border-radius: 50%; background: var(--theme); }
 
+/* grafo de todo o levantamento */
+.graph.network .node .dot { fill: var(--theme, #eef1f3); fill-opacity: .8; stroke: #fff; }
+.graph.network .count { paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.graph .below { display: none; }
+.graph.network .edge { stroke-opacity: .09; }
+.graph.network .node .dot { stroke-width: 1; }
+.graph.network .node.on .dot, .graph.network .node.is-out .dot, .graph.network .node.is-in .dot { stroke-width: 3; }
+.graph.network .node.on .dot { stroke: #191919; } .graph.network .node.is-out .dot { stroke: #e05f17; }
+.graph.network .node.is-in .dot { stroke: #2370cd; }
+.viz-colours { display: contents; }
+.viz-legend .theme-dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--theme); }
+.viz-colours > span:last-child { margin-right: 1rem; }
+.viz-least { vertical-align: middle; width: 9rem; }
+
 /* tabelas */
 .table-tools { display: flex; gap: .7rem; align-items: center; font: .78rem system-ui, sans-serif; color: #555d66; }
 th.sortable { cursor: pointer; } th.sortable:hover { background: var(--soft); }

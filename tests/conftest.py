@@ -31,6 +31,8 @@ def _isolado(monkeypatch, tmp_path):
     monkeypatch.setattr(snowball, "PRIMARY", {})  # os testes do Scopus no snowballing o religam com dados falsos
     monkeypatch.setattr(snowball, "RETRY_WAITS", ())
     monkeypatch.setattr(snowball, "SOURCES", {"semanticscholar": lambda *a: [], "openalex": lambda *a: []})
+    from litsynth.study import refs
+    monkeypatch.setattr(refs, "FETCH", {})  # os testes do panorama o religam com dados falsos
 
     def no_cli(args):
         raise OSError("testes não consultam os programas da máquina")

@@ -88,7 +88,11 @@ class Figures:
         for n in nodes:
             n["cites"] = out[n["id"]]
             n["listed"] = escape(n["key"]) not in unlisted
-        half, at = charts.layout(nodes, edges)
+        return self._network(nodes, edges)
+
+    def _network(self, nodes: list[dict], edges: list[tuple], colors: dict | None = None) -> str:
+        """Grafo circular interativo. `colors` (panorama): temas, resultados da seleção e o mínimo de citações inicial."""
+        half, at = charts.spiral(nodes) if colors else charts.layout(nodes, edges)
         size = max(round(2 * half), 260)
         cid = f"c{len(self.charts) + 1}"
         body = ['<defs>' + "".join(
@@ -107,9 +111,16 @@ class Figures:
             ident = self._study(n["id"], n)
             kind = " ".join(k for k, on in (("node", True), ("cited", n["cited"]), ("lone", n["id"] not in linked),
                                             ("unlisted", not n["listed"])) if on)
+            extra = f' data-cited="{n["cited"]}"'
+            if colors:
+                if n["theme"] is not None:
+                    extra += f' data-theme="{n["theme"] % 8}"'
+                extra += f' data-outcome="{n["outcome"] % 8}"' 
             label = escape(textwrap.shorten(n["key"], 30, placeholder="…"))
             name = escape(f'{n["key"]}: {n["title"]}. Cited by {n["cited"]} and cites {n["cites"]} studies in this set.')
-            if n["cited"]:
+            if colors and not n["cited"]:
+                text = (f'<text class="label minor" x="{_n(x)}" y="{_n(y + r + 11)}" text-anchor="middle">{label}</text>')
+            elif n["cited"]:
                 text = (f'<text class="count" x="{_n(x)}" y="{_n(y + 4)}" text-anchor="middle">{n["cited"]}</text>'
                         f'<text class="label" x="{_n(x)}" y="{_n(y + r + 13)}" text-anchor="middle">{label}</text>')
             else:  # chave na direção do raio, para fora
@@ -118,17 +129,29 @@ class Figures:
                 text = (f'<text class="label minor" x="{_n(lx)}" y="{_n(ly)}" text-anchor="{"end" if left else "start"}" '
                         f'dominant-baseline="middle" transform="rotate({_n(deg - 180 if left else deg)} {_n(lx)} {_n(ly)})">'
                         f'{label}</text>')
-            body.append(f'<g class="{kind}" data-id="{ident}" data-x="{_n(x)}" data-y="{_n(y)}" tabindex="0" role="button" '
+            tab = 0 if not colors else -1  # milhares de nós não entram na ordem do teclado: use a busca
+            body.append(f'<g class="{kind}" data-id="{ident}"{extra} data-x="{_n(x)}" data-y="{_n(y)}" tabindex="{tab}" role="button" '
                         f'aria-label="{name}"><circle class="hit" cx="{_n(x)}" cy="{_n(y)}" r="{_n(max(r + 3, 10))}"/>'
                         f'<circle class="dot" cx="{_n(x)}" cy="{_n(y)}" r="{_n(r)}"/>{text}</g>')
         body.append("</g>")
         self.charts[cid] = {"kind": "graph", "size": size, "edges": [[a, b] for a, b, _ in edges]}
         lone = len(nodes) - len(linked)
-        return (f'<div class="viz graph" data-chart="{cid}">'
+        controls, paint = "", ""
+        if colors:
+            self.charts[cid] |= {"themes": colors["themes"], "outcomes": colors["outcomes"]}
+            most = max(n["cited"] for n in nodes)
+            controls = (f'<label>Cited at least <input type="range" class="viz-least" min="0" max="{most}" value="{colors["least"]}">'
+                        f' <output class="viz-shown"></output></label>'
+                        '<label>Colour by <select class="viz-colour">'
+                        + ('<option value="theme">theme</option>' if colors["themes"] else "")
+                        + '<option value="outcome">selection outcome</option></select></label>')
+            paint = " network"
+        return (f'<div class="viz graph{paint}" data-chart="{cid}">'
                 '<div class="viz-tools js-only">'
                 '<input type="search" class="viz-search" placeholder="Search author, title or year" aria-label="Search studies">'
                 '<span class="viz-found" aria-live="polite"></span>'
                 + (f'<label><input type="checkbox" class="viz-linked"> Hide {lone} unlinked</label>' if lone and linked else "")
+                + controls
                 + '<span class="viz-buttons"><button type="button" data-act="out" title="Zoom out (−)">−</button>'
                 '<button type="button" data-act="in" title="Zoom in (+)">+</button>'
                 '<button type="button" data-act="fit" title="Show the whole graph (0)">Reset</button>'
@@ -138,7 +161,8 @@ class Figures:
                 + "".join(body) +
                 '</svg><div class="viz-hint js-only" aria-hidden="true">Click the graph, then scroll to zoom · drag to move</div>'
                 '<div class="viz-panel" hidden></div></div>'
-                '<div class="viz-legend"><span><i class="key node-key"></i>number = citations received in this set</span>'
+                '<div class="viz-legend"><span class="viz-colours"></span>'
+                '<span><i class="key node-key"></i>number = citations received in this set</span>'
                 '<span><i class="key dash-key"></i>no reference list</span>'
                 '<span class="js-only"><i class="key out-key"></i>cites</span>'
                 '<span class="js-only"><i class="key in-key"></i>cited by (selected study)</span></div></div>')
@@ -152,6 +176,9 @@ class Figures:
             return None
         if spec["kind"] == "map":
             return self._map(spec)
+        if spec["kind"] == "graph":
+            edges = [(a, b, []) for a, b in spec["edges"]]
+            return self._network([dict(n) for n in spec["nodes"]], edges, spec)
         if spec["kind"] == "bars":
             total = len({i for _, ids in spec["rows"] for i in ids})
             return self._bars(spec["title"], [(label, ids, None) for label, ids in spec["rows"]], total)

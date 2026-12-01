@@ -5,7 +5,7 @@ import json
 import pytest
 
 from litsynth import report_html
-from litsynth.study import commands, guide, landscape
+from litsynth.study import commands, guide, landscape, refs
 
 from test_ask import fake_embed
 from test_guide import CFG
@@ -115,3 +115,78 @@ def test_homonimos_separados_e_plural_junto(world):
     names = [r[0] for r in json.loads((path.parent / "figures" / f"{path.stem}-authors.json").read_text())["rows"]]
     assert "Wang Z. (Example University)" in names and "Wang Z. (not identified)" in names
     assert landscape.terms("LLMs and neural networks analysis") >= {"llm", "neural network", "analysis"}
+
+
+def fake_refs(rows):
+    """2 e 3 citam o 1; todos citam um trabalho de fora."""
+    seed = {"title": "Seed paper about softmax units", "doi": "10.1/seed", "year": 2023}
+    outside = {"title": "A classic work everybody cites", "year": 2017, "doi": "10.5/classic"}
+    return {r["id"]: {"refs": [*([] if r["id"] == 1 else [seed]), outside]} for r in rows}
+
+
+def test_rede_de_citacoes_de_todo_o_levantamento(world, monkeypatch):
+    root, con, p = world
+    asked = []
+
+    def source(rows):
+        asked.append(len(rows))
+        return fake_refs(rows)
+
+    monkeypatch.setattr(refs, "FETCH", {"semanticscholar": (source, 100)})
+    before = con.execute("SELECT count(*) FROM candidates").fetchone()[0]
+    scope = "base" if p.queries else "snowball"
+    path = landscape.build(con, root, "main", p, scope, lambda s: None)
+    text = path.read_text()
+    assert "## Citation network" in text and "2 citation links between 3 of the 3 records" in text
+    assert "A classic work everybody cites" in text and "cited by several records" in text
+    page = path.with_suffix(".html").read_text()
+    assert 'class="viz graph network"' in page and page.count('class="edge"') == 2 and 'class="viz-least"' in page
+    landscape.build(con, root, "main", p, scope, lambda s: None)
+    assert asked == [3] and con.execute("SELECT count(*) FROM candidates").fetchone()[0] == before
+
+
+def test_base_que_falha_e_declarada_e_pedida_de_novo(world, monkeypatch):
+    root, con, p = world
+    down = {"on": True}
+
+    def source(rows):
+        if down["on"]:
+            raise RuntimeError("429")
+        return fake_refs(rows)
+
+    monkeypatch.setattr(refs, "FETCH", {"openalex": (lambda rows: {}, 50), "semanticscholar": (source, 100)})
+    scope = "base" if p.queries else "snowball"
+    said = []
+    path = landscape.build(con, root, "main", p, scope, said.append)
+    assert "No citation link" in path.read_text() and any("parou em 0" in s for s in said)
+    down["on"] = False
+    assert "2 citation links" in landscape.build(con, root, "main", p, scope, said.append).read_text()
+
+
+def test_lote_grande_demais_e_dividido(monkeypatch):
+    sizes = []
+
+    class Reply:
+        status_code = 200
+
+        def __init__(self, n):
+            self.n = n
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"references": [{"title": "x"}] * (5000 if self.n > 1 else 3)}] * self.n
+
+    def request(method, path, json, **kw):
+        sizes.append(len(json["ids"]))
+        return Reply(len(json["ids"]))
+
+    monkeypatch.setattr(refs.semanticscholar, "_request", request)
+    got = refs.semantic_scholar([{"id": i, "doi": f"10.1/{i}", "arxiv_id": None} for i in range(4)])
+    assert sizes == [4, 2, 1, 1, 2, 1, 1] and len(got) == 4 and len(got[0]["refs"]) == 3
+
+
+def test_sobrenome_nas_duas_grafias():
+    assert [landscape.family(x) for x in ("Xiao G.; Lin J.", "Guangxuan Xiao; Ji Lin", "Van Der Berg J.-P.", "", None)] == \
+        ["Xiao", "Xiao", "Van Der Berg", "?", "?"]

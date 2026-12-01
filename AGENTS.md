@@ -58,8 +58,9 @@
 - Resultado de cada estudo (pedido do usuário, 01/12/2026): o `/auto` para depois da busca, das triagens, do snowballing e do
   mapeamento (`Guide.milestone`), mostra o resultado e a pessoa decide para onde ir, também no modo autônomo. Panorama em
   `study/landscape.py`: tudo o que cada parte devolveu, calculado pelo código, com a cobertura declarada; bases e snowballing
-  separados. Figuras novas gravam os dados em `figures/<nome>.json`. Aprovado e ainda não feito (segunda entrega): grafo de
-  citações de todo o levantamento (listas em lote pelo OpenAlex, completadas pelo Semantic Scholar).
+  separados. Figuras novas gravam os dados em `figures/<nome>.json`. A rede de citações de todo o conjunto (`study/refs.py`) busca
+  as listas em lote (Semantic Scholar e OpenAlex) para `batch_refs`, sem mudar o estudo; falha de uma base é declarada no
+  relatório. O grafo grande usa espiral (`charts.spiral`): os anéis do grafo dos incluídos não servem para milhares de nós.
 - `/ask` (pedido do usuário, 01/12/2026; `study/ask.py`): o Candidate responde, o Advisor só orienta a busca e não recebe texto
   de artigos nem a resposta (tabela `asks`, fora de `chat`): não juntar isso ao histórico dele. Citação literal conferida pelo
   código; relatório é texto gerado, não evidência; resumo só serve para achar artigos. `--check` é opcional.

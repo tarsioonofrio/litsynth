@@ -92,6 +92,9 @@
     for (const [a, b] of chart.edges) { cites.get(String(a)).push(String(b)); citedBy.get(String(b)).push(String(a)); }
     const prefix = box.dataset.chart;
     const full = { x: 0, y: 0, w: chart.size, h: chart.size };
+    const points = Array.from(nodes, ([id, n]) => ({ id, n, x: Number(n.dataset.x), y: Number(n.dataset.y),
+      r: Number($(".dot", n).getAttribute("r")) }));
+    const hidden = (n) => n.classList.contains("below") || (n.classList.contains("lone") && svg.classList.contains("only-linked"));
     const hubs = Array.from(nodes).filter(([, n]) => n.classList.contains("cited"))
       .sort((a, b) => citedBy.get(b[0]).length - citedBy.get(a[0]).length)
       .map(([, n]) => ({ n, x: Number(n.dataset.x), y: Number(n.dataset.y), r: Number($(".dot", n).getAttribute("r")),
@@ -100,8 +103,8 @@
 
     // enquadramento: o menor quadrado com todos os estudos à mostra
     function framed() {
-      const lone = $(".viz-linked", box)?.checked;
-      const shown = Array.from(nodes.values()).filter((n) => !(lone && n.classList.contains("lone")));
+      let shown = points.filter((p) => !hidden(p.n)).map((p) => p.n);
+      if (!shown.length) shown = Array.from(nodes.values());
       const xs = shown.map((n) => Number(n.dataset.x)), ys = shown.map((n) => Number(n.dataset.y));
       const left = Math.min(...xs), right = Math.max(...xs), above = Math.min(...ys), below = Math.max(...ys);
       const w = Math.max(right - left, below - above, 160) + 110;
@@ -112,7 +115,12 @@
     function labels(scale) {
       const px = Math.max(11, Math.min(14, 12 * scale));
       const taken = hubs.map((h) => ({ x: (h.x - h.r) * scale, y: (h.y - h.r) * scale, w: 2 * h.r * scale, h: 2 * h.r * scale, of: h }));
+      const seen = svg.viewBox.baseVal;
+      let tried = 0;
       for (const h of hubs) {
+        const away = h.x < seen.x - 100 || h.x > seen.x + seen.width + 100 || h.y < seen.y - 100 || h.y > seen.y + seen.height + 100;
+        if (hidden(h.n) || away || tried > 250) { h.n.classList.add("crowded"); continue; }  // grafos grandes: só o que se vê
+        tried += 1;
         const size = px / scale;
         h.label.style.fontSize = `${size}px`;
         h.label.setAttribute("y", h.y + h.r + size);
@@ -125,6 +133,8 @@
         if (free) taken.push({ x, y, w, h: px });
       }
     }
+
+    if (chart.themes) for (const e of edges) e.removeAttribute("marker-end");
 
     function apply() {
       svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
@@ -166,7 +176,8 @@
         const out = e.dataset.a === id, into = e.dataset.b === id;
         e.classList.toggle("out", out);
         e.classList.toggle("in", into);
-        const arrow = out ? "out" : into ? "in" : id === null ? "all" : null;  // sem ponta solta nas apagadas
+        // sem ponta solta nas apagadas; no grafo grande as setas só aparecem no estudo escolhido
+        const arrow = out ? "out" : into ? "in" : id === null && !chart.themes ? "all" : null;
         if (arrow) e.setAttribute("marker-end", `url(#${prefix}-${arrow})`);
         else e.removeAttribute("marker-end");
         if (out || into) e.parentNode.append(e);  // por cima das outras
@@ -195,10 +206,17 @@
       return part;
     }
 
+    // tema e resultado da seleção (grafo de todo o levantamento)
+    function kind(id) {
+      const d = nodes.get(id).dataset;
+      return [chart.themes?.[d.theme], chart.outcomes?.[d.outcome]].filter(Boolean).join(" · ");
+    }
+
     function card(id) {
       const s = studies[id], content = el("div");
       content.append(reference(s, false), el("div", "ref-counts", chart.map ? chart.groups[Number(nodes.get(id).dataset.g)]
         : `Cited by ${citedBy.get(id).length} · cites ${cites.get(id).length} (within this set)`));
+      if (kind(id)) content.append(el("div", "ref-counts", kind(id)));
       if (citedBy.get(id).length) content.append(group("Cited by", citedBy.get(id), 5));
       if (cites.get(id).length) content.append(group("Cites", cites.get(id), 5));
       if (nodes.get(id).classList.contains("unlisted")) content.append(el("div", "ref-counts", "Reference list not available."));
@@ -206,6 +224,7 @@
     }
 
     function pin(id, move) {
+      if (id !== null) nodes.get(id).classList.remove("below");  // escolhido pela busca ou pela lista: aparece
       pinned = id;
       hovered = null;
       highlight(id);
@@ -217,6 +236,7 @@
       close.addEventListener("click", () => pin(null));
       const pick = (other) => pin(other, true);
       panel.replaceChildren(close, reference(studies[id], true));
+      if (kind(id)) panel.append(el("div", "ref-counts", kind(id)));
       if (chart.map) panel.append(el("div", "ref-counts", chart.groups[Number(nodes.get(id).dataset.g)]));
       else panel.append(group("Cited by", citedBy.get(id), Infinity, pick), group("Cites", cites.get(id), Infinity, pick));
       if (nodes.get(id).classList.contains("unlisted")) panel.append(el("div", "ref-counts", "Reference list not available."));
@@ -230,13 +250,12 @@
     // o estudo mais perto do ponteiro: de longe os círculos são pequenos demais para acertar em cheio
     function nearest(e) {
       const reach = e.pointerType === "touch" ? 24 : chart.map ? 8 : 12;
-      const lone = svg.classList.contains("only-linked");
+      const at = point(e.clientX, e.clientY), scale = svg.getScreenCTM().a;
       let best = null, gap = Infinity;
-      for (const [id, n] of nodes) {
-        if (lone && n.classList.contains("lone")) continue;
-        const r = n.querySelector(".dot").getBoundingClientRect();
-        const d = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) - r.width / 2;
-        if (d < gap) { gap = d; best = id; }
+      for (const p of points) {
+        if (hidden(p.n)) continue;
+        const d = (Math.hypot(at.x - p.x, at.y - p.y) - p.r) * scale;
+        if (d < gap) { gap = d; best = p.id; }
       }
       return gap <= reach ? best : e.target.closest(".node")?.dataset.id ?? null;
     }
@@ -392,6 +411,42 @@
     });
     const linked = $(".viz-linked", box);
     if (linked) linked.addEventListener("change", () => { svg.classList.toggle("only-linked", linked.checked); fit(); });
+
+    // grafo de todo o levantamento: mínimo de citações à mostra e o que a cor indica
+    const least = $(".viz-least", box), colour = $(".viz-colour", box);
+    if (least) {
+      const filterCited = () => {
+        const min = Number(least.value);
+        let shown = 0;
+        for (const p of points) {
+          const below = Number(p.n.dataset.cited) < min;
+          p.n.classList.toggle("below", below);
+          shown += below ? 0 : 1;
+        }
+        for (const e of edges) {
+          e.classList.toggle("below", nodes.get(e.dataset.a).classList.contains("below")
+            || nodes.get(e.dataset.b).classList.contains("below"));
+        }
+        $(".viz-shown", box).textContent = `${min} — ${shown} of ${points.length} shown`;
+        fit();
+      };
+      least.addEventListener("input", filterCited);
+      const paint = () => {
+        const key = colour.value, names = key === "theme" ? chart.themes : chart.outcomes;
+        for (const p of points) {
+          p.n.setAttribute("class", `${p.n.getAttribute("class").replace(/ ?\bg\d\b/g, "")}${
+            p.n.dataset[key] === undefined ? "" : ` g${p.n.dataset[key]}`}`);
+        }
+        $(".viz-colours", box).replaceChildren(...names.map((name, i) => {
+          const item = el("span");
+          item.append(el("i", `key theme-dot g${i % 8}`), document.createTextNode(name));
+          return item;
+        }));
+      };
+      colour.addEventListener("change", paint);
+      paint();
+      filterCited();
+    }
 
     if (window.ResizeObserver) new ResizeObserver(apply).observe(stage);
     window.addEventListener("beforeprint", () => { pin(null); fit(); svg.classList.remove("far"); });

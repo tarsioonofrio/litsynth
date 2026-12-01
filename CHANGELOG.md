@@ -5,6 +5,8 @@ Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-rev
 ## Não lançado
 - Panorama de cada parte do levantamento (`study explore`, `/open panorama`) com tabelas, gráficos interativos e mapa de temas, e
   parada no `/auto` depois da busca, da triagem, do snowballing e do mapeamento para decidir para onde seguir.
+- No panorama, rede de citações de todo o levantamento: grafo interativo, citações entre temas, mais citados fora da seleção e
+  trabalhos que a busca não trouxe.
 - Novo `/ask` (`litsynth ask`): perguntas sobre os artigos incluídos, respondidas pelo Candidate com orientação do Advisor, a
   partir de trechos recuperados por embeddings, com citações literais conferidas pelo código e `--check` para o Reviewer.
 - Relatórios interativos: no grafo de citações, referências ao passar o mouse, painel com quem cita e o que é citado, zoom,

@@ -18,10 +18,13 @@ import httpx
 import numpy as np
 
 from .. import obs, report_html
-from . import charts, screen, search, select
+from . import charts, refs, screen, search, select
 from .ask import _cached
 from .protocol import Protocol, folder
 
+# sobras do PDF que as bases às vezes devolvem como se fossem uma referência
+_NOT_A_TITLE = re.compile(r"license agreement|restrictions apply|authorized licensed|this paper is included|downloaded on|"
+                          r"all rights reserved", re.I)
 SCOPES = {"base": "database search", "snowball": "snowballing"}
 TOP = 15
 GROUPS = 8  # no máximo: é o que a paleta distingue, sempre com o número do tema junto
@@ -323,6 +326,79 @@ def summary(out: Path, scope: str) -> list[str]:
     return lines
 
 
+def family(authors: str | None) -> str:
+    """Sobrenome do primeiro autor: "Xiao G." (Scopus) e "Guangxuan Xiao" (arXiv) dão "Xiao"."""
+    words = str(authors or "").split(";")[0].split()
+    if not words:
+        return "?"
+    if len(words) > 1 and re.fullmatch(r"(?:-?[^\W\d_]{1,2}\.)+", words[-1]):
+        return " ".join(words[:-1])
+    return words[-1]
+
+
+def _citations(con, study: str, p: Protocol, d: "_Doc", rows: list[dict], groups, labels: list[str], say) -> None:
+    """A rede de citações de todo o conjunto: grafo, citações entre temas, mais citados e o que ficou de fora."""
+    L = d.lines
+    problems = refs.collect(con, rows, say)
+    g = refs.network(con, study, rows)
+    n = len(rows)
+    L += ["## Citation network", ""]
+    if not g["edges"]:
+        L += ["No citation link between these records was found (reference lists obtained for "
+              f"{len(g['listed'])} of {n}).", *(["", "Some databases failed; run `litsynth study explore` again."]
+                                                if problems else []), ""]
+        return
+    theme = {} if groups is None else {r["id"]: int(x) for r, x in zip(rows, groups)}
+    cited, citing = Counter(b for _, b in g["edges"]), Counter(a for a, _ in g["edges"])
+    linked = set(cited) | set(citing)
+    outcomes = [o for o, _ in Counter(r["fate"] for r in rows).most_common()]
+    by = {r["id"]: r for r in rows}
+    sources = ", ".join(refs.NAMES.get(s, s.capitalize()) for s in g["sources"])
+    L += [f"{len(g['edges'])} citation links between {len(linked)} of the {n} records (data from {sources}). Reference lists "
+          f"were obtained for {len(g['listed'])} records; recent preprints are often missing them, so an absent link proves "
+          "nothing. Counts are internal to this set and are not a measure of quality.", "",
+          *([f"> **Incomplete:** {'; '.join(_cell(x, 200) for x in problems)}. Run `litsynth study explore` again.", ""]
+            if problems else [])]
+    nodes = [{"id": r["id"], "key": f"{family(r['authors'])} {r['year'] or ''}".strip(), "title": r["title"], "year": r["year"], "doi": r["doi"], "cited": cited[r["id"]],
+              "cites": citing[r["id"]], "listed": r["id"] in g["listed"], "theme": theme.get(r["id"]),
+              "outcome": outcomes.index(r["fate"])} for r in rows if r["id"] in linked]
+    d.figure("citations", {"kind": "graph", "title": "Citation network", "nodes": nodes, "edges": [list(e) for e in g["edges"]],
+                           "themes": labels, "outcomes": outcomes, "least": charts.threshold(nodes)})
+    L += ["The most cited records are at the center. Use the control above the graph to show records with fewer citations, and "
+          "colour them by theme or by what the selection did with them.", ""]
+    if theme:
+        between = Counter((theme[a], theme[b]) for a, b in g["edges"])
+        ids = {i: label for i, label in enumerate(labels)}
+        d.bubbles("citations-between-themes", "Citing theme (rows) and cited theme (columns)", labels,
+                  [f"T{i + 1}" for i in ids],
+                  {(ids[a], f"T{b + 1}"): sorted({x for x, y in g["edges"] if theme[x] == a and theme[y] == b})
+                   for a, b in between})
+        L += ["Each bubble counts the records of the row theme that cite at least one record of the column theme.", ""]
+    top = sorted((i for i in cited), key=lambda i: (-cited[i], i))
+    left = [i for i in top if by[i]["fate"] not in ("included", "outside years")][:20]  # o que ainda dá para mudar
+
+    def table(chosen: list[int]) -> list[str]:
+        return _table(["Cited by", "Year", "Title", "Theme", "Outcome"],
+                      [[cited[i], by[i]["year"] or "—", by[i]["title"], f"T{theme[i] + 1}" if i in theme else "—", by[i]["fate"]]
+                       for i in chosen])
+
+    L += ["### Most cited within this set", "", *table(top[:20])]
+    if left and any(r["fate"] == "included" for r in rows):
+        L += ["### Cited within this set, in the year range, but not included", "",
+              "Worth a look before closing the selection.", "", *table(left)]
+    works = [(w, c) for w, c in g["outside"] if w["year"] and not _NOT_A_TITLE.search(w["title"])]
+    inside = [(w, c) for w, c in works if screen.in_years(p, w["year"])]
+    older = [(w, c) for w, c in works if not screen.in_years(p, w["year"])]
+    for title, why, found in (
+            ("### Not retrieved by this search, in the year range, cited by several records",
+             "Candidates for known papers, snowballing seeds or a missing search term.", inside),
+            ("### Outside the year range, cited by several records",
+             "Earlier work this literature builds on; excluded by the year range.", older)):
+        if found:
+            L += [title, "", why, "", *_table(["Cited by", "Year", "Title"],
+                                              [[c, w["year"] or "—", w["title"]] for w, c in found[:20]])]
+
+
 def build(con, root: Path, study: str, p: Protocol, scope: str, say=print) -> Path | None:
     rows = collect(con, root, study, p, scope)
     if not rows:
@@ -430,6 +506,8 @@ def build(con, root: Path, study: str, p: Protocol, scope: str, say=print) -> Pa
     L += (["| Citations | Year | Title | Outcome |", "|---|---|---|---|",
            *(f"| {r['citations']} | {r['year'] or '—'} | {link(r)} | {r['fate']} |" for r in cited), ""]
           if cited else ["No citation counts available.", ""])
+
+    _citations(con, study, p, d, rows, groups, labels if groups is not None else [], say)
 
     with (out / f"landscape-{scope}.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)

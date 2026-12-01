@@ -725,8 +725,12 @@ pergunta para onde seguir: Enter continua, `a` abre o relatório, `p` pausa, ou 
 critérios, métodos) e o Advisor ajusta o protocolo para você aprovar. O panorama (`landscape-base.html` e
 `landscape-snowball.html`; `/study explore` refaz, `/open panorama` abre) cobre tudo o que cada parte devolveu, não só os
 incluídos: anos, o que a seleção fez, mapa interativo de temas, palavras-chave e termos por ano, veículos, tipos de documento,
-autores, instituições, países, pares de coautores, mais citados e um CSV. Nada disso usa modelos de linguagem: vem do banco, das
-respostas do Scopus já gravadas (por isso palavras-chave, afiliações e identificação de autores só cobrem registros do Scopus) e
+autores, instituições, países, pares de coautores, mais citados, a rede de citações e um CSV. A **rede de citações** cobre todo o
+conjunto: um grafo em espiral com os mais citados no centro (controle do mínimo de citações à mostra, cor por tema ou pelo que a
+seleção fez, zoom, busca e referências), citações entre temas, os mais citados que ficaram fora e os trabalhos citados por vários
+registros que a busca não trouxe. As listas de referências são pedidas em lote ao Semantic Scholar e ao OpenAlex (só o que
+falta; alguns minutos na primeira vez), sem mudar o estudo; preprints recentes muitas vezes não têm lista. Nada disso usa
+modelos de linguagem: vem do banco, dessas listas, das respostas do Scopus já gravadas (por isso palavras-chave, afiliações e identificação de autores só cobrem registros do Scopus) e
 dos embeddings locais dos resumos. A primeira vez calcula os vetores (na CPU, pode demorar). Temas são agrupamentos
 automáticos para orientar a leitura, não uma classificação validada.
 
