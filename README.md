@@ -734,6 +734,14 @@ modelos de linguagem: vem do banco, dessas listas, das respostas do Scopus já g
 dos embeddings locais dos resumos. A primeira vez calcula os vetores (na CPU, pode demorar). Temas são agrupamentos
 automáticos para orientar a leitura, não uma classificação validada.
 
+**Alcance do mapeamento:** por padrão ele cobre os mesmos artigos da análise. Com `/study set alcance todos`, cobre todos os
+elegíveis, sem o corte da seleção por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo
+(sem PDF ou não lidos); o relatório diz quantos são. Com `/study set leitura resumo`, classifica só por título e resumo (muito
+mais barato); o padrão, `texto`, usa o texto completo quando há. As duas leituras são guardadas à parte, e trocar de modo não
+apaga nenhuma. `study mapcheck [N]` classifica pelo resumo artigos já classificados pelo texto e mede, por faceta, quanto
+concordam (`mapping-reading.html`, `/open comparacao`); rode antes de decidir pela leitura por resumo. No mapeamento que cobre
+mais que a seleção, o grafo de citações usa as listas em lote (Semantic Scholar e OpenAlex), sem gastar cota do Scopus.
+
 **Perguntas sobre os artigos:** `/ask <pergunta>` (ou `litsynth ask "..."`) responde com o texto dos artigos incluídos no
 estudo. O Advisor recebe só a pergunta e o resumo do protocolo e propõe os termos de busca; o código acha os trechos por
 embeddings; o Candidate responde só com eles, com uma citação literal por afirmação; e o código confere se cada citação está no

@@ -16,7 +16,8 @@ ALIASES = {"metodos": "methods", "métodos": "methods", "volume": "checkpoint", 
            "seleção": "selection_limit", "pergunta": "question", "perguntas": "research_questions", "inclusao": "inclusion",
            "inclusão": "inclusion", "exclusao": "exclusion", "exclusão": "exclusion", "consultas": "queries",
            "conhecidos": "known_papers", "qualidade": "quality", "extracao": "extraction", "extração": "extraction",
-           "prioridades": "priorities", "facetas": "facets", "cruzamentos": "crosses"}
+           "prioridades": "priorities", "facetas": "facets", "cruzamentos": "crosses", "alcance": "mapping_scope",
+           "leitura": "mapping_reading"}
 FACET_FILE = ("facets", "crosses")  # campos do facets.json; os demais são do protocol.json
 HIDDEN = ("summary", "summary_of")  # escritos pelo programa
 INTS, DICTS = ("force_in", "force_out"), ("queries", "facets")  # tipo dos itens destas listas (as outras são de texto)

@@ -15,7 +15,7 @@ from .screen import FULL_SYS, decisions, eligible, included
 
 # caracteres enviados por chamada; o título e a prioridade valem por artigo (as chamadas levam lotes)
 SIZES = {"title": 1_900, "priority": 1_000, "fulltext": 48_000, "quality": 48_000, "extraction": 55_000, "check": 1_200,
-         "note": 70_000, "writing": 30_000}  # writing: redação além da ficha, por estudo discutido (a parte menos medida)
+         "note": 70_000, "writing": 30_000, "abstract": 3_500}  # writing: redação além da ficha, por estudo discutido (a parte menos medida)
 LABELS = {"title": "triagem por título e resumo", "priority": "notas de prioridade", "fulltext": "triagem por texto completo",
           "keywords": "keywording", "classification": "classificação", "quality": "qualidade", "extraction": "extração e conferência",
           "writing": "redação"}
@@ -142,9 +142,12 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
     if limit is not None and limit == p.selection_limit:  # a seleção atual: só conta como feito o que é dela
         known &= {r["id"] for r in included(con, study, p)[0]}
     if "mapping" in p.methods:
-        classified = known & set(answers_of(con, study, "classification"))
-        add("keywords", "A", studies - len(classified), size["title"])
-        add("classification", "A", studies - len(classified), size["fulltext"])
+        if p.mapping_scope == "all" or (_own_mapping(p) and limit == (p.selection_limit or None)):  # "all" não depende do corte
+            _mapping_need(con, study, p, size, add)
+        else:
+            classified = known & set(answers_of(con, study, "classification"))
+            add("keywords", "A", studies - len(classified), size["title"])
+            add("classification", "A", studies - len(classified), size["fulltext"])
     if "review" in p.methods:
         v = slr.versions(p)
         for role in ("A", "B"):
@@ -158,6 +161,29 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
         add("writing", "C", deep, size["writing"] // 3)
         add("writing", "B", deep, size["writing"] // 6)
     return round(studies), need
+
+
+def _own_mapping(p: Protocol) -> bool:
+    """O mapeamento tem alcance ou leitura próprios: a conta não acompanha a da análise."""
+    return p.mapping_scope == "all" or p.mapping_reading == "abstract"
+
+
+def _mapping_need(con, study: str, p: Protocol, size: dict, add) -> int:
+    """Soma o que falta do mapeamento com os artigos que ele cobre de fato; devolve quantos cobre."""
+    from . import mapping
+    papers = mapping.mapped(con, study, p)
+    try:
+        done, approved = set(answers.load(con, study, "classification", mapping.answer_version(con, study, p))), True
+    except SystemExit:  # facetas ainda não aprovadas
+        done, approved = set(), False
+    for r in papers:
+        if r["id"] in done:
+            continue
+        full = p.mapping_reading == "fulltext" and answers.pdf_path(con, r["id"])
+        if not approved:  # o keywording só existe antes de aprovar as facetas
+            add("keywords", "A", 1, size["title"])
+        add("classification", "A", 1, size["fulltext"] if full else size["abstract"])
+    return len(papers)
 
 
 def answers_of(con, study: str, kind: str) -> list[int]:
@@ -335,6 +361,16 @@ def _stage_need(con, study: str, p: Protocol, name: str, size: dict, limit: int,
         used = min(papers, limit) if limit else papers
         new = new * used / papers if papers else new
         return f"{used} artigos a expandir; cerca de {new:.0f} registros novos para triar ({how})", _screening(new, size), papers
+    if name == "mapping" and _own_mapping(p):
+        own: dict = {}
+
+        def add(stage: str, role: str, items: float, chars: int) -> None:
+            by = own.setdefault(stage, {})
+            by[role] = by.get(role, 0) + items * chars
+
+        n = _mapping_need(con, study, p, size, add)
+        how = "título e resumo" if p.mapping_reading == "abstract" else "texto completo quando houver"
+        return f"{n} estudos no mapeamento ({how})", own, n
     available, everything = remaining(con, study, every, None, size)
     if name in ("mapping", "review"):
         available = len(included(con, study, every)[0])

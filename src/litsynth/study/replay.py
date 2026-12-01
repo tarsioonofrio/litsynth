@@ -307,7 +307,7 @@ def _report_models(con, study: str, name: str, current: dict) -> dict:
 def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: Path, found: Results) -> None:
     kinds = []
     if "mapping" in p.methods and src.con.execute("SELECT 1 FROM schemes WHERE study=?", (study,)).fetchone():
-        kinds.append(("classification", mapping.scheme(src.con, study).version()))
+        kinds.append(("classification", mapping.answer_version(src.con, study, p)))
     if "review" in p.methods:
         kinds += [(k, slr.versions(p)[k]) for k in ("quality", "extraction")]
     for kind, version in kinds:

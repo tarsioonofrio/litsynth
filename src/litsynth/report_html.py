@@ -21,7 +21,8 @@ from . import names, obs, report_charts
 
 # links entre eles apontam para o .html
 REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stability", "replay", "review", "review_checks", "report",
-           "selection", "landscape-base", "landscape-snowball")
+           "selection", "landscape-base", "landscape-snowball",
+           "mapping-reading")
 SPLIT = ("review", "slr", "mapping", "report")  # relatórios cujas tabelas longas vão para o material suplementar
 SUPPLEMENT_ROWS = 30
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png"}
@@ -31,7 +32,7 @@ CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src
        + base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode() + "'")
 # navegação entre os relatórios do estudo, nesta ordem
 TITLES = {"report": "Study report", "landscape-base": "Landscape: databases", "landscape-snowball": "Landscape: snowballing",
-          "review": "Systematic review", "slr": "Systematic review", "mapping": "Mapping study",
+          "review": "Systematic review", "slr": "Systematic review", "mapping": "Mapping study", "mapping-reading": "Reading comparison",
           "citations": "Citation graph", "selection": "Prioritised selection", "flow": "Study selection", "prisma": "PRISMA checklist",
           "evidence": "Evidence", "review_checks": "Review checks", "stability": "Stability", "replay": "Replay"}
 

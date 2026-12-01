@@ -61,6 +61,11 @@
   separados. Figuras novas gravam os dados em `figures/<nome>.json`. A rede de citações de todo o conjunto (`study/refs.py`) busca
   as listas em lote (Semantic Scholar e OpenAlex) para `batch_refs`, sem mudar o estudo; falha de uma base é declarada no
   relatório. O grafo grande usa espiral (`charts.spiral`): os anéis do grafo dos incluídos não servem para milhares de nós.
+- Alcance e leitura do mapeamento (pedido do usuário, 01/12/2026): `mapping_scope` e `mapping_reading`, definidos só pela
+  pessoa; o padrão repete o comportamento anterior. Quem usa o mapeamento chama `mapping.mapped` e `mapping.answer_version`
+  (resumo fica sob a versão `...-abs`), nunca `included` e a versão das facetas direto. Todo relatório declara a base da
+  classificação e os não avaliados no texto completo. Próximo ponto a avaliar com o usuário, ainda não implementado: ler só os
+  trechos relevantes (embeddings) na classificação e na extração, medindo contra o que já foi feito pelo texto completo.
 - `/ask` (pedido do usuário, 01/12/2026; `study/ask.py`): o Candidate responde, o Advisor só orienta a busca e não recebe texto
   de artigos nem a resposta (tabela `asks`, fora de `chat`): não juntar isso ao histórico dele. Citação literal conferida pelo
   código; relatório é texto gerado, não evidência; resumo só serve para achar artigos. `--check` é opcional.

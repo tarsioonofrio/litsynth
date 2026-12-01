@@ -7,7 +7,7 @@ from . import (answers, citations, edit, estimate, flow, landscape, mapping, ove
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "review", "flow", "explore", "html", "graph", "package", "replay", "stability", "next")
+           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -44,7 +44,10 @@ study snowball [--from-title]      uma iteração (referências e citações dos
 Mapeamento:
 study facets                       keywording e proposta de facetas (outputs/<estudo>/facets.json)
 study facets approve [--reason]    congela as facetas
-study classify                     classifica cada incluído, com citação
+study classify                     classifica cada artigo do mapeamento, com citação
+study mapcheck [N]                 compara a classificação por resumo com a por texto completo (N artigos; padrão: todos os
+                                   já classificados pelo texto); gasta cota do Candidate
+                                   alcance e leitura: study set alcance todos|selecionados; study set leitura resumo|texto
 study map                          mapping.html (e .md), gráficos SVG, mapping.csv
                                    (mesmos dados = mesmas respostas; --force pede respostas novas)
 Revisão sistemática (exige a triagem por texto completo):
@@ -237,7 +240,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
             path = screen.draw_sample(con, root, a.study, phase, p)
             say(f"Preencha a 2ª coluna de {path} com include ou exclude e rode: study check {phase}")
         else:
-            version = mapping.scheme(con, a.study).version() if phase == "classification" else slr.versions(p)[phase]
+            version = mapping.answer_version(con, a.study, p) if phase == "classification" else slr.versions(p)[phase]
             labels = ({f"Q{i}": t for i, t in enumerate(p.quality, 1)} if phase == "quality"
                       else {f"F{i}": t for i, t in enumerate(p.extraction, 1)} if phase == "extraction" else {})
             path = answers.draw(con, root, a.study, phase, version, p, labels)
@@ -250,7 +253,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
             r = screen.check_sample(con, a.study, phase, p, given or screen.sample_file(root, a.study, phase, batch), batch)
             fix = "ajuste os critérios no protocol.json, aprove com --reason e refaça a triagem"
         else:
-            version = mapping.scheme(con, a.study).version() if phase == "classification" else slr.versions(p)[phase]
+            version = mapping.answer_version(con, a.study, p) if phase == "classification" else slr.versions(p)[phase]
             r = answers.check(con, root, a.study, phase, version, p, given)
             fix = "ajuste " + ("as facetas (study facets approve --reason) e reclassifique" if phase == "classification"
                                else "o protocolo (--reason) e refaça a etapa")
@@ -273,6 +276,11 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
             say(f"Revise {path} e rode: study facets approve")
     elif a.action == "classify":
         say(f"  {mapping.classify(con, a.study, p, models, say, a.workers)}")
+    elif a.action == "mapcheck":
+        if a.args and not a.args[0].isdigit():
+            raise SystemExit("litsynth: use study mapcheck [N] (número de artigos)")
+        path = mapping.compare(con, root, a.study, p, models, say, a.workers, int(a.args[0]) if a.args else 0)
+        say(f"Comparação salva em {path.with_suffix('.html')} (no chat: /open comparacao)")
     elif a.action == "map":
         say(f"Mapeamento salvo em {mapping.report(con, root, a.study, p, models, say, a.force).with_suffix('.html')}")
     elif a.action == "quality":

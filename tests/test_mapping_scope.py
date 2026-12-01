@@ -1,0 +1,113 @@
+"""Alcance e modo de leitura do mapeamento, e a comparação entre resumo e texto completo."""
+import pytest
+
+from litsynth.study import commands, edit, estimate, guide, mapping, protocol, refs
+
+from test_methods import SENT
+from test_record import _mapped
+
+quiet = lambda s: None  # noqa: E731
+BRIEF = "abstract of the unread study about lookup tables"
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    p, con, models, _ = _mapped(tmp_path, monkeypatch)
+    # aceito pelo resumo, sem PDF e sem decisão por texto completo
+    run = con.execute("SELECT run_id FROM snow_links LIMIT 1").fetchone()[0]
+    con.execute("INSERT INTO candidates(id,title,year,venue,abstract,authors,source,doi) VALUES(4,'Unread lookup study',2024,'W',?,"
+                "'Lima C.','x','10.1/4')", (BRIEF,))
+    con.execute("INSERT INTO snow_links VALUES(?,4)", (run,))
+    con.execute("INSERT INTO decisions(study,phase,crit,candidate_id,role,model,decision) VALUES('main','title',?,4,'final',"
+                "'acordo','include')", (p.criteria_hash(),))
+    con.execute("INSERT INTO pdfs(candidate_id,status,source) VALUES(4,'error','x')")
+    seen: list[str] = []
+
+    def model(name, system, user, schema, **kw):
+        if schema is mapping.Classification:
+            seen.append(user)
+            quote = BRIEF if "unread study" in user else SENT if "FULL TEXT" in user else "abstract of Second softmax unit paper"
+            return schema(choices=[mapping.Choice(facet="Technique", category="linear" if "FULL TEXT" in user else "lookup",
+                                                  quote=quote)])
+        return schema(answers=[mapping.Answer(rq=1, text="Text.")])
+
+    monkeypatch.setattr(mapping, "chat_model", model)
+    return tmp_path, con, p, models, seen
+
+
+def test_padrao_nao_muda_nada(world):
+    root, con, p, models, seen = world
+    assert [r["id"] for r in mapping.mapped(con, "main", p)] == [1, 2]
+    assert mapping.answer_version(con, "main", p) == mapping.scheme(con, "main").version()
+
+
+def test_alcance_todos_inclui_os_aceitos_pelo_resumo_e_declara(world):
+    root, con, p, models, seen = world
+    wide = p.model_copy(update={"mapping_scope": "all"})
+    assert [r["id"] for r in mapping.mapped(con, "main", wide)] == [1, 2, 4]
+    mapping.classify(con, "main", wide, models, quiet)
+    assert len(seen) == 1 and "FULL TEXT" not in seen[0]  # os dois já feitos são reaproveitados
+    text = mapping.report(con, root, "main", wide, models, quiet).read_text()
+    assert "Mapped studies: 3" in text
+    assert "2 were classified from the full text and 1 from title and abstract only" in text
+    assert "1 of them were included by title and abstract only" in text
+
+
+def test_leitura_por_resumo_guarda_a_parte_e_nao_envia_o_texto(world):
+    root, con, p, models, seen = world
+    short = p.model_copy(update={"mapping_reading": "abstract", "mapping_scope": "all"})
+    mapping.classify(con, "main", short, models, quiet)
+    assert len(seen) == 3 and not any("FULL TEXT" in x for x in seen)
+    assert len(mapping.answers.load(con, "main", "classification", mapping.scheme(con, "main").version())) == 2  # intactas
+    text = mapping.report(con, root, "main", short, models, quiet).read_text()
+    assert "All were classified from title and abstract only" in text and "titles and abstracts only" in text
+
+
+def test_comparacao_mede_por_faceta(world):
+    root, con, p, models, seen = world
+    said: list[str] = []
+    path = mapping.compare(con, root, "main", p, models, said.append)
+    text = path.read_text()
+    assert "(2 studies)" in text and "| Technique | 0% | 0% | 100% |" in text
+    assert len(seen) == 2 and any("Technique: 0%" in x for x in said)
+    mapping.compare(con, root, "main", p, models, quiet)
+    assert len(seen) == 2  # não gasta de novo
+    assert path.with_suffix(".html").is_file()
+
+
+def test_citacoes_do_mapeamento_amplo_usam_listas_em_lote(world, monkeypatch):
+    root, con, p, models, seen = world
+    wide = p.model_copy(update={"mapping_scope": "all"})
+    found = lambda rows: {r["id"]: {"refs": [] if r["id"] == 1 else [{"doi": "10.1/seed", "title": "Seed paper about softmax units",
+                                                                        "year": 2023}]} for r in rows}  # noqa: E731
+    monkeypatch.setattr(refs, "FETCH", {"semanticscholar": (found, 100)})
+    mapping.classify(con, "main", wide, models, quiet)
+    path = mapping.report(con, root, "main", wide, models, quiet)
+    assert "2 citation links between 3 of the 3 mapped studies" in path.read_text()
+    assert 'class="viz graph network"' in path.with_suffix(".html").read_text()
+
+
+def test_mudar_pelo_set_pede_o_passo_seguinte_e_fica_nas_limitacoes(world, monkeypatch):
+    root, con, p, models, seen = world
+    monkeypatch.setattr(guide.snowball, "frontier", lambda *a: [])  # sem rodada de snowballing pendente
+    protocol.folder(root, "main").joinpath("protocol.json").write_text(p.model_dump_json())
+    edit.apply(con, root, "main", "human_check", "nao", "teste")
+    edit.apply(con, root, "main", "alcance", "todos", "")
+    edit.apply(con, root, "main", "leitura", "resumo", "")
+    new = protocol.require(con, "main")
+    assert (new.mapping_scope, new.mapping_reading) == ("all", "abstract") and new.criteria_hash() == p.criteria_hash()
+    assert guide.state(con, root, "main") == ("classify", None)
+    assert any("mapping scope or reading mode changed" in x for x in protocol.amendments(con, "main"))
+    with pytest.raises(SystemExit):
+        edit.apply(con, root, "main", "leitura", "metade", "")
+    said: list[str] = []
+    commands.run(con, root, {"models": {"candidate": "A", "reviewer": "B", "advisor": "C"}}, ["classify"], say=said.append)
+    assert guide.state(con, root, "main") == ("map", None)
+
+
+def test_estimativa_conta_os_artigos_do_mapeamento(world):
+    root, con, p, models, seen = world
+    short = p.model_copy(update={"mapping_scope": "all", "mapping_reading": "abstract"})
+    volume, need, available = estimate._stage_need(con, "main", short, "mapping", estimate.SIZES, 0, None)
+    assert available == 3 and volume.startswith("3 estudos no mapeamento (título e resumo)")
+    assert need["classification"]["A"] == 3 * estimate.SIZES["abstract"]

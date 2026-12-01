@@ -19,10 +19,10 @@ def pdf_path(con, cid: int) -> str | None:
     return r[0] if r else None
 
 
-def source(con, paper: dict, limit: int = 150_000) -> tuple[str, list[str], str | None]:
-    """(texto para o modelo, páginas do PDF, HTML). Sem PDF, só título e resumo."""
+def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False) -> tuple[str, list[str], str | None]:
+    """(texto para o modelo, páginas do PDF, HTML). Sem PDF (ou com `abstract_only`), só título e resumo."""
     head = f"TITLE: {paper['title']} ({paper['year']}; {paper.get('venue') or 'venue unknown'})\nABSTRACT: {paper.get('abstract') or '(none)'}"
-    path = pdf_path(con, paper["id"])
+    path = None if abstract_only else pdf_path(con, paper["id"])
     if not path:
         return head, [], None
     pages, html = pdf_pages(path), fulltext.text(path)

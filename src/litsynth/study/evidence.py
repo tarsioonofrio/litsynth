@@ -99,8 +99,8 @@ def _classification(con, study: str, p: Protocol, detailed: set[int]) -> tuple[l
     if "mapping" not in p.methods or not con.execute("SELECT 1 FROM schemes WHERE study=?", (study,)).fetchone():
         return [], {}
     s = mapping.scheme(con, study)
-    data = answers.load(con, study, "classification", s.version())
-    papers = [r for r in included(con, study, p)[0] if r["id"] in data]
+    data = answers.load(con, study, "classification", mapping.answer_version(con, study, p))
+    papers = [r for r in mapping.mapped(con, study, p) if r["id"] in data]
     if not papers:
         return [], data
     c = mapping.counts(data, s, papers)

@@ -34,7 +34,7 @@ def copy_database(con, path: Path):
 def _version(con, study: str, p: Protocol, phase: str) -> str:
     if phase in screen.PHASES:
         return p.criteria_hash()
-    return mapping.scheme(con, study).version() if phase == "classification" else slr.versions(p)[phase]
+    return mapping.answer_version(con, study, p) if phase == "classification" else slr.versions(p)[phase]
 
 
 def values(con, study: str, phase: str, version: str, ids: set[int]) -> dict[tuple, tuple]:
@@ -68,7 +68,8 @@ def _complete(con, study: str, p: Protocol, phase: str, version: str) -> list[in
         done = [c for c in ids if "final" in d.get(c, {})]
     else:
         screen.require_screened(con, study, p)
-        ids = [r["id"] for r in screen.included(con, study, p)[0]]
+        chosen = mapping.mapped(con, study, p) if phase == "classification" else screen.included(con, study, p)[0]
+        ids = [r["id"] for r in chosen]
         have = answers.load(con, study, phase, version)
         done = [c for c in ids if c in have]
     if not ids or len(done) < len(ids):

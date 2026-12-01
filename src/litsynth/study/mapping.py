@@ -5,6 +5,7 @@ O modelo só escolhe categorias de uma lista fechada; contagens, cruzamentos, gr
 import csv
 import hashlib
 import json
+import random
 import re
 from collections import Counter
 from pathlib import Path
@@ -16,7 +17,7 @@ from ..export import _bib, bibkey
 from ..llm import chat_model
 from . import answers, charts, citations, evidence
 from .protocol import NO_HUMAN, Protocol, amendments, folder
-from .screen import BATCH, WORKERS, _parallel, _record, included, require_screened
+from .screen import BATCH, WORKERS, _parallel, _record, decisions, eligible, in_years, included, require_screened
 from .select import limitation
 
 NOT_REPORTED = "not reported"
@@ -97,9 +98,29 @@ or sparse cells "possible gaps" that need investigation, never proven gaps. Do n
 80 to 200 words per question."""
 
 
+def mapped(con, study: str, p: Protocol) -> list[dict]:
+    """Os artigos que o mapeamento cobre. "selected": os mesmos da análise. "all": todos os elegíveis, sem o corte da seleção
+    por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo (sem PDF ou não lidos)."""
+    if p.mapping_scope == "selected":
+        return included(con, study, p)[0]
+    rows = included(con, study, p.model_copy(update={"selection_limit": 0}))[0]
+    have = {r["id"] for r in rows}
+    crit = p.criteria_hash()
+    title, full = decisions(con, study, "title", crit), decisions(con, study, "fulltext", crit)
+    rows += [dict(r) for r in eligible(con, study, "title", p)
+             if r["id"] not in have and in_years(p, r["year"]) and "final" not in full.get(r["id"], {})
+             and title.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    return sorted(rows, key=lambda r: r["id"])
+
+
+def answer_version(con, study: str, p: Protocol) -> str:
+    """Respostas lidas só do resumo ficam à parte das lidas no texto: trocar o modo não mistura nem apaga nenhuma."""
+    return scheme(con, study).version() + ("-abs" if p.mapping_reading == "abstract" else "")
+
+
 def _papers(con, study: str, p: Protocol) -> list[dict]:
     require_screened(con, study, p)
-    rows, _ = included(con, study, p)
+    rows = mapped(con, study, p)
     if not rows:
         raise SystemExit("litsynth: nenhum artigo incluído; faça a triagem antes.")
     return rows
@@ -174,14 +195,15 @@ def scheme(con, study: str) -> Scheme:
     return Scheme.model_validate_json(r[0])
 
 
-def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS) -> dict:
+def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, only: set | None = None) -> dict:
     s = scheme(con, study)
-    version = s.version()
-    papers = _papers(con, study, p)
+    version = answer_version(con, study, p)
+    papers = [r for r in _papers(con, study, p) if only is None or r["id"] in only]
     done = answers.load(con, study, "classification", version)
     todo = [r for r in papers if r["id"] not in done]
     facets = "\n".join(f"- {f.name} ({f.description}): {' | '.join(f.categories)} | {NOT_REPORTED}" for f in s.facets)
-    texts = {r["id"]: answers.source(con, r, 60_000) for r in todo}  # banco lido só no processo principal
+    abstract = p.mapping_reading == "abstract"
+    texts = {r["id"]: answers.source(con, r, 60_000, abstract) for r in todo}  # banco lido só no processo principal
 
     def work(r):
         return chat_model(models["A"], CLASSIFY_SYS, f"FACETS\n{facets}\n\n{texts[r['id']][0]}", Classification)
@@ -244,6 +266,89 @@ def counts(data: dict, s: Scheme, papers: list[dict]) -> dict:
     return out
 
 
+def compare(con, root: Path, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, sample: int = 0) -> Path:
+    """Classifica pelo resumo artigos já classificados pelo texto completo e mede, por faceta, quanto as respostas concordam."""
+    s = scheme(con, study)
+    full = answers.load(con, study, "classification", s.version())
+    short = p.model_copy(update={"mapping_reading": "abstract"})
+    usable = [r for r in mapped(con, study, p) if r["id"] in full and answers.pdf_path(con, r["id"])]
+    if not usable:
+        raise SystemExit("litsynth: ainda não há artigos classificados pelo texto completo para comparar (study classify com a "
+                         "leitura em texto completo).")
+    if sample and sample < len(usable):
+        usable = sorted(random.Random(p.seed).sample(usable, sample), key=lambda r: r["id"])
+    ids = {r["id"] for r in usable}
+    say(f"  classificando {len(ids)} artigos só por título e resumo ({models['A']}); o que já foi feito é reaproveitado")
+    classify(con, study, short, models, say, workers, ids)
+    brief = answers.load(con, study, "classification", answer_version(con, study, short))
+    both = [r for r in usable if r["id"] in brief]
+    if not both:
+        raise SystemExit("litsynth: nenhuma classificação por resumo ficou pronta (veja as falhas acima).")
+    a, b = counts(full, s, both)["per_paper"], counts(brief, s, both)["per_paper"]
+    empty = {NOT_REPORTED, "unverified"}
+    rows = []
+    for f in s.facets:
+        same = found = wanted = extra = given = lost_full = lost_brief = 0
+        for r in both:
+            x, y = a[r["id"]][f.name], b[r["id"]][f.name]
+            real_x, real_y = x - empty, y - empty
+            same += real_x == real_y
+            found += len(real_x & real_y)
+            wanted += len(real_x)
+            extra += len(real_y - real_x)
+            given += len(real_y)
+            lost_full += not real_x
+            lost_brief += not real_y
+        n = len(both)
+        share = lambda top, bottom: f"{top / bottom:.0%}" if bottom else "—"  # noqa: E731
+        rows.append([f.name, share(same, n), share(found, wanted), share(extra, given), share(lost_full, n), share(lost_brief, n)])
+    head = ["Facet", "Same categories", "Full-text categories also found", "Abstract categories not in full text",
+            "No category (full text)", "No category (abstract)"]
+    out = folder(root, study)
+    path = out / "mapping-reading.md"
+    path.write_text("\n".join([
+        f"# Reading comparison: abstract against full text ({len(both)} studies)", "",
+        "> The same model classified the same studies twice, from title and abstract and from the full text. The full-text answer "
+        "is the reference here, but it is not ground truth: two readings of the same text also differ (see `study stability "
+        "classification`).", "", *_table(head, rows),
+        "“Same categories”: share of studies with exactly the same set of verified categories in the facet. “Full-text categories "
+        "also found”: of the categories assigned from the full text, how many the abstract reading also assigned.", ""]) + "\n")
+    report_html.write(path)
+    say("  faceta: iguais | categorias do texto achadas no resumo | sem categoria (texto → resumo)")
+    for r in rows:
+        say(f"  {r[0]}: {r[1]} | {r[2]} | {r[4]} → {r[5]}")
+    obs.event("study_mapping_compare", study=study, n=len(both), rows=rows)
+    return path
+
+
+def _wide_citations(con, root: Path, study: str, p: Protocol, papers: list[dict], say) -> list[str]:
+    """Grafo de citações de um mapeamento que cobre mais estudos que a seleção: listas em lote, sem gastar cota do Scopus."""
+    from . import landscape, refs
+    problems = refs.collect(con, papers, say)
+    g = refs.network(con, study, papers)
+    if not g["edges"]:
+        return ["No citation link between the mapped studies was found.", ""]
+    chosen = {r["id"] for r in included(con, study, p)[0]}
+    cited, citing = Counter(b for _, b in g["edges"]), Counter(a for a, _ in g["edges"])
+    nodes = [{"id": r["id"], "key": f"{landscape.family(r['authors'])} {r['year'] or ''}".strip(), "title": r["title"],
+              "year": r["year"], "doi": r["doi"], "cited": cited[r["id"]], "cites": citing[r["id"]],
+              "listed": r["id"] in g["listed"], "theme": None, "outcome": 0 if r["id"] in chosen else 1}
+             for r in papers if r["id"] in cited or r["id"] in citing]
+    spec = {"kind": "graph", "title": "Citation network", "nodes": nodes, "edges": [list(e) for e in g["edges"]], "themes": [],
+            "outcomes": ["also selected for the review" if "review" in p.methods else "selected", "mapped only"],
+            "least": charts.threshold(nodes)}
+    out = folder(root, study) / "figures"
+    (out / "mapping-citations.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    (out / "mapping-citations.svg").write_text(charts.from_spec(spec), encoding="utf-8")
+    top = sorted(cited, key=lambda i: (-cited[i], i))[:20]
+    by = {r["id"]: r for r in papers}
+    return [f"{len(g['edges'])} citation links between {len(nodes)} of the {len(papers)} mapped studies; reference lists were "
+            f"obtained for {len(g['listed'])}. An absent link proves nothing, and counts are internal to this set.", "",
+            *([f"> **Incomplete:** {'; '.join(problems)}. Run `litsynth study map` again.", ""] if problems else []),
+            "![Citation network](figures/mapping-citations.svg)", "", "### Most cited within the mapped studies", "",
+            *_table(["Cited by", "Year", "Title"], [[cited[i], by[i]["year"], by[i]["title"]] for i in top])]
+
+
 def _table(head: list, rows: list[list]) -> list[str]:
     esc = lambda x: str(x).replace("|", "/")  # noqa: E731
     return ["| " + " | ".join(map(esc, head)) + " |", "|" + "---|" * len(head),
@@ -259,7 +364,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
     from .flow import write_flow
     s = scheme(con, study)
     papers = _papers(con, study, p)
-    data = answers.load(con, study, "classification", s.version())
+    version = answer_version(con, study, p)
+    data = answers.load(con, study, "classification", version)
     missing = [r for r in papers if r["id"] not in data]
     if missing:
         raise SystemExit(f"litsynth: {len(missing)} artigos sem classificação; rode study classify.")
@@ -276,6 +382,16 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
          *_table(["Facet", "Meaning", "Categories"], [[f.name, f.description, ", ".join(f.categories)] for f in s.facets]),
          f"Mapped studies: {c['classified']}. A study may fall into several categories of a facet, so counts can add up to more "
          "than the number of studies. Answers whose quotation could not be located are counted as “unverified”.", ""]
+    abstract = p.mapping_reading == "abstract"
+    read = 0 if abstract else sum(bool(answers.pdf_path(con, r["id"])) for r in papers)
+    eligible_ids = {r["id"] for r in included(con, study, p.model_copy(update={"selection_limit": 0}))[0]}
+    unassessed = sum(r["id"] not in eligible_ids for r in papers) if p.mapping_scope == "all" else 0
+    basis = (f"All were classified from title and abstract only." if abstract else
+             f"{read} were classified from the full text and {len(papers) - read} from title and abstract only.")
+    if unassessed:
+        basis += (f" {unassessed} of them were included by title and abstract only: their eligibility was not assessed on the "
+                  "full text.")
+    L += [basis, ""]
     years = [(str(y), c["years"][y]) for y in c["year_list"]]
     (figs / "years.svg").write_text(charts.bars("Studies per year", years))
     L += ["## Publication years", "", "![Studies per year](figures/years.svg)", "",
@@ -304,7 +420,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
               *_table([f"{a} \\ {b}", *rb], [[x, *[evidence.link(cross.get((x, y), 0), evidence.cross_anchor(k, i, j))
                                                     for j, y in enumerate(rb)]] for i, x in enumerate(ra)])]
         data_lines.append(f"{a} x {b} (non-zero cells): {dict(sorted(cross.items()))}")
-    graph = citations.build(con, root, study, p, say)
+    wide = len(papers) > len(included(con, study, p)[0])
+    graph = _wide_citations(con, root, study, p, papers, say) if wide else citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
     con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"report_models:{study}:mapping", json.dumps(models)))
     con.commit()  # o replay refaz o relatório com os modelos de quando foi escrito
@@ -331,14 +448,17 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
         "- Classification was done by one language model; the quotation check confirms that the sentence exists, not that the "
         "category is right. " + (answers.describe(answers.result(con, study, "classification", s.version(), p), p)
                                  if p.human_check else NO_HUMAN),
-        "- Studies without full text were classified from title and abstract only.", *limitation(con, study, p),
+        ("- The classification used titles and abstracts only; facets that abstracts rarely state are under-reported"
+         + (" (see [mapping-reading.md](mapping-reading.md))." if (out / "mapping-reading.md").is_file() else ".")) if abstract else
+        "- Studies without full text were classified from title and abstract only.",
+        *(limitation(con, study, p) if p.mapping_scope == "selected" else []),
         *amendments(con, study),
         "- An empty or sparse cell is a candidate gap: it may also reflect the search, the scheme or a lack of benefit.", "",
         "Study selection: see [flow.md](flow.md). Records and quotations behind each number: [evidence.md](evidence.md). "
         "Reporting checklists: [prisma.md](prisma.md). The numbers written by the model in the answers above are not linked."]
     write_flow(con, root, study, p)
     protocol_version = con.execute("SELECT max(version) FROM protocols WHERE study=?", (study,)).fetchone()[0]
-    answers.mark_report(con, study, "mapping", [r["id"] for r in papers], f"{protocol_version}:{s.version()}")
+    answers.mark_report(con, study, "mapping", [r["id"] for r in papers], f"{protocol_version}:{version}")
     path = out / "mapping.md"
     path.write_text("\n".join(L) + "\n")
     report_html.write(path)

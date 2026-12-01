@@ -69,6 +69,9 @@ class Protocol(BaseModel):
     priorities: list[str] = Field(default_factory=list)  # o que a pessoa considera mais importante
     force_in: list[int] = Field(default_factory=list)  # ids que a pessoa manda entrar na seleção
     force_out: list[int] = Field(default_factory=list)
+    # mapeamento: "all" cobre todos os elegíveis (sem o corte da seleção, e os aceitos pelo resumo que não foram lidos)
+    mapping_scope: Literal["selected", "all"] = "selected"
+    mapping_reading: Literal["fulltext", "abstract"] = "fulltext"  # "fulltext": o texto quando houver; senão o resumo
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # revisão: perguntas de qualidade (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # revisão: campos do formulário de extração
@@ -81,6 +84,13 @@ class Protocol(BaseModel):
     @classmethod
     def _old_name(cls, value):  # protocolos gravados como "review"
         return ["review" if m == "slr" else m for m in value] if isinstance(value, list) else value
+
+    @field_validator("mapping_scope", "mapping_reading", mode="before")
+    @classmethod
+    def _in_portuguese(cls, value):
+        words = {"todos": "all", "selecionados": "selected", "selecao": "selected", "seleção": "selected", "resumo": "abstract",
+                 "titulo e resumo": "abstract", "texto": "fulltext", "texto completo": "fulltext"}
+        return words.get(value.strip().lower(), value.strip().lower()) if isinstance(value, str) else value
 
     def criteria_hash(self) -> str:
         """Muda quando muda o que a triagem julga; decisões antigas deixam de valer."""
@@ -242,7 +252,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     if dropped := [k for k in asked if k not in p.known_papers]:
         obs.event("protocol_known_dropped", papers=dropped)
     defaults = Protocol(methods=p.methods, question="x")
-    for f in ("human_check", "pilot", "checkpoint", "deep_limit", *SELECTION, "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("human_check", "pilot", "checkpoint", "deep_limit", "mapping_scope", "mapping_reading", *SELECTION, "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
@@ -345,10 +355,12 @@ def amendments(con, study: str) -> list[str]:
         if any(q not in after and q[0] not in gone for q in before) or any(q not in before for q in after):
             changes.append("search queries changed")
         for label, name in (("known papers", "known_papers"), ("inclusion or exclusion criteria", "criteria"),
-                            ("priority selection rule", "selection"), ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits")):
+                            ("priority selection rule", "selection"), ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits"),
+                            ("mapping scope or reading mode", "mapping")):
             fields = {"criteria": ("question", "research_questions", "inclusion", "exclusion"), "years": ("year_from", "year_to"),
                       "selection": SELECTION,
-                      "limits": ("pilot", "max_per_query", "max_per_paper")}.get(name, (name,))
+                      "limits": ("pilot", "max_per_query", "max_per_paper"),
+                      "mapping": ("mapping_scope", "mapping_reading")}.get(name, (name,))
             if any(getattr(a, f) != getattr(b, f) for f in fields):
                 changes.append(f"{label} changed")
         reason = new["reason"]

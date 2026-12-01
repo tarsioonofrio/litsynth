@@ -45,6 +45,8 @@ Como conversar:
   (o programa valida, mostra o antes e depois e só executa se o usuário confirmar):
   PROPOSTA: /study set anos 2024                     (ou 2024-2026, ou todos)
   PROPOSTA: /study set metodos review,mapping
+  PROPOSTA: /study set alcance todos                  (mapeamento em todos os elegíveis; selecionados = os da análise)
+  PROPOSTA: /study set leitura resumo                 (mapeamento só por título e resumo; texto = texto completo)
   PROPOSTA: /study set inclusao.2 texto novo em uma linha     (.+ acrescenta; valor - remove o item)
   PROPOSTA: /study select
   Um campo por vez; o valor vai até o fim da linha, sem --reason. Itens contam a partir de 1, como em CAMPOS abaixo. Só
@@ -447,7 +449,7 @@ def suggestions(text: str) -> list[tuple[str, int, str]]:
             return [(a, len(word), "fase") for a in (SCREEN if done[0] == "screen" else PHASES) if a.startswith(word)]
         if done[0] == "set" and len(done) == 1:
             fields = ("anos", "metodos", "pergunta", "perguntas", "inclusao", "exclusao", "consultas", "qualidade", "extracao",
-                      "volume", "detalhe", "selecao", "prioridades", "conhecidos", "facetas", "cruzamentos")
+                      "volume", "detalhe", "selecao", "alcance", "leitura", "prioridades", "conhecidos", "facetas", "cruzamentos")
             return [(a, len(word), "campo") for a in fields if a.startswith(word)]
         if done[0] == "facets" and len(done) == 1 and "approve".startswith(word):
             return [("approve", len(word), "ação")]

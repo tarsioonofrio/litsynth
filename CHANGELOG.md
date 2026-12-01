@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- O mapeamento pode ter alcance próprio (`study set alcance todos`) e classificar só por título e resumo
+  (`study set leitura resumo`); novo `study mapcheck` compara as duas leituras por faceta.
 - Panorama de cada parte do levantamento (`study explore`, `/open panorama`) com tabelas, gráficos interativos e mapa de temas, e
   parada no `/auto` depois da busca, da triagem, do snowballing e do mapeamento para decidir para onde seguir.
 - No panorama, rede de citações de todo o levantamento: grafo interativo, citações entre temas, mais citados fora da seleção e

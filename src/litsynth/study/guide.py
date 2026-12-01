@@ -176,9 +176,10 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
             return ("facets_approve", None) if mapping.draft_path(root, study).exists() else ("facets", None)
         if _facets_changed(root, study, scheme):
             return "facets_approve", "changed"
-        version = scheme.version()
-        if not answers.report_current(con, study, "mapping", ids, f"{cur[0]}:{version}"):
-            if any(i not in answers.load(con, study, "classification", version) for i in ids):
+        version = mapping.answer_version(con, study, p)
+        covered = [r["id"] for r in mapping.mapped(con, study, p)]
+        if not answers.report_current(con, study, "mapping", covered, f"{cur[0]}:{version}"):
+            if any(i not in answers.load(con, study, "classification", version) for i in covered) or not covered:
                 return "classify", None
             r = answers.result(con, study, "classification", version, p)
             if p.human_check and (not r or (not r["passed"] and not waived(con, study, "classification", version))):
@@ -462,7 +463,8 @@ class Guide:
         """O Advisor reescreve o rascunho a partir de um pedido em linguagem comum."""
         self.say("O Advisor está ajustando o plano...")
         kept = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check, "checkpoint": p.checkpoint,
-                "deep_limit": p.deep_limit, **{name: getattr(p, name) for name in protocol.SELECTION}}
+                "deep_limit": p.deep_limit, "mapping_scope": p.mapping_scope, "mapping_reading": p.mapping_reading,
+                **{name: getattr(p, name) for name in protocol.SELECTION}}
         note = protocol.folder(self.root, study) / "request.txt"
         with note.open("a") as f:  # o pedido de mudança também é texto do usuário
             f.write(f"\nUSER: {change}")
@@ -632,7 +634,7 @@ class Guide:
                 self.say(textwrap.fill(f"{prefix}{i}. {t}", 110, initial_indent="  ", subsequent_indent="      "))
 
     def sample_answers(self, study: str, p, kind: str) -> None:
-        version = mapping.scheme(self.con, study).version() if kind == "classification" else slr.versions(p)[kind]
+        version = mapping.answer_version(self.con, study, p) if kind == "classification" else slr.versions(p)[kind]
         labels = ({f"Q{i}": t for i, t in enumerate(p.quality, 1)} if kind == "quality"
                   else {f"F{i}": t for i, t in enumerate(p.extraction, 1)} if kind == "extraction" else {})
         path = answers.draw(self.con, self.root, study, kind, version, p, labels)
@@ -1128,7 +1130,8 @@ class Guide:
             if self.attended or not self.auto_facets(study):
                 self.facets_approve(study)
         elif code == "classify":
-            self.go(f"Vou classificar {len(screen.included(con, study, p)[0])} artigos.")
+            self.go(f"Vou classificar {len(mapping.mapped(con, study, p))} artigos"
+                    + (" por título e resumo." if p.mapping_reading == "abstract" else "."))
             say(f"  {mapping.classify(con, study, p, models, say)}")
         elif code == "map":
             say(f"\nMapeamento salvo em {mapping.report(con, root, study, p, models, say).with_suffix('.html')}")
