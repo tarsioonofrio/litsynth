@@ -55,6 +55,14 @@
   `protocol.json`/`facets.json`; pedido do usuário, 30/11/2026) ou `/study select`; o código valida (`study/edit.py`), mostra o
   antes e depois e executa depois de a pessoa confirmar. Não dar acesso direto aos arquivos, não incluir `litsynth.toml` nem
   `.env`, e não ampliar sem pedido.
+- Resultado de cada estudo (pedido do usuário, 01/12/2026): o `/auto` para depois da busca, das triagens, do snowballing e do
+  mapeamento (`Guide.milestone`), mostra o resultado e a pessoa decide para onde ir, também no modo autônomo. Panorama em
+  `study/landscape.py`: tudo o que cada parte devolveu, calculado pelo código, com a cobertura declarada; bases e snowballing
+  separados. Figuras novas gravam os dados em `figures/<nome>.json`. Aprovado e ainda não feito (segunda entrega): grafo de
+  citações de todo o levantamento (listas em lote pelo OpenAlex, completadas pelo Semantic Scholar).
+- `/ask` (pedido do usuário, 01/12/2026; `study/ask.py`): o Candidate responde, o Advisor só orienta a busca e não recebe texto
+  de artigos nem a resposta (tabela `asks`, fora de `chat`): não juntar isso ao histórico dele. Citação literal conferida pelo
+  código; relatório é texto gerado, não evidência; resumo só serve para achar artigos. `--check` é opcional.
 - Seleção por prioridade (`study/select.py`, aprovada em 29/11/2026): o modelo só dá notas por item (perguntas e prioridades da
   pessoa); o código ordena e corta com regra e pesos gravados no protocolo; a pessoa decide quantos. Nunca cortar estudos fora
   dessa regra declarada; não priorizado não é excluído, e o relatório diz que a revisão não é exaustiva.

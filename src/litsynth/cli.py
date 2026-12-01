@@ -117,6 +117,11 @@ def _main() -> None:
     op = sub.add_parser("open", help="abre um relatório no navegador (HTML refeito se estiver desatualizado)")
     op.add_argument("report", nargs="?", help="relatorio, revisao, mapeamento, grafo, selecao, fluxo, prisma, evidencias...")
     op.add_argument("--study", default="main")
+    qa = sub.add_parser("ask", help="pergunta sobre os artigos do estudo, com citações conferidas")
+    qa.add_argument("question", nargs="+")
+    qa.add_argument("--study", default="main")
+    qa.add_argument("--check", action="store_true", help="o Reviewer confere se as citações sustentam cada afirmação")
+    qa.add_argument("--new", action="store_true", help="não considera as perguntas anteriores")
     argv = sys.argv[1:]
     if "--version" in argv[:2]:
         from .update import version
@@ -156,6 +161,13 @@ def _main() -> None:
     if a.cmd == "open":
         from . import viewer
         viewer.show(_root(), a.study, a.report)
+        return
+
+    if a.cmd == "ask":
+        from .study.ask import ask
+        root = _root()
+        cfg = project.load(root)
+        ask(connect(names.database(root)), root, cfg, " ".join(a.question), a.study, a.check, a.new)
         return
 
     if a.cmd == "update":

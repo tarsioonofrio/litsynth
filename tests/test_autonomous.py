@@ -17,7 +17,8 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
         menus.append(prompt)
         if "[a] começar" in prompt:
             return "a"
-        assert "Enter para começar" in prompt, prompt  # fora o plano, só o início das etapas
+        # fora o plano, só o início das etapas e o resultado de cada estudo concluído
+        assert "Enter para começar" in prompt or "Para onde seguir?" in prompt, prompt
         return ""
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
@@ -25,7 +26,9 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
     assert "[a] começar" in menus[0] and "[c] quero conferir amostras" in menus[0]
     starts = [x for x in said if x.startswith("\nAntes de começar")]
     # este estudo parte só do conjunto inicial: não há etapa de bases
-    assert len(starts) == len(menus) - 1 and "o snowballing" in starts[0] and "o mapeamento" in starts[-1]
+    results = [x for x in menus if "Para onde seguir?" in x]
+    assert results and "=== Snowballing concluído ===" in text
+    assert len(starts) == len(menus) - 1 - len(results) and "o snowballing" in starts[0] and "o mapeamento" in starts[-1]
     assert any("o snowballing (rodada 1)" in x for x in starts) and "Estimativa para o snowballing:" in text
     combined = (tmp_path / "outputs" / "main" / "report.md").read_text()
     assert [x for x in combined.splitlines() if x.startswith("## ")] == [

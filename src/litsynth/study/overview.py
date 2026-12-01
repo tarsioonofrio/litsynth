@@ -60,6 +60,12 @@ def _embed(path: Path) -> list[str]:
     return [*out, "", f"Standalone version: [{path.name}]({path.name}).", ""]
 
 
+def _landscape(out: Path, scope: str) -> list[str]:
+    name = f"landscape-{scope}.md"
+    return [f"Years, themes, keywords, authors and most cited records: [landscape of this search]({name}).", ""] \
+        if (out / name).is_file() else []
+
+
 def build(con, root: Path, study: str, p: Protocol) -> Path:
     out = folder(root, study)
     rows = records(con, study, p)
@@ -71,6 +77,7 @@ def build(con, root: Path, study: str, p: Protocol) -> Path:
         parts.append(("Database search", "database-search",
                       [*(["| Source | Query | Retrieved |", "|---|---|---|", *found, ""] if found else [PENDING, ""]),
                        "Records from the database queries, including any start set given in the protocol.", "",
+                       *_landscape(out, "base"),
                        *counts(con, study, p, base)]))
     if "snowballing" in p.methods:
         iterations = table(con, study, p)
@@ -79,7 +86,8 @@ def build(con, root: Path, study: str, p: Protocol) -> Path:
                 *("| " + " | ".join(str(r[k]) for k in ("iteration", "expanded", "backward", "forward", "new", "included",
                                                         "unanswered")) + " |" for r in iterations), ""] if iterations else [PENDING, ""]
         added = {r["id"] for r in rows} - (base if p.queries else set())
-        body += ["Records added by snowballing (not returned by the database queries)." if p.queries else
+        body += [*_landscape(out, "snowball"),
+                 "Records added by snowballing (not returned by the database queries)." if p.queries else
                  "Start set (iteration 0) and the records reached from it.", "", *counts(con, study, p, added),
                  "Source of each expansion: see [flow.md](flow.md).", ""]
         parts.append(("Snowballing", "snowballing", body))

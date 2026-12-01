@@ -720,6 +720,26 @@ pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em 
 `/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/open [relatório]`, `/clear`, `/help`, `/quit`. Novos comandos entram em
 `COMMANDS` em `src/litsynth/chat.py` com o decorador `@command`.
 
+**Panorama e decisão:** depois da busca, da triagem das bases, do snowballing e do mapeamento, o `/auto` mostra o resultado e
+pergunta para onde seguir: Enter continua, `a` abre o relatório, `p` pausa, ou você escreve o que quer mudar (consultas, anos,
+critérios, métodos) e o Advisor ajusta o protocolo para você aprovar. O panorama (`landscape-base.html` e
+`landscape-snowball.html`; `/study explore` refaz, `/open panorama` abre) cobre tudo o que cada parte devolveu, não só os
+incluídos: anos, o que a seleção fez, mapa interativo de temas, palavras-chave e termos por ano, veículos, tipos de documento,
+autores, instituições, países, pares de coautores, mais citados e um CSV. Nada disso usa modelos de linguagem: vem do banco, das
+respostas do Scopus já gravadas (por isso palavras-chave, afiliações e identificação de autores só cobrem registros do Scopus) e
+dos embeddings locais dos resumos. A primeira vez calcula os vetores (na CPU, pode demorar). Temas são agrupamentos
+automáticos para orientar a leitura, não uma classificação validada.
+
+**Perguntas sobre os artigos:** `/ask <pergunta>` (ou `litsynth ask "..."`) responde com o texto dos artigos incluídos no
+estudo. O Advisor recebe só a pergunta e o resumo do protocolo e propõe os termos de busca; o código acha os trechos por
+embeddings; o Candidate responde só com eles, com uma citação literal por afirmação; e o código confere se cada citação está no
+trecho (a que não estiver aparece como `NÃO CONFERIDO`). Parágrafos da revisão e do mapeamento aparecem à parte, como texto
+gerado, e artigos fora da resposta cujo resumo se parece com a pergunta são listados com o motivo (excluído, não priorizado...).
+`--check` pede ao Reviewer que confira se as citações sustentam as afirmações; `--new` esquece as duas perguntas anteriores;
+`--study NOME` escolhe o estudo. A primeira pergunta indexa os resumos e os artigos que faltam (na CPU, pode demorar; só o que
+for novo depois). Com embeddings de um serviço hosted, esse texto é enviado a ele. Achar a citação prova que a frase existe, não
+que a conclusão está certa, e a resposta cobre só os trechos recuperados.
+
 **Arquivos:** o Advisor não acessa o disco (recebe texto não confiável, então os modelos rodam sem ferramentas). Para mostrar um
 arquivo, use `/read <arquivo> [pergunta]`: texto, Markdown, código ou PDF, até 60 mil caracteres por arquivo; o conteúdo fica na
 conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial são recusados, mas confira o que vai enviar.

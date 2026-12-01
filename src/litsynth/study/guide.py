@@ -17,8 +17,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .. import backends, names, obs, project, report_html
-from . import advice, answers, estimate, flow, mapping, overview, protocol, querystring, recovery, screen, search, select, slr, snowball, workload
+from .. import backends, names, obs, project, report_html, viewer
+from . import (advice, answers, estimate, flow, landscape, mapping, overview, protocol, querystring, recovery, screen, search, select, slr,
+               snowball, workload)
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -868,6 +869,99 @@ class Guide:
         self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_size_key(study, p), str(limit)))
         self.con.commit()
 
+    # ---- resultado de cada estudo concluído ----
+    def milestone(self, study: str, code: str, arg: str | None) -> None:
+        """Quando um estudo termina (busca, triagem das bases, snowballing, mapeamento) e outro vai começar: mostra o resultado
+        e a pessoa decide para onde ir. A revisão é a última e é mostrada na entrega."""
+        if code in ("new", "approve"):
+            return
+        p = protocol.require(self.con, study)
+        iterated = self.con.execute("SELECT 1 FROM snow_runs WHERE study=? AND iteration>0", (study,)).fetchone()
+        if code in ("search", "start_set"):
+            rank = 0
+        elif code == "snowball":
+            rank = 2
+        elif code in ("checkpoint", "prioritize", "select", "fetch", "screen") or (code == "sample" and arg in screen.PHASES):
+            rank = 2 if iterated else 1
+        elif code in ("facets", "facets_approve", "classify", "map") or (code == "sample" and arg == "classification"):
+            rank = 3
+        else:
+            rank = 4
+        reached = [name for name, level, wanted in (
+            ("search", 1, bool(p.queries)), ("base", 2, bool(p.queries)), ("snowball", 3, "snowballing" in p.methods),
+            ("mapping", 4, "mapping" in p.methods and "review" in p.methods)) if wanted and rank >= level]
+        if not reached:
+            return
+        records = search.records(self.con, study, p)
+        kept = [r["id"] for r in screen.included(self.con, study, p)[0]]
+
+        def key(name: str) -> str:
+            what = [p.criteria_hash(), p.year_from, p.year_to, len(records)]
+            if name != "search":
+                what += [p.selection_limit, len(kept)]
+            return f"milestone:{study}:{name}:" + hashlib.sha256(json.dumps(what, default=str).encode()).hexdigest()[:16]
+
+        name = reached[-1]
+        if self.con.execute("SELECT 1 FROM meta WHERE key=?", (key(name),)).fetchone():
+            return
+        report = self.result(study, p, name, records, kept)
+        following = LABELS.get(code, code) + (f" ({PHASE_LABELS[arg]})" if arg in PHASE_LABELS else "")
+        while True:
+            got = self.ask(f"\nPara onde seguir? Enter: continuar ({following}); a: abrir o relatório; p: pausar;\n"
+                           "ou escreva o que quer mudar (consultas, anos, critérios, métodos...)\n> ")
+            if got.lower() == "a" and report:
+                try:
+                    viewer.show(self.root, study, report, self.say)
+                except SystemExit as e:
+                    self.say(str(e))
+                continue
+            if got.lower() == "p":
+                raise Pause
+            if not got or len(got) >= 6:
+                break
+            self.say("Não entendi.")
+        for passed in reached:  # visto: não pergunta de novo enquanto os resultados forem estes
+            self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key(passed),))
+        self.con.commit()
+        obs.event("study_milestone", study=study, milestone=name, change=bool(got))
+        if got:
+            self.revise(study, p, got)
+            raise Replan
+
+    def result(self, study: str, p, name: str, records: list, kept: list) -> str | None:
+        """Mostra o resultado do estudo concluído; devolve o nome do relatório para abrir."""
+        out = protocol.folder(self.root, study)
+        title = {"search": "Busca nas bases concluída", "base": "Triagem das bases concluída",
+                 "snowball": "Snowballing concluído", "mapping": "Mapeamento concluído"}[name]
+        self.say(f"\n=== {title} ===")
+        if name == "mapping":
+            report = out / "mapping.md"
+            if report.is_file() and (part := re.search(r"(?ms)^## Answers to the research questions\n(.*?)(?=^## |\Z)",
+                                                       report.read_text())):
+                body = part.group(1).strip()
+                self.say(f"{body[:3000]}{' […]' if len(body) > 3000 else ''}")
+            self.say(f"Relatório: {report.with_suffix('.html')}")
+            return "mapping"
+        scope = "snowball" if name == "snowball" or not p.queries else "base"  # sem consultas, tudo vem do snowballing
+        added = [r for r in records if (r["batch"] != 0) == (scope == "snowball")] if p.queries else records
+        ids = {r["id"] for r in added}
+        self.say(f"  {len(added)} registros" + ("" if name == "search" else f"; incluídos até aqui: {len(ids & set(kept))}"))
+        try:
+            made = landscape.build(self.con, self.root, study, p, scope, self.say)
+            if not made:
+                return None
+            if name != "search":
+                flow.write_flow(self.con, self.root, study, p)
+            overview.build(self.con, self.root, study, p)
+            report_html.rebuild(out)
+        except Exception as e:  # noqa: BLE001  (sem panorama a pessoa ainda decide)
+            obs.error("study.guide.landscape", e, study=study, scope=scope)
+            self.say(f"Não consegui montar o panorama ({type(e).__name__}: {str(e)[:150]}); diagnóstico: /debug.")
+            return None
+        self.say("\n".join(landscape.summary(out, scope)))
+        self.say(f"Panorama: {made.with_suffix('.html')}")
+        return made.stem
+
     # ---- parada antes das etapas ----
     def gate(self, study: str, p, code: str, arg: str | None) -> None:
         """Antes de começar cada etapa (busca, triagens, rodada de snowballing, mapeamento e revisão): mostra o consumo
@@ -1234,6 +1328,10 @@ class Guide:
                     flow.write_flow(self.con, self.root, study, p)
                     self.deliver(study, p)
                     return
+                try:
+                    self.milestone(study, code, arg)
+                except Replan:
+                    continue
                 self.say("\n" + self.progress(study, code, arg))
                 self.recent.clear()
                 cur = protocol.latest(self.con, study)

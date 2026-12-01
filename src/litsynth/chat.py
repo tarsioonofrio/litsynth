@@ -34,6 +34,7 @@ Como conversar:
 - NUNCA invente artigos, autores, DOIs, números ou citações. Se não souber, diga.
 - Quando o plano parecer maduro, diga ao usuário para digitar /plan (consolida a conversa em plano estruturado), depois /approve e /run.
 - Se o usuário quer mapeamento, revisão sistemática ou snowballing, diga para digitar /auto, que conduz o estudo inteiro.
+- Pergunta sobre o conteúdo dos artigos ou dos relatórios: você não os vê; diga para digitar /ask seguido da pergunta.
 - Se há um estudo no estado abaixo, os números dele são os que valem (plano e critérios estão no protocolo do estudo). Para
   reduzir artigos: /auto e, na parada de volume, `m` (ficar com os mais importantes, por título, resumo e metadados) ou `a`
   (recortar por ano); se a parada não aparecer, /study select e depois /auto. Mudar critérios refaz a triagem.
@@ -158,7 +159,7 @@ def command(name: str, help_: str):
     return deco
 
 
-ESSENTIAL = ("auto", "open", "read", "status", "help", "doctor", "debug", "quit")  # o que aparece sem pedir a ajuda completa
+ESSENTIAL = ("auto", "ask", "open", "read", "status", "help", "doctor", "debug", "quit")  # o que aparece sem pedir a ajuda completa
 
 
 @command("help", "mostra os comandos principais; /help tudo mostra também o fluxo manual")
@@ -287,6 +288,30 @@ def _auto(c: Chat, args: list[str]) -> None:
         print(f"Erro: {type(e).__name__}: {e}\nPacote de diagnóstico: {debugbundle.build(c.root, c.cfg, exc=e)}")
 
 
+ASK = "ask [--check] [--new] [--study NOME] pergunta"
+
+
+@command("ask", "pergunta sobre os artigos do estudo, com citações conferidas: /ask <pergunta>  (--check: segunda opinião)")
+def _ask(c: Chat, args: list[str]) -> None:
+    from .study.ask import ask
+    text = args[0] if args else ""
+    check, new, study = False, False, "main"
+    while m := re.match(r"\s*(--check|--new|--study\s+([\w-]+))(?=\s|$)", text):  # opções antes da pergunta
+        check, new = check or m[1] == "--check", new or m[1] == "--new"
+        study = m[2] or study
+        text = text[m.end():]
+    if not text.strip():
+        print(f"Uso: /{ASK}")
+        return
+    try:
+        ask(c.con, c.root, c.cfg, text.strip(), study, check, new)
+    except SystemExit as e:
+        c.failed = True
+        print(f"Parou: {e}")
+    except KeyboardInterrupt:
+        print("\nInterrompido. O que já foi indexado fica salvo.")
+
+
 @command("open", "abre um relatório no navegador: /open [relatorio|revisao|mapeamento|grafo...] [--study NOME]")
 def _open(c: Chat, args: list[str]) -> None:
     from . import viewer
@@ -386,7 +411,7 @@ def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
 
-ARGS = {"run": ["--force", "-y"], "doctor": ["--deep"], "open": ["--study"], "study": ["--study", "--methods", "--reason", "--force", "--workers", "--from-title"]}  # opções sugeridas por comando (além das etapas do /run)
+ARGS = {"ask": ["--check", "--new", "--study"], "run": ["--force", "-y"], "doctor": ["--deep"], "open": ["--study"], "study": ["--study", "--methods", "--reason", "--force", "--workers", "--from-title"]}  # opções sugeridas por comando (além das etapas do /run)
 
 
 def suggestions(text: str) -> list[tuple[str, int, str]]:
@@ -504,7 +529,9 @@ def _handle(c: Chat, line: str) -> bool:
         c.say_advisor(line)
         return True
     try:
-        if re.match(r"/study\s+set(\s|$)", line):  # valor literal: as aspas de uma consulta fazem parte dele
+        if m := re.match(r"/ask(?:\s+|$)(.*)", line, re.S):  # a pergunta vai como foi escrita (aspas, apóstrofos)
+            parts = ["ask", m[1]]
+        elif re.match(r"/study\s+set(\s|$)", line):  # valor literal: as aspas de uma consulta fazem parte dele
             parts = ["study", *edit.words(line)]
         else:
             parts = shlex.split(line[1:])

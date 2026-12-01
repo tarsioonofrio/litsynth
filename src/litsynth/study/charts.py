@@ -137,6 +137,51 @@ def citations(nodes: list[dict], edges: list[tuple]) -> str:
     return _svg(size, size, body)
 
 
+# cor de cada tema (sempre junto do número): paleta categórica na ordem validada
+THEMES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
+
+
+def map_points(points: list, width: int = 900) -> dict:
+    """{id: (x, y, tema)} no desenho, a partir de [[id, x, y, tema]] em coordenadas livres."""
+    xs, ys = [p[1] for p in points], [p[2] for p in points]
+    span = max(max(xs) - min(xs), max(ys) - min(ys)) or 1
+    scale = (width - 60) / span
+    left, top = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    return {i: (width / 2 + (x - left) * scale, width / 2 + (y - top) * scale, g) for i, x, y, g in points}
+
+
+def centres(at: dict) -> dict:
+    """Onde escrever o número de cada tema: a mediana dos seus pontos."""
+    groups: dict = {}
+    for x, y, g in at.values():
+        groups.setdefault(g, ([], []))
+        groups[g][0].append(x)
+        groups[g][1].append(y)
+    return {g: (sorted(xs)[len(xs) // 2], sorted(ys)[len(ys) // 2]) for g, (xs, ys) in groups.items()}
+
+
+def theme_map(title: str, points: list, groups: list[str]) -> str:
+    at = map_points(points)
+    height = 900 + 20 * len(groups) + 10
+    body = [_text(10, 20, title, extra=' font-weight="bold"')]
+    body += [f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{THEMES[g % 8]}" fill-opacity="0.75"/>' for x, y, g in at.values()]
+    halo = ' paint-order="stroke" stroke="#ffffff" stroke-width="5" font-size="18" font-weight="bold"'
+    body += [_text(f"{x:.1f}", f"{y:.1f}", f"T{g + 1}", "middle", halo) for g, (x, y) in sorted(centres(at).items())]
+    for g, name in enumerate(groups):
+        y = 910 + 20 * g
+        body += [f'<circle cx="20" cy="{y - 4}" r="6" fill="{THEMES[g % 8]}"/>', _text(34, y, name)]
+    return _svg(900, height, body)
+
+
+def from_spec(spec: dict) -> str:
+    """O SVG de uma figura descrita em dados (as do panorama)."""
+    if spec["kind"] == "bars":
+        return bars(spec["title"], [(label, len(ids)) for label, ids in spec["rows"]])
+    if spec["kind"] == "bubbles":
+        return bubbles(spec["title"], spec["rows"], spec["cols"], {(r, c): len(ids) for r, c, ids in spec["cells"]})
+    return theme_map(spec["title"], spec["points"], spec["groups"])
+
+
 def flow(main: list[tuple[str, list[str]]], side: dict[int, tuple[str, list[str]]]) -> str:
     """Diagrama de fluxo: caixas principais de cima para baixo; `side[i]` é o que sai ao lado da caixa i."""
     width, box, gap, line = 330, 20, 34, 17

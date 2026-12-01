@@ -25,7 +25,7 @@ def test_plano_em_portugues_e_mudanca_por_escrito(tmp_path, monkeypatch):
         return make(exclusion=["Software only.", "Surveys."], summary="- Agora sem artigos de revisão.")
 
     monkeypatch.setattr(protocol, "chat_model", model)
-    replies, said, menus = iter(["x", "tire os artigos de revisão", "d", "a", "", "p"]), [], []  # começa a busca; pausa antes da triagem
+    replies, said, menus = iter(["x", "tire os artigos de revisão", "d", "a", "", "", "p"]), [], []  # busca; vê o resultado; pausa na triagem
 
     def ask(prompt):
         menus.append(prompt)

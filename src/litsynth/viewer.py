@@ -10,8 +10,9 @@ from . import obs, report_html
 ALIASES = {"relatorio": "report", "relatório": "report", "revisao": "review", "revisão": "review", "slr": "review",
            "mapeamento": "mapping", "grafo": "citations", "citacoes": "citations", "citações": "citations", "selecao": "selection",
            "seleção": "selection", "fluxo": "flow", "evidencias": "evidence", "evidências": "evidence",
-           "conferencias": "review_checks", "conferências": "review_checks"}
-SHORT = ("relatorio", "revisao", "mapeamento", "grafo", "selecao", "fluxo", "prisma", "evidencias", "conferencias")
+           "conferencias": "review_checks", "conferências": "review_checks", "panorama": "landscape-base",
+           "panorama-snowball": "landscape-snowball"}
+SHORT = ("relatorio", "panorama", "panorama-snowball", "revisao", "mapeamento", "grafo", "selecao", "fluxo", "prisma", "evidencias", "conferencias")
 
 
 def _sources(folder: Path) -> dict[str, Path]:

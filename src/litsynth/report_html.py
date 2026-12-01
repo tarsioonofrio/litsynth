@@ -21,7 +21,7 @@ from . import names, obs, report_charts
 
 # links entre eles apontam para o .html
 REPORTS = ("mapping", "slr", "flow", "citations", "evidence", "prisma", "stability", "replay", "review", "review_checks", "report",
-           "selection")
+           "selection", "landscape-base", "landscape-snowball")
 SPLIT = ("review", "slr", "mapping", "report")  # relatórios cujas tabelas longas vão para o material suplementar
 SUPPLEMENT_ROWS = 30
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png"}
@@ -30,7 +30,8 @@ STYLE_VIZ = (Path(__file__).parent / "assets" / "report.css").read_text(encoding
 CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-"
        + base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode() + "'")
 # navegação entre os relatórios do estudo, nesta ordem
-TITLES = {"report": "Study report", "review": "Systematic review", "slr": "Systematic review", "mapping": "Mapping study",
+TITLES = {"report": "Study report", "landscape-base": "Landscape: databases", "landscape-snowball": "Landscape: snowballing",
+          "review": "Systematic review", "slr": "Systematic review", "mapping": "Mapping study",
           "citations": "Citation graph", "selection": "Prioritised selection", "flow": "Study selection", "prisma": "PRISMA checklist",
           "evidence": "Evidence", "review_checks": "Review checks", "stability": "Stability", "replay": "Replay"}
 
@@ -434,7 +435,7 @@ def _render(text: str, folder: Path, name: str = "", eids: dict | None = None,
         for child in token.children or []:
             if child.type == "link_open":
                 href = str(child.attrGet("href") or "")
-                if (m := re.fullmatch(r"(\w+)\.md(#[\w-]+)?", href)) and m.group(1) in REPORTS:
+                if (m := re.fullmatch(r"([\w-]+)\.md(#[\w-]+)?", href)) and m.group(1) in REPORTS:
                     child.attrSet("href", f"{m.group(1)}.html{m.group(2) or ''}")
     _academic(tokens, refs, entries, eids or {})
     extra = f"{name}-supplement.html" if name in SPLIT else None

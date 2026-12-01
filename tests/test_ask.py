@@ -1,0 +1,107 @@
+"""/ask: busca por embeddings, citações conferidas e o que cada modelo pode ver."""
+import pymupdf
+import pytest
+
+from litsynth import chat, index
+from litsynth.study import ask, screen
+
+from test_methods import SENT, make, prepared
+
+WORDS = ("softmax", "latency", "unrelated", "seed")
+
+
+def fake_embed(texts, batch=32):
+    return [[float(t.lower().count(w)) + 0.01 for w in WORDS] for t in texts]
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    p = make()
+    con, _ = prepared(tmp_path, monkeypatch, p)
+    for i in (1, 2):  # os PDFs do exemplo têm uma frase só, curta demais para virar trecho
+        d = pymupdf.open()
+        page = d.new_page()
+        page.insert_text((40, 60), SENT)
+        page.insert_text((40, 80), "The latency of the softmax unit was measured in simulation.")
+        d.save(tmp_path / f"{i}.pdf")
+    monkeypatch.setattr(ask, "embed", fake_embed)
+    monkeypatch.setattr(index, "embed", fake_embed)
+    sent: dict = {}
+
+    def model(name, system, user, schema, **kw):
+        sent[schema.__name__] = (name, user)
+        if schema is ask.Guidance:
+            return schema(queries=["softmax latency"], cautions=["compare same node"])
+        if schema is ask.Verdicts:
+            return schema(verdicts=[{"n": 1, "supported": False, "reason": "fala de outra coisa"}])
+        label = next(line[1:line.index("]")] for line in user.split("\n") if line.startswith("[A"))
+        return schema(claims=[{"text": "Há um resultado.", "support": [{"excerpt": label, "quote": SENT}]},
+                              {"text": "Inventado.", "support": [{"excerpt": label, "quote": "this sentence is not in any paper"}]}],
+                      not_answered="energia")
+
+    monkeypatch.setattr(ask, "chat_model", model)
+    cfg = {"models": {"advisor": "ADV", "candidate": "CAND", "reviewer": "REV"}}
+    return tmp_path, con, cfg, sent
+
+
+def test_responde_com_citacao_conferida_e_marca_a_inventada(world):
+    root, con, cfg, sent = world
+    said: list[str] = []
+    text = ask.ask(con, root, cfg, "What is the latency of softmax?", say=said.append)
+    assert "1. Há um resultado. [A1]" in text and f"“{SENT}”" in text
+    assert "2. Inventado. [NÃO CONFERIDO]" in text and "this sentence is not in any paper" not in text
+    assert "Os trechos não respondem: energia" in text and "https://doi.org/10." in text
+    assert sent["Guidance"][0] == "ADV" and sent["Reply"][0] == "CAND" and "Verdicts" not in sent
+    assert SENT not in sent["Guidance"][1]  # o Advisor não vê o texto dos artigos
+    assert "CUIDADOS: compare same node" in sent["Reply"][1]
+    assert any("indexando o texto de 2 artigos" in s for s in said)
+    assert con.execute("SELECT count(*) FROM chat").fetchone()[0] == 0  # fora do histórico do Advisor
+    assert con.execute("SELECT count(*) FROM asks").fetchone()[0] == 1
+
+
+def test_segunda_pergunta_usa_o_indice_e_a_anterior_so_o_candidate_ve_a_resposta(world):
+    root, con, cfg, sent = world
+    ask.ask(con, root, cfg, "softmax?", say=lambda s: None)
+    said: list[str] = []
+    text = ask.ask(con, root, cfg, "and the latency?", check=True, say=said.append)
+    assert not any("indexando" in s for s in said)
+    assert "Há um resultado" in sent["Reply"][1] and "Há um resultado" not in sent["Guidance"][1]
+    assert "softmax?" in sent["Guidance"][1]
+    assert sent["Verdicts"][0] == "REV" and "NÃO SUSTENTA (fala de outra coisa)" in text
+    ask.ask(con, root, cfg, "new topic", new=True, say=lambda s: None)
+    assert "CONVERSA ANTERIOR" not in sent["Reply"][1]
+
+
+def test_resumos_so_apontam_artigos_fora_da_resposta(world):
+    root, con, cfg, sent = world
+    p = make()
+    excluded = [r for r in screen.eligible(con, "main", "title", p) if r["title"] == "Unrelated application"]
+    assert excluded
+    text = ask.ask(con, root, cfg, "unrelated application", say=lambda s: None)
+    assert "Também parecem tratar disso" in text and "Unrelated application. https://doi.org/10.1/3 [excluído" in text
+    assert "abstract of Unrelated" not in sent["Reply"][1]
+
+
+def test_sem_texto_completo_avisa(world):
+    root, con, cfg, _ = world
+    con.execute("DELETE FROM pdfs")
+    with pytest.raises(SystemExit, match="texto completo"):
+        ask.ask(con, root, cfg, "x?", say=lambda s: None)
+
+
+def test_citacao_tolera_hifenizacao_e_exige_tamanho():
+    assert ask.found("an accelerator for transformers", "We propose an acceler- ator for transformers.")
+    assert not ask.found("short", "short text") and not ask.found("a sentence that was never written", "other text")
+
+
+def test_pergunta_do_chat_vai_como_foi_escrita(tmp_path, monkeypatch):
+    got = []
+    monkeypatch.setattr(ask, "ask", lambda con, root, cfg, q, study, check, new: got.append((q, study, check, new)))
+
+    class C:
+        con = root = cfg = None
+        failed = False
+
+    chat._handle(C(), "/ask --check --study s2 what's the \"best\" design?")
+    chat._handle(C(), "/ask is --check a word here?")
+    assert got == [('what\'s the "best" design?', "s2", True, False), ("is --check a word here?", "main", False, False)]

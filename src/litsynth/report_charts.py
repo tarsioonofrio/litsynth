@@ -48,6 +48,8 @@ class Figures:
         try:
             if path.name == "citations.svg":
                 return self._graph(path)
+            if path.with_suffix(".json").is_file():
+                return self._spec(path)
             return self._chart(path)
         except (OSError, ValueError, KeyError, ET.ParseError, csv.Error) as e:
             obs.error("report.figure", e, figure=str(path))
@@ -141,6 +143,53 @@ class Figures:
                 '<span class="js-only"><i class="key out-key"></i>cites</span>'
                 '<span class="js-only"><i class="key in-key"></i>cited by (selected study)</span></div></div>')
 
+    # ------------------------------------------------------------ figuras com dados ao lado (panorama)
+
+    def _spec(self, path: Path) -> str | None:
+        spec = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        if charts.from_spec(spec) != path.read_text(encoding="utf-8"):
+            obs.event("report_figure_static", figure=path.name, reason="os dados atuais não reproduzem a figura")
+            return None
+        if spec["kind"] == "map":
+            return self._map(spec)
+        if spec["kind"] == "bars":
+            total = len({i for _, ids in spec["rows"] for i in ids})
+            return self._bars(spec["title"], [(label, ids, None) for label, ids in spec["rows"]], total)
+        total = len({i for *_, ids in spec["cells"] for i in ids})
+        cells = {(r, c): ids for r, c, ids in spec["cells"]}
+        return self._bubbles(spec["title"], spec["rows"], spec["cols"], cells, (None, None), total)
+
+    def _map(self, spec: dict) -> str:
+        at = charts.map_points(spec["points"])
+        cid = f"c{len(self.charts) + 1}"
+        names = spec["groups"]
+        body = ['<g class="nodes">']
+        for i, (x, y, g) in at.items():
+            ident = self._study(i, {})
+            name = escape(f'{self.studies[ident].get("title", "")}. Theme T{g + 1}.')
+            body.append(f'<g class="node g{g % 8}" data-id="{ident}" data-g="{g}" data-x="{_n(x)}" data-y="{_n(y)}" tabindex="-1" '
+                        f'role="button" aria-label="{name}"><circle class="dot" cx="{_n(x)}" cy="{_n(y)}" r="4"/></g>')
+        body.append('</g><g class="themes">')
+        body += [f'<text class="theme" x="{_n(x)}" y="{_n(y)}" text-anchor="middle">T{g + 1}</text>'
+                 for g, (x, y) in sorted(charts.centres(at).items())]
+        body.append("</g>")
+        self.charts[cid] = {"kind": "graph", "map": True, "size": 900, "edges": [], "groups": names}
+        sizes = Counter(g for *_, g in at.values())
+        keys = "".join(f'<button type="button" class="theme-key g{g % 8}" data-g="{g}" aria-pressed="false">'
+                       f'<i class="key"></i>{escape(name)} ({sizes[g]})</button>' for g, name in enumerate(names))
+        return (f'<div class="viz graph map" data-chart="{cid}">'
+                '<div class="viz-tools js-only">'
+                '<input type="search" class="viz-search" placeholder="Search author, title or year" aria-label="Search records">'
+                '<span class="viz-found" aria-live="polite"></span>'
+                '<span class="viz-buttons"><button type="button" data-act="out" title="Zoom out (−)">−</button>'
+                '<button type="button" data-act="in" title="Zoom in (+)">+</button>'
+                '<button type="button" data-act="fit" title="Show everything (0)">Reset</button>'
+                '<button type="button" data-act="full" title="Full screen">Full screen</button></span></div>'
+                '<div class="viz-stage"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 900" role="group" '
+                f'aria-label="Theme map of {len(at)} records">' + "".join(body) +
+                '</svg><div class="viz-hint js-only" aria-hidden="true">Click the map, then scroll to zoom · drag to move</div>'
+                f'<div class="viz-panel" hidden></div></div><div class="viz-legend">{keys}</div></div>')
+
     # ------------------------------------------------------------ gráficos do mapeamento
 
     def _load(self) -> dict | None:
@@ -210,9 +259,9 @@ class Figures:
 
     def _mark(self, marks: list, label: str, ids: list[int], facets: list[tuple[str, str]]) -> int:
         """Registra o que uma barra ou bolha representa; `facets`: [(faceta, categoria)] para mostrar o trecho de cada estudo."""
-        papers = self._mapping["papers"]
+        papers = (self._mapping or {}).get("papers", {})
         for i in ids:
-            self._study(i, papers[i])
+            self._study(i, papers.get(i, {}))
             for facet, category in facets:
                 quote = papers[i]["values"].get(facet, {}).get(category)
                 if quote and quote[0]:
@@ -220,17 +269,19 @@ class Figures:
         marks.append({"label": label, "ids": [str(i) for i in ids], "facets": [list(f) for f in facets]})
         return len(marks) - 1
 
-    def _wrap(self, title: str, width: int, height: int, body: list[str], marks: list) -> str:
+    def _wrap(self, title: str, width: int, height: int, body: list[str], marks: list, total: int | None = None) -> str:
         cid = f"c{len(self.charts) + 1}"
-        self.charts[cid] = {"kind": "marks", "title": title, "total": len(self._mapping["papers"]), "marks": marks}
+        total = total if total is not None else len(self._mapping["papers"])
+        self.charts[cid] = {"kind": "marks", "title": title, "total": total, "marks": marks}
         return (f'<div class="viz chart" data-chart="{cid}"><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" '
                 f'viewBox="0 0 {width} {height}" style="max-width:{width}px;min-width:{min(width, 480)}px" role="group" '
                 f'aria-label="{escape(title)}">' + "".join(body) +
                 '</svg></div><div class="viz-note js-only">Point to a mark to see its studies; click to list them.</div>'
                 '<div class="viz-list" hidden></div></div>')
 
-    def _bars(self, title: str, rows: list[tuple]) -> str:
-        left, width, row = 230, 640, 26
+    def _bars(self, title: str, rows: list[tuple], total: int | None = None) -> str:
+        left, cut = _labels([label for label, *_ in rows])
+        width, row = left + 410, 26
         top = max([len(ids) for _, ids, _ in rows] + [1])
         body, marks = [], []
         for i, (label, ids, facet) in enumerate(rows):
@@ -240,14 +291,16 @@ class Figures:
             attrs = f' data-m="{k}" tabindex="0" role="button" aria-label="{escape(label)}: {len(ids)} studies"' if ids else ""
             body.append(
                 f'<g class="mark"{attrs}><rect class="hit" x="0" y="{y - 3}" width="{width}" height="{row}"/>'
-                f'<text x="{left - 8}" y="{y + 14}" text-anchor="end">{escape(textwrap.shorten(label, 34, placeholder="…"))}</text>'
+                f'<text x="{left - 8}" y="{y + 14}" text-anchor="end">{escape(textwrap.shorten(label, cut, placeholder="…"))}</text>'
                 + (f'<path class="bar" d="{_bar(left, y + 2, w, 16)}"/>' if ids else "")
                 + f'<text class="value" x="{_n(left + w + 6)}" y="{y + 14}">{len(ids)}</text></g>')
         body.append(f'<line class="axis" x1="{left}" y1="4" x2="{left}" y2="{8 + row * max(len(rows), 1)}"/>')
-        return self._wrap(title, width, 14 + row * max(len(rows), 1), body, marks)
+        return self._wrap(title, width, 14 + row * max(len(rows), 1), body, marks, total)
 
-    def _bubbles(self, title: str, rows: list[str], cols: list[str], cells: dict, facets: tuple) -> str:
-        left, cw, rh, top = 230, 96, 52, 8
+    def _bubbles(self, title: str, rows: list[str], cols: list[str], cells: dict, facets: tuple,
+                 total: int | None = None) -> str:
+        left, cut = _labels(rows)
+        cw, rh, top = 96, 52, 8
         height = top + rh * len(rows) + 62
         width = left + cw * len(cols) + 30
         biggest = max([len(v) for v in cells.values()] + [1])
@@ -261,7 +314,7 @@ class Figures:
             y = top + rh * i + rh / 2
             body += [f'<line class="grid" x1="{left}" y1="{_n(y)}" x2="{left + cw * len(cols)}" y2="{_n(y)}"/>',
                      f'<text x="{left - 8}" y="{_n(y + 4)}" text-anchor="end">'
-                     f'{escape(textwrap.shorten(r, 34, placeholder="…"))}</text>']
+                     f'{escape(textwrap.shorten(r, cut, placeholder="…"))}</text>']
         for i, r in enumerate(rows):
             y = top + rh * i + rh / 2
             for j, c in enumerate(cols):
@@ -270,13 +323,21 @@ class Figures:
                     continue
                 x = left + cw * j + cw / 2
                 a, b = facets
-                k = self._mark(marks, f"{r} × {c}" if b else f"{r}, {c}", ids, [(a, r), (b, c)] if b else [(a, r)])
+                shown = [(a, r), (b, c)] if b else [(a, r)] if a else []
+                k = self._mark(marks, f"{r} × {c}" if b or not a else f"{r}, {c}", ids, shown)
                 radius = 8 + 15 * math.sqrt(len(ids) / biggest)
                 body.append(f'<g class="mark" data-m="{k}" tabindex="0" role="button" '
                             f'aria-label="{escape(marks[k]["label"])}: {len(ids)} studies">'
                             f'<circle class="bubble" cx="{_n(x)}" cy="{_n(y)}" r="{_n(radius)}"/>'
                             f'<text class="value" x="{_n(x)}" y="{_n(y + 4)}" text-anchor="middle">{len(ids)}</text></g>')
-        return self._wrap(title, width, height, body, marks)
+        return self._wrap(title, width, height, body, marks, total)
+
+
+def _labels(labels: list[str]) -> tuple[int, int]:
+    """(largura da coluna de nomes, caracteres antes de cortar): nomes longos, como veículos, ganham mais espaço."""
+    longest = max([len(x) for x in labels] + [0])
+    left = min(410, max(230, round(longest * 6.9) + 14))
+    return left, max(34, int((left - 14) / 6.9))
 
 
 def _bar(x: float, y: float, w: float, h: float) -> str:

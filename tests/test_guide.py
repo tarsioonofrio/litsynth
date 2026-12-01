@@ -162,6 +162,8 @@ def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, mo
     said: list[str] = []
 
     def nobody(prompt):
+        if "Para onde seguir?" in prompt:  # o resultado da busca vem antes; segue até a parada de volume
+            return ""
         raise EOFError
 
     guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # sem ninguém para responder: pausa, não segue

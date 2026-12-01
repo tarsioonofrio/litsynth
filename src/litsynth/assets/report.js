@@ -197,8 +197,8 @@
 
     function card(id) {
       const s = studies[id], content = el("div");
-      content.append(reference(s, false),
-        el("div", "ref-counts", `Cited by ${citedBy.get(id).length} · cites ${cites.get(id).length} (within this set)`));
+      content.append(reference(s, false), el("div", "ref-counts", chart.map ? chart.groups[Number(nodes.get(id).dataset.g)]
+        : `Cited by ${citedBy.get(id).length} · cites ${cites.get(id).length} (within this set)`));
       if (citedBy.get(id).length) content.append(group("Cited by", citedBy.get(id), 5));
       if (cites.get(id).length) content.append(group("Cites", cites.get(id), 5));
       if (nodes.get(id).classList.contains("unlisted")) content.append(el("div", "ref-counts", "Reference list not available."));
@@ -216,8 +216,9 @@
       close.setAttribute("aria-label", "Close details");
       close.addEventListener("click", () => pin(null));
       const pick = (other) => pin(other, true);
-      panel.replaceChildren(close, reference(studies[id], true), group("Cited by", citedBy.get(id), Infinity, pick),
-        group("Cites", cites.get(id), Infinity, pick));
+      panel.replaceChildren(close, reference(studies[id], true));
+      if (chart.map) panel.append(el("div", "ref-counts", chart.groups[Number(nodes.get(id).dataset.g)]));
+      else panel.append(group("Cited by", citedBy.get(id), Infinity, pick), group("Cites", cites.get(id), Infinity, pick));
       if (nodes.get(id).classList.contains("unlisted")) panel.append(el("div", "ref-counts", "Reference list not available."));
       panel.hidden = false;
       panel.scrollTop = 0;
@@ -228,7 +229,7 @@
 
     // o estudo mais perto do ponteiro: de longe os círculos são pequenos demais para acertar em cheio
     function nearest(e) {
-      const reach = e.pointerType === "touch" ? 24 : 12;
+      const reach = e.pointerType === "touch" ? 24 : chart.map ? 8 : 12;
       const lone = svg.classList.contains("only-linked");
       let best = null, gap = Infinity;
       for (const [id, n] of nodes) {
@@ -360,19 +361,29 @@
 
     const search = $(".viz-search", box), found = $(".viz-found", box);
     let matches = [];
-    search.addEventListener("input", () => {
+    // busca por texto e, no mapa, os temas marcados na legenda
+    function filter() {
       const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const themes = new Set($$('.theme-key[aria-pressed="true"]', box).map((b) => b.dataset.g));
+      const active = words.length > 0 || themes.size > 0;
       matches = [];
       for (const [id, n] of nodes) {
         const s = studies[id];
         const text = `${s.key} ${s.authors} ${s.title} ${s.venue} ${s.year}`.toLowerCase();
-        const hit = words.length > 0 && words.every((w) => text.includes(w));
+        const hit = active && words.every((w) => text.includes(w)) && (!themes.size || themes.has(n.dataset.g));
         n.classList.toggle("match", hit);
         if (hit) matches.push(id);
       }
-      svg.classList.toggle("searching", words.length > 0);
-      found.textContent = words.length ? `${matches.length} found${matches.length ? " — Enter opens the first" : ""}` : "";
-    });
+      svg.classList.toggle("searching", active);
+      found.textContent = active ? `${matches.length} found${matches.length ? " — Enter opens the first" : ""}` : "";
+    }
+    search.addEventListener("input", filter);
+    for (const key of $$(".theme-key", box)) {
+      key.addEventListener("click", () => {
+        key.setAttribute("aria-pressed", String(key.getAttribute("aria-pressed") !== "true"));
+        filter();
+      });
+    }
     search.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && matches.length) {
         const next = matches[(matches.indexOf(pinned) + 1) % matches.length];

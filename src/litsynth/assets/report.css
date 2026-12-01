@@ -102,6 +102,19 @@ div.figure { text-align: left; }
 .graph:fullscreen { display: flex; flex-direction: column; border: 0; border-radius: 0; }
 .graph:fullscreen .viz-stage { flex: 1; min-height: 0; } .graph:fullscreen .viz-stage svg { height: 100%; }
 
+/* mapa de temas: a cor vem sempre com o número do tema */
+.g0 { --theme: #257de0; } .g1 { --theme: #f47230; } .g2 { --theme: #00b894; } .g3 { --theme: #f2a600; }
+.g4 { --theme: #ee7fac; } .g5 { --theme: #008a17; } .g6 { --theme: #6a4ce2; } .g7 { --theme: #ec4647; }
+.graph.map .node .dot { fill: var(--theme); fill-opacity: .78; stroke: #fff; stroke-width: 1; }
+.graph.map .theme { font-size: 18px; font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 5px; pointer-events: none; }
+.graph.map svg.searching .node:not(.match) { opacity: .1; }
+.graph.map svg .node.match .dot { fill: var(--theme); stroke: #191919; stroke-width: 1; }
+.graph.map svg.focus .node { opacity: .35; } .graph.map svg.focus .node.on { opacity: 1; }
+.graph.map svg .node.on .dot { stroke: #191919; stroke-width: 2.5; }
+.theme-key { display: inline-flex; align-items: center; border: 1px solid transparent; font-size: .75rem; padding: .1rem .4rem; }
+.theme-key[aria-pressed="true"] { border-color: #191919; background: var(--soft); }
+.theme-key .key { width: .7rem; height: .7rem; border-radius: 50%; background: var(--theme); }
+
 /* tabelas */
 .table-tools { display: flex; gap: .7rem; align-items: center; font: .78rem system-ui, sans-serif; color: #555d66; }
 th.sortable { cursor: pointer; } th.sortable:hover { background: var(--soft); }

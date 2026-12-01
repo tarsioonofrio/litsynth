@@ -3,10 +3,11 @@ import argparse
 from pathlib import Path
 
 from .. import backends, obs, record, report_html
-from . import answers, citations, edit, estimate, flow, mapping, overview, package, protocol, replay, screen, search, slr, snowball, stability
+from . import (answers, citations, edit, estimate, flow, landscape, mapping, overview, package, protocol, replay, screen, search, slr,
+               snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "map", "quality", "extract", "review", "flow", "html", "graph", "package", "replay", "stability", "next")
+           "classify", "map", "quality", "extract", "review", "flow", "explore", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -28,6 +29,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
+study explore                      panorama de tudo o que as bases e o snowballing devolveram (sem modelos de linguagem)
 study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; /open faz isso sozinho)
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
 study package [--pdfs]             zip arquivável: banco, respostas das bases, chamadas aos modelos, saídas, manifesto e SHA-256
@@ -290,6 +292,13 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
+    elif a.action == "explore":
+        made = [landscape.build(con, root, a.study, p, scope, say) for scope in landscape.SCOPES]
+        if not any(made):
+            raise SystemExit("litsynth: ainda não há registros neste estudo (rode study search).")
+        overview.build(con, root, a.study, p)
+        report_html.rebuild(protocol.folder(root, a.study))
+        say("Panorama salvo em:\n" + "\n".join(f"  {x.with_suffix('.html')}" for x in made if x) + "\nNo chat: /open panorama")
     elif a.action == "flow":
         path = flow.write_flow(con, root, a.study, p)
         report = overview.build(con, root, a.study, p)
