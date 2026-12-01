@@ -208,6 +208,15 @@ only the revised block, without its heading line."""
 
 CONTEXT_LIMIT = 120_000  # texto da seção mostrado a quem escreve o trecho novo
 REPEATED = 0.2  # acima desta fração de sequências de 12 palavras já presentes, o trecho "novo" é uma reescrita
+REWORD_SYS = """You receive one passage of a literature survey that contains drafting language addressed to the writing team
+("the notes", "the supplied material", "excerpt", "the advisor", "prior draft", first person about the drafting). Rewrite ONLY
+those phrases as reader-facing wording (for example "the study does not report", "not reported in the material reviewed"). Keep
+every fact, number, unit, citation key like [@P12], Markdown structure and table row exactly as they are; do not add or remove
+information. Where such a word describes the science itself (for example power supplied to a chip), leave it. Output only the
+rewritten passage."""
+_DRAFTING = re.compile(r"(?i)\b(?:the notes\b|supplied\b|excerpts?\b|material (?:provided|was supplied)|(?:provided|source) "
+                       r"(?:material|notes)|the advisor\b|prior draft\b)")
+
 PROTECTED = ("abstract", "introduction", "conclusion", "answers to the research questions")
 
 _DOUBT = re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?\**DOUBT\**[ \t]*:\**[ \t]*(.*)$")
@@ -621,14 +630,18 @@ class Writer:
         for part in plan.sections:
             texts = [bodies[i - 1] for i in part.blocks if bodies[i - 1]]
             if part.write.strip():
-                if new := self.compose(part, texts, notes, allowed):
+                new = self.compose(part, texts, notes, allowed)
+                if new is None:
+                    self.edit_blocks(part, blocks, bodies, notes, allowed)
+                    texts = [bodies[i - 1] for i in part.blocks if bodies[i - 1]]
+                elif new:
                     texts.append(new)
             if texts:
                 out.append(f"## {part.heading.strip().lstrip('# ')}\n\n" + "\n\n".join(texts))
         self.stats["restructured"] = 1
         return "\n\n".join(out)
 
-    def compose(self, part: Part, texts: list[str], notes: dict, allowed: set[str]) -> str:
+    def compose(self, part: Part, texts: list[str], notes: dict, allowed: set[str]) -> str | None:
         """Texto novo que a reorganização pediu numa seção. Se o que volta repete a seção (reescrita), fica de fora."""
         keys = [k for k in dict.fromkeys(re.findall(r"P\d+", part.write) + cited_keys("\n".join(texts))) if k in allowed]
         context = _whole_lines("\n\n".join(texts), CONTEXT_LIMIT)
@@ -643,12 +656,53 @@ class Writer:
             self.editor_warnings.append(f"o texto novo pedido em '{part.heading}' não foi escrito ({type(e).__name__})")
             return ""
         new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)
-        if why := repeats(new, "\n\n".join(texts)):
+        if why := repeats(new, "\n\n".join(texts)):  # reescreveu a seção: o pedido vai trecho por trecho
             obs.event("survey_compose_repeats", section=part.heading, reason=why, asked=part.write[:500])
-            self.editor_warnings.append(f"o texto pedido em '{part.heading}' repetia a seção ({why}) e ficou de fora; a mudança "
-                                        "pedida pode não ter sido feita")
-            return ""
+            return None
         return self.cite_checked(new, allowed).strip()
+
+    def edit_blocks(self, part: Part, blocks: list[str], bodies: list[str], notes: dict, allowed: set[str]) -> None:
+        """Pedido de ajuste em texto que já existe: aplica em cada trecho citado, sem deixar perder citações ou linhas."""
+        named = _block_numbers(part.write)
+        targets = [i for i in part.blocks if i in named and bodies[i - 1]]
+        if not targets:
+            self.editor_warnings.append(f"a mudança pedida em '{part.heading}' não indica os trechos e não foi aplicada")
+            return
+        for i in targets:
+            others = "\n\n".join(f"[B{n}]\n{bodies[n - 1]}" for n in sorted(named - {i}) if 0 < n <= len(bodies))
+            asked = (f"Your editor wrote this for the whole section: “{part.write}” You are revising ONLY block B{i}. Do what it "
+                     f"asks of B{i} and nothing else; if it asks nothing of B{i}, return the block unchanged. Never copy text of "
+                     f"another block unless the instruction tells B{i} to absorb it.\nOTHER BLOCKS IT MENTIONS (reference only):\n"
+                     f"{_whole_lines(others, 20_000) or 'none'}")
+            new = self.apply(blocks, i - 1, asked, notes, allowed)
+            body = new.partition("\n")[2].strip() if blocks[i - 1].startswith("##") and not blocks[i - 1].startswith("###") else new
+            if why := _loses(bodies[i - 1], body):
+                self.editor_warnings.append(f"uma mudança pedida em '{part.heading}' perderia {why} e não foi aplicada (B{i})")
+                continue
+            bodies[i - 1], blocks[i - 1] = body, new
+
+    def reword(self, body: str) -> str:
+        """Tira a linguagem de rascunho ("the notes", "the supplied material"), parágrafo por parágrafo, sem mudar os dados."""
+        parts = re.split(r"(\n\s*\n)", body)
+        todo = [i for i, p in enumerate(parts) if _DRAFTING.search(p) and not p.lstrip().startswith("#")]
+        if todo:
+            self.say(f"  reescrevendo a linguagem de rascunho em {len(todo)} trechos")
+        for i in todo:
+            old = parts[i]
+            try:
+                new = self.write("reword", REWORD_SYS, old, "reword").strip()
+            except httpx.TransportError:
+                raise
+            except Exception as e:  # noqa: BLE001  (fica o texto anterior)
+                obs.error("survey.reword", e)
+                new = ""
+            if new and _facts(new) == _facts(old):
+                parts[i] = new
+                self.stats["reworded"] = self.stats.get("reworded", 0) + 1
+            else:
+                self.editor_warnings.append("um trecho com linguagem de rascunho ficou como estava (a reescrita mudaria dados ou "
+                                            "citações)")
+        return "".join(parts)
 
     def apply(self, blocks: list[str], i: int, instruction: str, notes: dict, allowed: set[str]) -> str:
         """O Candidate reescreve um trecho; se falhar, fica o anterior e o relatório de execução avisa."""
@@ -744,6 +798,30 @@ class Writer:
             if not pending:
                 break
         return "\n\n".join(p for p in paras if p.strip())
+
+
+def _block_numbers(text: str) -> set[int]:
+    """Os trechos citados num pedido: "B9", "B10–B14"."""
+    found = {int(x) for x in re.findall(r"\bB(\d+)\b", text)}
+    for a, b in re.findall(r"\bB(\d+)\s*(?:-|–|—|to)\s*B(\d+)\b", text):
+        found |= set(range(int(a), int(b) + 1))
+    return found
+
+
+def _rows(text: str) -> int:
+    return len(re.findall(r"(?m)^\|", text))
+
+
+def _loses(old: str, new: str) -> str:
+    """O que uma reescrita deixaria de fora ("" se nada)."""
+    if lost := set(cited_keys(old)) - set(cited_keys(new)):
+        return f"citações ({', '.join(sorted(lost))})"
+    return "linhas de tabela" if _rows(new) < _rows(old) else ""
+
+
+def _facts(text: str) -> tuple:
+    """O que uma troca só de redação não pode mudar: citações, números e linhas de tabela."""
+    return (sorted(set(cited_keys(text))), sorted(re.findall(r"\d+(?:[.,]\d+)*", _CITE.sub(" ", text))), _rows(text))
 
 
 def _whole_lines(text: str, limit: int) -> str:
@@ -1028,6 +1106,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     say("  o Advisor está lendo o documento inteiro")
     narrative = w.whole("\n\n".join(f"## {h}\n\n{t.strip()}" for h, t in draft if t.strip()), notes, set(used))
     narrative = w.review(narrative, notes, papers)
+    narrative = w.reword(narrative)
     if study and study.abstract_note:
         narrative = re.sub(r"(?ms)^(## Abstract\n.*?)\s*(?=^## |\Z)", lambda m: f"{m.group(1)}\n\n{study.abstract_note}\n\n",
                            narrative, count=1)

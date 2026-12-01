@@ -193,3 +193,29 @@ def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
     text = "a" * 10 + "\n" + "| row " * 20
     assert survey._whole_lines(text, 30) == "a" * 10 + "\n[... the rest of the section is not shown ...]"
     assert survey._whole_lines(text, 1000) == text
+
+
+def test_ajustes_por_trecho_e_linguagem_de_rascunho(tmp_path, monkeypatch):
+    from litsynth.agents import survey
+
+    assert survey._block_numbers("Keep B9 and absorb B12. B10–B11 stay.") == {9, 10, 11, 12}
+    w = survey.Writer.__new__(survey.Writer)
+    w.say, w.stats, w.editor_warnings = lambda *a: None, {}, []
+    asked = []
+
+    def write(kind, system, user, about="", **kw):
+        asked.append(kind)
+        if "break it" in user:
+            return "The study reports 9 W [@P1]."
+        return user.replace("The notes do not state", "The study does not state")
+
+    w.write = write
+    body = ("## A\n\nThe notes do not state power; 4 W [@P1].\n\nPlain text 3 [@P2].\n\nThe supplied material says break it: 5 W [@P1].")
+    out = w.reword(body)
+    assert "The study does not state power; 4 W [@P1]." in out and "break it: 5 W" in out and asked == ["reword", "reword"]
+    assert w.stats["reworded"] == 1 and "ficou como estava" in w.editor_warnings[0]
+
+    blocks, bodies = ["## S\n\nintro [@P1]", "### U\n\nunit [@P2]"], ["intro [@P1]", "### U\n\nunit [@P2]"]
+    w.apply = lambda b, i, instruction, notes, allowed: "## S\n\nbetter intro [@P1]" if i == 0 else "### U\n\nlost"
+    w.edit_blocks(survey.Part(heading="S", blocks=[1, 2], write="Reword B1 and B2."), blocks, bodies, {}, set())
+    assert bodies == ["better intro [@P1]", "### U\n\nunit [@P2]"] and "perderia citações (P2)" in w.editor_warnings[-1]
