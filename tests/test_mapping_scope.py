@@ -1,7 +1,8 @@
 """Alcance e modo de leitura do mapeamento, e a comparação entre resumo e texto completo."""
+import numpy as np
 import pytest
 
-from litsynth.study import commands, edit, estimate, guide, mapping, protocol, refs
+from litsynth.study import commands, edit, estimate, excerpts, guide, mapping, protocol, refs
 
 from test_methods import SENT
 from test_record import _mapped
@@ -111,3 +112,52 @@ def test_estimativa_conta_os_artigos_do_mapeamento(world):
     volume, need, available = estimate._stage_need(con, "main", short, "mapping", estimate.SIZES, 0, None)
     assert available == 3 and volume.startswith("3 estudos no mapeamento (título e resumo)")
     assert need["classification"]["A"] == 3 * estimate.SIZES["abstract"]
+
+
+def test_trechos_escolhidos_ficam_na_ordem_do_texto_e_o_resto_e_omitido(world):
+    root, con, p, models, seen = world
+    vecs = np.eye(4, dtype=np.float32)
+    texts = ["abertura " * 3, "ruido " * 3, "lookup tables " * 3, "mais ruido " * 3]
+    for i, text in enumerate(texts):
+        con.execute("INSERT INTO chunks(candidate_id,page,text,embedding,model) VALUES(1,1,?,?,'bge-m3')", (text, vecs[i].tobytes()))
+    query = np.array([[0, 0, 1, 0]], dtype=np.float32)
+    got = excerpts.pick(con, 1, query, budget=len(texts[0]) + len(texts[2]))
+    assert got == "\n".join([texts[0], "[...]", texts[2]])
+    assert excerpts.pick(con, 2, query) is None  # sem trechos indexados
+
+
+def test_leitura_por_trechos_guarda_a_parte_e_declara(world, monkeypatch):
+    root, con, p, models, seen = world
+    short = p.model_copy(update={"mapping_reading": "excerpts"})
+    monkeypatch.setattr(excerpts, "selector", lambda con_, papers, scheme, say=print: lambda cid: "chosen passage " + SENT)
+    mapping.classify(con, "main", short, models, quiet)
+    assert len(seen) == 2 and all("EXCERPTS FROM THE FULL TEXT:\nchosen passage" in x for x in seen)
+    assert mapping.answer_version(con, "main", short).endswith("-exc")
+    assert len(mapping.answers.load(con, "main", "classification", mapping.scheme(con, "main").version())) == 2  # intactas
+    text = mapping.report(con, root, "main", short, models, quiet).read_text()
+    assert "passages of the full text closest to each facet" in text and "read selected passages" in text
+
+
+def test_estimativa_mostra_os_tres_modos_lado_a_lado(world):
+    root, con, p, models, seen = world
+    lines = estimate.reading_options(con, root, "main", p.model_copy(update={"mapping_scope": "all"}), {"A": "claude:haiku",
+                                     "B": "claude:haiku", "C": "claude:sonnet"})
+    assert [x.split(":")[0].strip() for x in lines] == ["texto completo", "trechos por embeddings", "só título e resumo"]
+    assert sum("<- atual" in x for x in lines) == 1 and "<- atual" in lines[0]
+    assert all("Claude" in x and "milhões" in x or "mil" in x for x in lines)
+
+
+def test_pergunta_como_ler_antes_do_mapeamento_e_grava_a_escolha(world):
+    root, con, p, models, seen = world
+    said = []
+    answers = iter(["x", "e", ""])  # "x" não é opção; "e" escolhe os trechos; depois, Enter
+    g = guide.Guide(con, root, {"models": {"candidate": "claude:haiku", "reviewer": "claude:haiku", "advisor": "claude:sonnet"}},
+                    ask=lambda prompt: next(answers), say=said.append)
+    with pytest.raises(guide.Replan):
+        g.gate("main", protocol.require(con, "main"), "facets", None)
+    text = "\n".join(said)
+    assert "Como o mapeamento lê os artigos?" in text and "trechos por embeddings" in text and "Não entendi." in text
+    assert protocol.require(con, "main").mapping_reading == "excerpts"
+    assert any("mapping scope or reading mode changed" in x for x in protocol.amendments(con, "main"))
+    # já decidido: não pergunta de novo
+    g.gate("main", protocol.require(con, "main"), "facets", None)

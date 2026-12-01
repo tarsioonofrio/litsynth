@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .. import obs, record, report_html
 from ..export import _bib, bibkey
 from ..llm import chat_model
-from . import answers, charts, citations, evidence
+from . import answers, charts, citations, evidence, excerpts
 from .protocol import NO_HUMAN, Protocol, amendments, folder
 from .screen import BATCH, WORKERS, _parallel, _record, decisions, eligible, in_years, included, require_screened
 from .select import limitation
@@ -115,7 +115,7 @@ def mapped(con, study: str, p: Protocol) -> list[dict]:
 
 def answer_version(con, study: str, p: Protocol) -> str:
     """Respostas lidas só do resumo ficam à parte das lidas no texto: trocar o modo não mistura nem apaga nenhuma."""
-    return scheme(con, study).version() + ("-abs" if p.mapping_reading == "abstract" else "")
+    return scheme(con, study).version() + {"abstract": "-abs", "excerpts": "-exc"}.get(p.mapping_reading, "")
 
 
 def _papers(con, study: str, p: Protocol) -> list[dict]:
@@ -203,7 +203,8 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
     todo = [r for r in papers if r["id"] not in done]
     facets = "\n".join(f"- {f.name} ({f.description}): {' | '.join(f.categories)} | {NOT_REPORTED}" for f in s.facets)
     abstract = p.mapping_reading == "abstract"
-    texts = {r["id"]: answers.source(con, r, 60_000, abstract) for r in todo}  # banco lido só no processo principal
+    pick = excerpts.selector(con, todo, s, say) if todo and p.mapping_reading == "excerpts" else None
+    texts = {r["id"]: answers.source(con, r, 60_000, abstract, pick) for r in todo}  # banco lido só no processo principal
 
     def work(r):
         return chat_model(models["A"], CLASSIFY_SYS, f"FACETS\n{facets}\n\n{texts[r['id']][0]}", Classification)
@@ -386,8 +387,11 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
     read = 0 if abstract else sum(bool(answers.pdf_path(con, r["id"])) for r in papers)
     eligible_ids = {r["id"] for r in included(con, study, p.model_copy(update={"selection_limit": 0}))[0]}
     unassessed = sum(r["id"] not in eligible_ids for r in papers) if p.mapping_scope == "all" else 0
-    basis = (f"All were classified from title and abstract only." if abstract else
+    parts = (f"{read} were classified from title, abstract and the passages of the full text closest to each facet (about "
+             f"{excerpts.BUDGET:,} characters of passages, chosen by embedding similarity) and {len(papers) - read} from title and "
+             "abstract only." if p.mapping_reading == "excerpts" else
              f"{read} were classified from the full text and {len(papers) - read} from title and abstract only.")
+    basis = "All were classified from title and abstract only." if abstract else parts
     if unassessed:
         basis += (f" {unassessed} of them were included by title and abstract only: their eligibility was not assessed on the "
                   "full text.")
@@ -450,7 +454,10 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
                                  if p.human_check else NO_HUMAN),
         ("- The classification used titles and abstracts only; facets that abstracts rarely state are under-reported"
          + (" (see [mapping-reading.md](mapping-reading.md))." if (out / "mapping-reading.md").is_file() else ".")) if abstract else
-        "- Studies without full text were classified from title and abstract only.",
+        ("- The classification read selected passages, not the whole text; in a test on 30 studies it recovered about 88% of the "
+         "categories that a repeated full-text reading recovered, so some categories may be missing. Studies without full text were "
+         "classified from title and abstract only." if p.mapping_reading == "excerpts" else
+         "- Studies without full text were classified from title and abstract only."),
         *(limitation(con, study, p) if p.mapping_scope == "selected" else []),
         *amendments(con, study),
         "- An empty or sparse cell is a candidate gap: it may also reflect the search, the scheme or a lack of benefit.", "",

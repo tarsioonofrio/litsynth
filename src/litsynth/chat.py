@@ -46,7 +46,7 @@ Como conversar:
   PROPOSTA: /study set anos 2024                     (ou 2024-2026, ou todos)
   PROPOSTA: /study set metodos review,mapping
   PROPOSTA: /study set alcance todos                  (mapeamento em todos os elegíveis; selecionados = os da análise)
-  PROPOSTA: /study set leitura resumo                 (mapeamento só por título e resumo; texto = texto completo)
+  PROPOSTA: /study set leitura resumo                 (mapeamento só por título e resumo; texto = texto completo; trechos = só os trechos escolhidos por embeddings)
   PROPOSTA: /study set inclusao.2 texto novo em uma linha     (.+ acrescenta; valor - remove o item)
   PROPOSTA: /study select
   Um campo por vez; o valor vai até o fim da linha, sem --reason. Itens contam a partir de 1, como em CAMPOS abaixo. Só

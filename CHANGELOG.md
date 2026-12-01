@@ -3,6 +3,9 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Antes de começar o mapeamento, o `/auto` pergunta como ler os artigos (`t` texto completo, `e` só trechos escolhidos por
+  embeddings, `r` só título e resumo) e mostra o consumo de cada modo lado a lado. Novo `study set leitura trechos`; as respostas de
+  cada modo ficam à parte e o relatório declara qual foi usado.
 - Projeto novo com Claude e Codex, sem OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` e Reviewer
   `claude:haiku` (antes o Haiku escrevia e o Luna revisava).
 - O mapeamento pode ter alcance próprio (`study set alcance todos`) e classificar só por título e resumo

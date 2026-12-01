@@ -19,8 +19,9 @@ def pdf_path(con, cid: int) -> str | None:
     return r[0] if r else None
 
 
-def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False) -> tuple[str, list[str], str | None]:
-    """(texto para o modelo, páginas do PDF, HTML). Sem PDF (ou com `abstract_only`), só título e resumo."""
+def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False, pick=None) -> tuple[str, list[str], str | None]:
+    """(texto para o modelo, páginas do PDF, HTML). Sem PDF (ou com `abstract_only`), só título e resumo. `pick(id)` devolve os
+    trechos escolhidos do texto (None: usa o texto inteiro); as páginas seguem completas, para conferir as citações."""
     head = f"TITLE: {paper['title']} ({paper['year']}; {paper.get('venue') or 'venue unknown'})\nABSTRACT: {paper.get('abstract') or '(none)'}"
     path = None if abstract_only else pdf_path(con, paper["id"])
     if not path:
@@ -28,6 +29,8 @@ def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False) 
     pages, html = pdf_pages(path), fulltext.text(path)
     text = html or body_text(pages)
     record.extracted(paper["id"], text, "html" if html else "pdf")
+    if pick and (chosen := pick(paper["id"])):
+        return f"{head}\n\nEXCERPTS FROM THE FULL TEXT:\n{chosen}", pages, html
     if len(text) > limit:  # começo e fim: introdução, método e conclusão
         text = text[:limit * 3 // 4] + "\n[...]\n" + text[-limit // 4:]
     return f"{head}\n\nFULL TEXT:\n{text}", pages, html

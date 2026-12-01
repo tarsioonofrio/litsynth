@@ -739,7 +739,8 @@ automáticos para orientar a leitura, não uma classificação validada.
 **Alcance do mapeamento:** por padrão ele cobre os mesmos artigos da análise. Com `/study set alcance todos`, cobre todos os
 elegíveis, sem o corte da seleção por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo
 (sem PDF ou não lidos); o relatório diz quantos são. Com `/study set leitura resumo`, classifica só por título e resumo (muito
-mais barato); o padrão, `texto`, usa o texto completo quando há. As duas leituras são guardadas à parte, e trocar de modo não
+mais barato); com `leitura trechos`, manda ao modelo o título, o resumo e só os trechos do texto mais parecidos com cada
+faceta (embeddings, ~20 mil caracteres; indexar leva cerca de 9 s por artigo na primeira vez; em teste reencontrou 78% das categorias do texto completo, contra 89% do texto completo repetido); o padrão, `texto`, usa o texto completo quando há. Antes de começar o mapeamento, o `/auto` pergunta qual leitura usar e mostra o consumo de cada uma. As leituras são guardadas à parte, e trocar de modo não
 apaga nenhuma. `study mapcheck [N]` classifica pelo resumo artigos já classificados pelo texto e mede, por faceta, quanto
 concordam (`mapping-reading.html`, `/open comparacao`); rode antes de decidir pela leitura por resumo. No mapeamento que cobre
 mais que a seleção, o grafo de citações usa as listas em lote (Semantic Scholar e OpenAlex), sem gastar cota do Scopus.

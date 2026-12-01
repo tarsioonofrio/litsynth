@@ -71,7 +71,8 @@ class Protocol(BaseModel):
     force_out: list[int] = Field(default_factory=list)
     # mapeamento: "all" cobre todos os elegíveis (sem o corte da seleção, e os aceitos pelo resumo que não foram lidos)
     mapping_scope: Literal["selected", "all"] = "selected"
-    mapping_reading: Literal["fulltext", "abstract"] = "fulltext"  # "fulltext": o texto quando houver; senão o resumo
+    mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "fulltext"  # texto completo quando houver (senão o resumo); só
+    # os trechos escolhidos por embeddings (mais título e resumo); ou só título e resumo
     max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
     quality: list[str] = Field(default_factory=list)  # revisão: perguntas de qualidade (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # revisão: campos do formulário de extração
@@ -88,7 +89,8 @@ class Protocol(BaseModel):
     @field_validator("mapping_scope", "mapping_reading", mode="before")
     @classmethod
     def _in_portuguese(cls, value):
-        words = {"todos": "all", "selecionados": "selected", "selecao": "selected", "seleção": "selected", "resumo": "abstract",
+        words = {"todos": "all", "selecionados": "selected", "selecao": "selected", "seleção": "selected", "resumo": "abstract", "trechos": "excerpts", "trecho": "excerpts", "embeddings": "excerpts",
+                 "embedding": "excerpts",
                  "titulo e resumo": "abstract", "texto": "fulltext", "texto completo": "fulltext"}
         return words.get(value.strip().lower(), value.strip().lower()) if isinstance(value, str) else value
 

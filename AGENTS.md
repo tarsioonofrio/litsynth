@@ -64,8 +64,10 @@
 - Alcance e leitura do mapeamento (pedido do usuário, 01/12/2026): `mapping_scope` e `mapping_reading`, definidos só pela
   pessoa; o padrão repete o comportamento anterior. Quem usa o mapeamento chama `mapping.mapped` e `mapping.answer_version`
   (resumo fica sob a versão `...-abs`), nunca `included` e a versão das facetas direto. Todo relatório declara a base da
-  classificação e os não avaliados no texto completo. Próximo ponto a avaliar com o usuário, ainda não implementado: ler só os
-  trechos relevantes (embeddings) na classificação e na extração, medindo contra o que já foi feito pelo texto completo.
+  classificação e os não avaliados no texto completo. Leitura por trechos (`study/excerpts.py`, pedido do usuário, 01/12/2026): só no mapeamento,
+  oferecida na parada antes da etapa com o consumo dos três modos. Medida em 30 artigos: com ~20 mil caracteres, reencontra 78% das
+  categorias do texto completo (89% na repetição do texto completo); na extração perdeu números (67% contra 80%), por isso a
+  extração e a revisão continuam com o texto completo. Todo relatório declara o modo.
 - `/ask` (pedido do usuário, 01/12/2026; `study/ask.py`): o Candidate responde, o Advisor só orienta a busca e não recebe texto
   de artigos nem a resposta (tabela `asks`, fora de `chat`): não juntar isso ao histórico dele. Citação literal conferida pelo
   código; relatório é texto gerado, não evidência; resumo só serve para achar artigos. `--check` é opcional.

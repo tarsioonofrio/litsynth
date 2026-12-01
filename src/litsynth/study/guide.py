@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from .. import backends, names, obs, project, report_html, viewer
 from . import (advice, answers, estimate, flow, landscape, mapping, overview, protocol, querystring, recovery, screen, search, select, slr,
                snowball, workload)
+from .edit import apply as apply_edit
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # modo piloto: resultados por consulta e mínimo da amostra
@@ -983,7 +984,8 @@ class Guide:
             return
         title = estimate.STAGES[name] + (f" (rodada {extra})" if code == "snowball" else "")
         self.say(f"\nAntes de começar {title}:")
-        wanted, records = p.selection_limit, None
+        wanted, records, reading = p.selection_limit, None, p.mapping_reading
+        choose_reading = name == "mapping" and "mapping" in p.methods
         adjustable = name != "title"  # todos os registros são triados pelo resumo, qualquer que seja o limite
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
@@ -992,6 +994,9 @@ class Guide:
             obs.error("study.estimate.count", e, study=study)
         while True:
             try:
+                if choose_reading:
+                    self.say("Como o mapeamento lê os artigos? Consumo de cada modo (só a classificação):\n"
+                             + "\n".join(estimate.reading_options(self.con, self.root, study, p, self.models)))
                 self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records, wanted)))
             except Exception as e:  # noqa: BLE001  (sem estimativa a pessoa ainda decide)
                 obs.error("study.estimate.stage", e, study=study, stage=name)
@@ -1000,17 +1005,23 @@ class Guide:
             if wanted != p.selection_limit:
                 change = f" com {'no máximo ' + str(wanted) if wanted else 'todos os'} artigos"
             got = self.ask(f"Enter para começar{change}; " + ("um número para limitar quantos artigos seguem (0 = todos); "
-                           if adjustable else "") + "p para pausar > ").lower()
+                           if adjustable else "") + ("t, e ou r para ler o texto completo, só trechos por embeddings ou só o resumo; "
+                           if choose_reading else "") + "p para pausar > ").lower()
             if got.startswith("p"):
                 raise Pause
             if not got:
                 break
             if adjustable and got.isdigit():
                 wanted = int(got)
+            elif choose_reading and got in ("t", "e", "r"):
+                mode = {"t": "fulltext", "e": "excerpts", "r": "abstract"}[got]
+                if mode != p.mapping_reading:
+                    self.say(apply_edit(self.con, self.root, study, "mapping_reading", mode, "escolha da pessoa antes do mapeamento"))
+                    p = protocol.require(self.con, study)
             else:
                 self.say("Não entendi.")
-        changed = wanted != p.selection_limit
-        if changed:
+        changed = wanted != p.selection_limit or p.mapping_reading != reading
+        if wanted != p.selection_limit:
             self.limit_articles(study, p, wanted)
             p = protocol.require(self.con, study)
         self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key(p),))
@@ -1131,7 +1142,8 @@ class Guide:
                 self.facets_approve(study)
         elif code == "classify":
             self.go(f"Vou classificar {len(mapping.mapped(con, study, p))} artigos"
-                    + (" por título e resumo." if p.mapping_reading == "abstract" else "."))
+                    + {"abstract": " por título e resumo.", "excerpts": " por título, resumo e trechos escolhidos por embeddings."}
+                    .get(p.mapping_reading, "."))
             say(f"  {mapping.classify(con, study, p, models, say)}")
         elif code == "map":
             say(f"\nMapeamento salvo em {mapping.report(con, root, study, p, models, say).with_suffix('.html')}")

@@ -15,7 +15,8 @@ from .screen import FULL_SYS, decisions, eligible, included
 
 # caracteres enviados por chamada; o título e a prioridade valem por artigo (as chamadas levam lotes)
 SIZES = {"title": 1_900, "priority": 1_000, "fulltext": 48_000, "quality": 48_000, "extraction": 55_000, "check": 1_200,
-         "note": 70_000, "writing": 30_000, "abstract": 3_500}  # writing: redação além da ficha, por estudo discutido (a parte menos medida)
+         "note": 70_000, "writing": 30_000, "abstract": 3_500,
+         "excerpts": 22_000}  # trechos: título, resumo e ~20 mil de trechos (média medida em 01/12/2026)  # writing: redação além da ficha, por estudo discutido (a parte menos medida)
 LABELS = {"title": "triagem por título e resumo", "priority": "notas de prioridade", "fulltext": "triagem por texto completo",
           "keywords": "keywording", "classification": "classificação", "quality": "qualidade", "extraction": "extração e conferência",
           "writing": "redação"}
@@ -163,9 +164,41 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
     return round(studies), need
 
 
+READINGS = {"fulltext": ("texto completo", "texto completo quando houver"),
+            "excerpts": ("trechos por embeddings", "título, resumo e trechos escolhidos por embeddings quando houver texto"),
+            "abstract": ("só título e resumo", "título e resumo")}
+INDEX_SECONDS = 10  # indexar um artigo na CPU: 8,9 s em 8 artigos (01/12/2026), uma medida só; ordem de grandeza
+
+
+def reading_options(con, root, study: str, p: Protocol, models: dict) -> list[str]:
+    """O consumo do mapeamento em cada modo de leitura, lado a lado, para a pessoa escolher."""
+    from . import excerpts, mapping
+    size, _ = sizes(root)
+    caps, out = capacity(), []
+    papers = mapping.mapped(con, study, p)
+    for mode, (label, _) in READINGS.items():
+        own: dict = {}
+
+        def add(stage: str, role: str, items: float, chars: int) -> None:
+            by = own.setdefault(stage, {})
+            by[role] = by.get(role, 0) + items * chars
+
+        _mapping_need(con, study, p.model_copy(update={"mapping_reading": mode}), size, add)
+        need = {k: v for k, v in own.items() if k == "classification" and sum(v.values()) >= 1}
+        if models.get("B") == "none":
+            need = without_reviewer(need)
+        got = usage(need, models, caps)
+        chars = sum(sum(v.values()) for v in need.values())
+        line = f"  {label}: {_millions(chars)}" + "".join(f" · {NAMES[k]} {share(*v[:2])}" for k, v in got.items())
+        if mode == "excerpts" and (todo := excerpts.to_index(con, papers)):
+            line += f" · indexar {todo} artigos antes (CPU, cerca de {todo * INDEX_SECONDS // 60 + 1} min)"
+        out.append(line + ("   <- atual" if mode == p.mapping_reading else ""))
+    return out
+
+
 def _own_mapping(p: Protocol) -> bool:
     """O mapeamento tem alcance ou leitura próprios: a conta não acompanha a da análise."""
-    return p.mapping_scope == "all" or p.mapping_reading == "abstract"
+    return p.mapping_scope == "all" or p.mapping_reading != "fulltext"
 
 
 def _mapping_need(con, study: str, p: Protocol, size: dict, add) -> int:
@@ -179,10 +212,11 @@ def _mapping_need(con, study: str, p: Protocol, size: dict, add) -> int:
     for r in papers:
         if r["id"] in done:
             continue
-        full = p.mapping_reading == "fulltext" and answers.pdf_path(con, r["id"])
+        read = p.mapping_reading != "abstract" and answers.pdf_path(con, r["id"])
         if not approved:  # o keywording só existe antes de aprovar as facetas
             add("keywords", "A", 1, size["title"])
-        add("classification", "A", 1, size["fulltext"] if full else size["abstract"])
+        add("classification", "A", 1, (size["excerpts"] if p.mapping_reading == "excerpts" else size["fulltext"]) if read
+            else size["abstract"])
     return len(papers)
 
 
@@ -369,7 +403,7 @@ def _stage_need(con, study: str, p: Protocol, name: str, size: dict, limit: int,
             by[role] = by.get(role, 0) + items * chars
 
         n = _mapping_need(con, study, p, size, add)
-        how = "título e resumo" if p.mapping_reading == "abstract" else "texto completo quando houver"
+        how = READINGS[p.mapping_reading][1]
         return f"{n} estudos no mapeamento ({how})", own, n
     available, everything = remaining(con, study, every, None, size)
     if name in ("mapping", "review"):
