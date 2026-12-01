@@ -179,3 +179,17 @@ def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
     con.execute("DELETE FROM survey")
     asked.clear()
     assert w.whole(doc, notes, {"P1", "P2"}) == doc and "estrutura pedida não foi aplicada" in w.editor_warnings[-1]
+
+
+def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
+    from litsynth.agents import survey
+
+    old = ("### Units\n\n" + " ".join(f"word{i}" for i in range(60)) + "\n\n| P1 (5.0) | RTL synthesis and simulation with normalized "
+           "cycles and energy | INT8 | 4.88x |\n")
+    assert survey.repeats("### Units\n\nOther text.", old) == "mesmos subtítulos"
+    assert survey.repeats(old.split("\n\n")[2], old) == "mesmas linhas de tabela"
+    assert "igual" in survey.repeats(" ".join(f"word{i}" for i in range(50)), old)
+    assert survey.repeats("### Synthesis\n\n" + " ".join(f"fresh{i}" for i in range(60)), old) == ""
+    text = "a" * 10 + "\n" + "| row " * 20
+    assert survey._whole_lines(text, 30) == "a" * 10 + "\n[... the rest of the section is not shown ...]"
+    assert survey._whole_lines(text, 1000) == text

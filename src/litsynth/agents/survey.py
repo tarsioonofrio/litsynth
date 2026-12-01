@@ -206,6 +206,8 @@ REVISE_SYS = WRITE_SYS + """
 You are revising ONE block of the survey following your editor's instruction. Keep what the instruction does not touch. Output
 only the revised block, without its heading line."""
 
+CONTEXT_LIMIT = 120_000  # texto da seção mostrado a quem escreve o trecho novo
+REPEATED = 0.2  # acima desta fração de sequências de 12 palavras já presentes, o trecho "novo" é uma reescrita
 PROTECTED = ("abstract", "introduction", "conclusion", "answers to the research questions")
 
 _DOUBT = re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?\**DOUBT\**[ \t]*:\**[ \t]*(.*)$")
@@ -627,9 +629,9 @@ class Writer:
         return "\n\n".join(out)
 
     def compose(self, part: Part, texts: list[str], notes: dict, allowed: set[str]) -> str:
-        """Texto novo que a reorganização pediu numa seção."""
+        """Texto novo que a reorganização pediu numa seção. Se o que volta repete a seção (reescrita), fica de fora."""
         keys = [k for k in dict.fromkeys(re.findall(r"P\d+", part.write) + cited_keys("\n".join(texts))) if k in allowed]
-        context = "\n\n".join(texts)[:20_000]
+        context = _whole_lines("\n\n".join(texts), CONTEXT_LIMIT)
         user = (f"SECTION: {part.heading}\nWrite ONLY the new text requested for this section: {part.write}\n\n"
                 f"TEXT ALREADY IN THE SECTION:\n{context}\n\nSOURCES:\n" + "\n".join(self.compact(k, notes) for k in keys))
         try:
@@ -640,7 +642,13 @@ class Writer:
             obs.error("survey.compose", e, section=part.heading)
             self.editor_warnings.append(f"o texto novo pedido em '{part.heading}' não foi escrito ({type(e).__name__})")
             return ""
-        return self.cite_checked(re.sub(r"(?m)^##?[ \t].*$\n?", "", new), allowed).strip()
+        new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)
+        if why := repeats(new, "\n\n".join(texts)):
+            obs.event("survey_compose_repeats", section=part.heading, reason=why, asked=part.write[:500])
+            self.editor_warnings.append(f"o texto pedido em '{part.heading}' repetia a seção ({why}) e ficou de fora; a mudança "
+                                        "pedida pode não ter sido feita")
+            return ""
+        return self.cite_checked(new, allowed).strip()
 
     def apply(self, blocks: list[str], i: int, instruction: str, notes: dict, allowed: set[str]) -> str:
         """O Candidate reescreve um trecho; se falhar, fica o anterior e o relatório de execução avisa."""
@@ -736,6 +744,31 @@ class Writer:
             if not pending:
                 break
         return "\n\n".join(p for p in paras if p.strip())
+
+
+def _whole_lines(text: str, limit: int) -> str:
+    """No máximo `limit` caracteres, sem cortar uma linha (uma linha de tabela cortada volta cortada no texto do modelo)."""
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit("\n", 1)[0] + "\n[... the rest of the section is not shown ...]"
+
+
+def repeats(new: str, existing: str) -> str:
+    """Por que o texto "novo" repete o que a seção já tem ("" se não repete): subtítulo, linha de tabela ou trechos iguais."""
+    def lines(text: str, pattern: str) -> set[str]:
+        return {" ".join(x.lower().split()) for x in re.findall(pattern, text, re.M)}
+
+    def runs(text: str) -> list[tuple]:
+        words = re.findall(r"\w+", _CITE.sub(" ", text).lower())
+        return [tuple(words[i:i + 12]) for i in range(len(words) - 11)]
+
+    if lines(new, r"^###+[ \t].+$") & lines(existing, r"^###+[ \t].+$"):
+        return "mesmos subtítulos"
+    if lines(new, r"^\|.{60,}$") & lines(existing, r"^\|.{60,}$"):
+        return "mesmas linhas de tabela"
+    written, old = runs(new), set(runs(existing))
+    share = sum(r in old for r in written) / len(written) if written else 0
+    return f"{share:.0%} igual ao que já existe" if share > REPEATED else ""
 
 
 def _plan_problem(plan: Plan, sections: list[str], bodies: list[str]) -> str:

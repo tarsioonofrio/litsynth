@@ -3,6 +3,8 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Corrige a redação que duplicava seções (e podia copiar uma linha de tabela cortada) quando a reorganização pedia texto
+  novo: reescritas da própria seção agora ficam de fora, com aviso, e o contexto não é mais cortado no meio da linha.
 - Relatórios no padrão de revista eletrônica: sumário lateral, tabelas e figuras numeradas, citações em faixas, referências
   no estilo numérico com links de busca e tabelas longas em material suplementar.
 - Relatórios em HTML com aparência de artigo: citações ligadas às referências, DOI e arXiv clicáveis, códigos internos
