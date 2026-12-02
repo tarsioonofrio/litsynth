@@ -6,7 +6,7 @@ import httpx
 
 from .. import obs, record
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
-from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title
+from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
 from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
