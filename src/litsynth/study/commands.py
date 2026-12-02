@@ -29,7 +29,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
-study resolve [--force]            troca venue, ano e DOI dos preprints do arXiv pelos da versão publicada (OpenAlex; sem modelos)
+study resolve [--force] [--merge]  troca venue, ano e DOI dos preprints do arXiv pelos da versão publicada (OpenAlex; sem modelos)
 study explore                      panorama de tudo o que as bases e o snowballing devolveram (sem modelos de linguagem)
 study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; /open faz isso sozinho)
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
@@ -71,6 +71,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--methods")
     ap.add_argument("--reason", default="")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--merge", action="store_true")
     ap.add_argument("--from-title", action="store_true")
     ap.add_argument("--pdfs", action="store_true")
     ap.add_argument("--workers", type=int, default=screen.WORKERS)
@@ -303,6 +304,8 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
     elif a.action == "resolve":
         say("  " + preprints.describe(preprints.resolve(con, say, force=a.force)))
+        if a.merge:
+            preprints.merge(con, say)
         say("\n".join(preprints.effect(con, p)))
     elif a.action == "explore":
         made = [landscape.build(con, root, a.study, p, scope, say) for scope in landscape.SCOPES]

@@ -86,3 +86,38 @@ def test_arxiv_traz_o_doi_publicado_dos_autores():
            '<author><name>Lima C.</name></author><arxiv:doi>10.48550/arXiv.2401.00002</arxiv:doi></entry></feed>')
     got = arxiv.parse(xml)
     assert got[0]["doi"] == "10.1109/x.1" and got[1]["doi"] is None and got[0]["arxiv_id"] == "2401.00001"
+
+
+def test_funde_o_mesmo_artigo_ficando_com_o_que_tem_mais_trabalho(tmp_path, monkeypatch):
+    con, _ = world(tmp_path, monkeypatch, RESULTS)
+    ids = {r["title"]: r["id"] for r in con.execute("SELECT id, title FROM candidates")}
+    arxiv_row, journal = ids["Already in the base"], ids["Already in the base (journal)"]
+    run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses) VALUES('main','arxiv','q',1,1,1,0,'')").lastrowid
+    con.execute("INSERT INTO hits VALUES(?,?)", (run, arxiv_row))
+    preprints.resolve(con, quiet)
+    assert preprints.merge(con, quiet) == [(journal, arxiv_row)]  # sem trabalho gravado, fica o que não é do arXiv
+    kept = con.execute("SELECT * FROM candidates WHERE id=?", (journal,)).fetchone()
+    assert (kept["arxiv_id"], kept["doi"], kept["venue"]) == ("2404.00004", "10.1109/dup.4", "IEEE TC")
+    assert con.execute("SELECT run_id FROM hits WHERE candidate_id=?", (journal,)).fetchone()[0] == run  # a busca passa ao que fica
+    assert con.execute("SELECT count(*) FROM hits WHERE candidate_id=?", (arxiv_row,)).fetchone()[0] == 0
+    gone = con.execute("SELECT * FROM candidates WHERE id=?", (arxiv_row,)).fetchone()
+    assert gone and gone["doi"] is None and gone["arxiv_id"] is None  # não foi apagado
+    assert con.execute("SELECT state, duplicate_of FROM preprints WHERE candidate_id=?", (arxiv_row,)).fetchone()[:] == ("merged", journal)
+    # uma nova busca cai no que ficou, não no que saiu
+    ids2: list[int] = []
+    add_candidates(con, [{"title": "Already in the base", "year": 2025, "source": "scopus"}], ids2)
+    assert ids2 == [journal]
+    assert "fundidos" in "\n".join(preprints.effect(con, protocol.Protocol(methods=["mapping"], question="q", research_questions=["r"],
+                                                                         inclusion=["i"], exclusion=["e"])))
+
+
+def test_funde_mantendo_o_preprint_quando_ele_ja_tem_decisoes(tmp_path, monkeypatch):
+    con, _ = world(tmp_path, monkeypatch, RESULTS)
+    ids = {r["title"]: r["id"] for r in con.execute("SELECT id, title FROM candidates")}
+    arxiv_row, journal = ids["Already in the base"], ids["Already in the base (journal)"]
+    con.execute("INSERT INTO decisions(study,phase,crit,candidate_id,role,model,decision) VALUES('main','title','c',?,'final','m','include')",
+                (arxiv_row,))
+    preprints.resolve(con, quiet)
+    assert preprints.merge(con, quiet) == [(arxiv_row, journal)]
+    kept = con.execute("SELECT * FROM candidates WHERE id=?", (arxiv_row,)).fetchone()
+    assert (kept["doi"], kept["venue"], kept["year"], kept["arxiv_id"]) == ("10.1109/dup.4", "IEEE TC", 2025, "2404.00004")

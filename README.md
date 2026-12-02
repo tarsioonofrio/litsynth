@@ -739,7 +739,9 @@ automáticos para orientar a leitura, não uma classificação validada.
 **Preprints do arXiv:** o arXiv só serve para obter o artigo. Antes da triagem por título, a ferramenta procura no OpenAlex a
 versão publicada (em lote, só com o ID do arXiv) e passa a usar o venue, o ano e o DOI dela, guardando o que havia. Quando nada é
 achado, o registro segue como preprint. Num estudo em andamento, `study resolve` faz a troca e mostra quantos mudam de ano,
-entram ou saem da faixa de anos e já existem na base com o mesmo DOI; com `--force`, consulta de novo os que seguem preprint.
+entram ou saem da faixa de anos e já existem na base com o mesmo DOI; com `--force`, consulta de novo os que seguem preprint. Com
+`--merge`, funde os que são o mesmo artigo (preprint e versão publicada com o mesmo DOI): fica o registro com mais trabalho gravado, que
+recebe os identificadores e as buscas do outro; o outro deixa os estudos, mas não é apagado.
 
 **Alcance do mapeamento:** por padrão ele cobre os mesmos artigos da análise. Com `/study set alcance todos`, cobre todos os
 elegíveis, sem o corte da seleção por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo

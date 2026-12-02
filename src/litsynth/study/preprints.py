@@ -123,7 +123,49 @@ def effect(con, p) -> list[str]:
              f"(entram na faixa {p.year_from or '…'}–{p.year_to or '…'}: {len(into)}; saem dela: {len(out)})."]
     lines += [f"  entra: #{r['id']} {r['arxiv_year']} -> {r['year']} {r['venue'][:40]} | {r['title'][:60]}" for r in into[:8]]
     lines += [f"  sai: #{r['id']} {r['arxiv_year']} -> {r['year']} {r['venue'][:40]} | {r['title'][:60]}" for r in out[:8]]
+    if merged := con.execute("SELECT count(*) FROM preprints WHERE state='merged'").fetchone()[0]:
+        lines.append(f"{merged} registros foram fundidos ao do mesmo artigo (DOI igual) e saíram dos estudos.")
     if dup := [r for r in rows if r["duplicate_of"]]:
-        lines.append(f"{len(dup)} já existem na base com o mesmo DOI publicado (registro duplicado do mesmo artigo):")
+        lines.append(f"{len(dup)} já existem na base com o mesmo DOI publicado (registro duplicado do mesmo artigo; "
+                     "`study resolve --merge` funde):")
         lines += [f"  #{r['id']} repete #{r['duplicate_of']}: {r['title'][:70]}" for r in dup[:8]]
     return lines
+
+
+def _work_done(con, cid: int) -> int:
+    """Quanto trabalho já está gravado neste registro: decisões, respostas, PDF e trechos."""
+    return sum(con.execute(q, (cid,)).fetchone()[0] for q in (
+        "SELECT count(*) FROM decisions WHERE candidate_id=?", "SELECT count(*) FROM answers WHERE candidate_id=?",
+        "SELECT count(*) FROM pdfs WHERE candidate_id=? AND status='ok'", "SELECT count(*) FROM chunks WHERE candidate_id=?"))
+
+
+def merge(con, say=print) -> list[tuple[int, int]]:
+    """Funde os registros do mesmo artigo (preprint e versão publicada com o mesmo DOI). Fica o que tem mais trabalho gravado (empate:
+    o que não é do arXiv); ele recebe os identificadores e as buscas do outro, que sai dos estudos mas não é apagado. [(fica, sai)]."""
+    done = []
+    for r in con.execute("SELECT candidate_id, duplicate_of FROM preprints WHERE state='published' AND duplicate_of IS NOT NULL").fetchall():
+        a, b = r["candidate_id"], r["duplicate_of"]
+        keep, drop = (a, b) if _work_done(con, a) > _work_done(con, b) else (b, a)
+        ours, theirs = (dict(con.execute("SELECT * FROM candidates WHERE id=?", (x,)).fetchone()) for x in (keep, drop))
+        con.execute("UPDATE candidates SET doi=NULL, arxiv_id=NULL, eid=NULL WHERE id=?", (drop,))  # os identificadores passam ao que fica
+        published = con.execute("SELECT venue, year FROM preprints WHERE candidate_id=?", (a,)).fetchone()
+        for col in ("doi", "arxiv_id", "eid", "authors", "abstract"):
+            if theirs[col] and not (ours[col] or "").strip():
+                con.execute(f"UPDATE candidates SET {col}=? WHERE id=?", (theirs[col], keep))
+        if keep == a and not ours["doi"]:
+            con.execute("UPDATE candidates SET doi=(SELECT doi FROM preprints WHERE candidate_id=?) WHERE id=?", (a, keep))
+        if keep == a and published and published["venue"]:  # o registro da publicação já traz o próprio venue
+            con.execute("UPDATE candidates SET venue=?, year=COALESCE(?, year) WHERE id=?", (published["venue"], published["year"], keep))
+        con.execute("INSERT OR IGNORE INTO hits(run_id,candidate_id) SELECT run_id, ? FROM hits WHERE candidate_id=?", (keep, drop))
+        con.execute("DELETE FROM hits WHERE candidate_id=?", (drop,))
+        con.execute("INSERT OR IGNORE INTO snow_links(run_id,candidate_id) SELECT run_id, ? FROM snow_links WHERE candidate_id=?", (keep, drop))
+        con.execute("DELETE FROM snow_links WHERE candidate_id=?", (drop,))
+        con.execute("INSERT OR REPLACE INTO preprints(candidate_id,state,duplicate_of,checked) VALUES(?,?,?,?)",
+                    (drop, "merged", keep, time.time()))
+        if keep == a:  # o que fica já não é "duplicado de" ninguém
+            con.execute("UPDATE preprints SET duplicate_of=NULL WHERE candidate_id=?", (keep,))
+        done.append((keep, drop))
+    con.commit()
+    if done:
+        say(f"  {len(done)} registros do mesmo artigo fundidos (o que sai deixa os estudos; nada foi apagado).")
+    return done

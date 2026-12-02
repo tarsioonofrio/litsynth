@@ -95,6 +95,9 @@ def add_candidates(con: sqlite3.Connection, items: list[dict], ids: list[int] | 
                 if norm_title(r["title"]) == nt:
                     row = r
                     break
+            if row and (kept := con.execute("SELECT duplicate_of FROM preprints WHERE candidate_id=? AND state='merged'",
+                                            (row["id"],)).fetchone()):
+                row = {"id": kept[0]}  # o registro foi fundido ao do mesmo artigo: a busca nova cai nele
         if row:
             dup += 1
             if ids is not None:
