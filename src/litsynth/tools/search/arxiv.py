@@ -5,7 +5,7 @@ import httpx
 
 from .common import cache_get, cache_put, http, throttle
 
-NS = {"a": "http://www.w3.org/2005/Atom"}
+NS = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
 
 
 def search(query: str, cache_dir, max_results: int = 100, ttl_days: float = 7) -> tuple[list[dict], dict]:
@@ -28,7 +28,8 @@ def parse(xml: str) -> list[dict]:
     for e in ET.fromstring(xml).findall("a:entry", NS):
         idu = e.findtext("a:id", "", NS)
         m = re.search(r"abs/(.+?)(v\d+)?$", idu)
-        out.append({"title": " ".join((e.findtext("a:title", "", NS)).split()),
+        doi = (e.findtext("x:doi", "", NS) or "").strip().lower()  # DOI da versão publicada, informado pelos autores
+        out.append({"doi": doi if doi and not doi.startswith("10.48550/") else None, "title": " ".join((e.findtext("a:title", "", NS)).split()),
                     "abstract": " ".join((e.findtext("a:summary", "", NS)).split()),
                     "year": int((e.findtext("a:published", "0000", NS))[:4]) or None,
                     "authors": "; ".join(a.findtext("a:name", "", NS) for a in e.findall("a:author", NS)[:12]),

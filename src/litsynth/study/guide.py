@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from . import (advice, answers, estimate, flow, landscape, mapping, overview, protocol, querystring, recovery, screen, search, select, slr,
+from . import (advice, answers, estimate, flow, landscape, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
@@ -1081,6 +1081,10 @@ class Guide:
         elif code == "screen":
             if arg == "title":
                 rows = search.records(con, study, p)
+                if not screen.decisions(con, study, "title", p.criteria_hash()):  # estudo novo: os anos já valem os publicados
+                    say("\nPreprints do arXiv:")
+                    say("  " + preprints.describe(preprints.resolve(con, say, [r["id"] for r in rows])))
+                    rows = search.records(con, study, p)
                 if any(not (r["abstract"] or "").strip() and r["doi"] for r in rows):
                     say("\nCompletando resumos...")
                     search.fill_abstracts(con, rows, say)

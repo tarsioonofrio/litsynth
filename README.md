@@ -736,6 +736,11 @@ modelos de linguagem: vem do banco, dessas listas, das respostas do Scopus já g
 dos embeddings locais dos resumos. A primeira vez calcula os vetores (na CPU, pode demorar). Temas são agrupamentos
 automáticos para orientar a leitura, não uma classificação validada.
 
+**Preprints do arXiv:** o arXiv só serve para obter o artigo. Antes da triagem por título, a ferramenta procura no OpenAlex a
+versão publicada (em lote, só com o ID do arXiv) e passa a usar o venue, o ano e o DOI dela, guardando o que havia. Quando nada é
+achado, o registro segue como preprint. Num estudo em andamento, `study resolve` faz a troca e mostra quantos mudam de ano,
+entram ou saem da faixa de anos e já existem na base com o mesmo DOI; com `--force`, consulta de novo os que seguem preprint.
+
 **Alcance do mapeamento:** por padrão ele cobre os mesmos artigos da análise. Com `/study set alcance todos`, cobre todos os
 elegíveis, sem o corte da seleção por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo
 (sem PDF ou não lidos); o relatório diz quantos são. Com `/study set leitura resumo`, classifica só por título e resumo (muito

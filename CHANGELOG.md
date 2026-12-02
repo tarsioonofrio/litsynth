@@ -3,6 +3,10 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+- Preprints do arXiv passam a ter venue, ano e DOI da versão publicada (OpenAlex, em lote), e o ID do arXiv fica só para achar
+  o PDF. Em estudo novo isso acontece antes da triagem por título; num estudo em andamento, `study resolve` troca e mostra quantos
+  registros mudam de ano, entram ou saem da faixa e já existem na base com o mesmo DOI. O arXiv também passa a trazer o DOI que os
+  autores informam.
 - Antes de começar o mapeamento, o `/auto` pergunta como ler os artigos (`t` texto completo, `e` só trechos escolhidos por
   embeddings, `r` só título e resumo) e mostra o consumo de cada modo lado a lado. Novo `study set leitura trechos`; as respostas de
   cada modo ficam à parte e o relatório declara qual foi usado.

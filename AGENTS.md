@@ -68,6 +68,10 @@
   oferecida na parada antes da etapa com o consumo dos três modos. Medida em 30 artigos: com ~20 mil caracteres, reencontra 78% das
   categorias do texto completo (89% na repetição do texto completo); na extração perdeu números (67% contra 80%), por isso a
   extração e a revisão continuam com o texto completo. Todo relatório declara o modo.
+- Preprints (pedido do usuário, 01/12/2026; `study/preprints.py`): o arXiv só serve para obter o artigo; venue, ano e DOI vêm de onde
+  foi publicado (OpenAlex, por `ids.arxiv`, com conferência de título). O que havia fica em `preprints`. Estudo novo troca antes da
+  triagem por título; estudo em andamento só por `study resolve`, porque o ano muda quem está na faixa. Duplicados com o mesmo DOI
+  publicado são só relatados (`preprints.duplicate_of`), não fundidos sem a decisão da pessoa.
 - `/ask` (pedido do usuário, 01/12/2026; `study/ask.py`): o Candidate responde, o Advisor só orienta a busca e não recebe texto
   de artigos nem a resposta (tabela `asks`, fora de `chat`): não juntar isso ao histórico dele. Citação literal conferida pelo
   código; relatório é texto gerado, não evidência; resumo só serve para achar artigos. `--check` é opcional.

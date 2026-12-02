@@ -3,11 +3,11 @@ import argparse
 from pathlib import Path
 
 from .. import backends, obs, record, report_html
-from . import (answers, citations, edit, estimate, flow, landscape, mapping, overview, package, protocol, replay, screen, search, slr,
+from . import (answers, citations, edit, estimate, flow, landscape, mapping, overview, package, preprints, protocol, replay, screen, search, slr,
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "html", "graph", "package", "replay", "stability", "next")
+           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -29,6 +29,7 @@ study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
 study fetch                        baixa os PDFs dos incluídos por título/resumo
 study flow                         números do fluxo de seleção
+study resolve [--force]            troca venue, ano e DOI dos preprints do arXiv pelos da versão publicada (OpenAlex; sem modelos)
 study explore                      panorama de tudo o que as bases e o snowballing devolveram (sem modelos de linguagem)
 study html                         refaz o HTML dos relatórios a partir dos .md (sem modelos; /open faz isso sozinho)
 study graph                        grafo de citações dos incluídos: citations.html, .graphml e .csv
@@ -300,6 +301,9 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
         say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
+    elif a.action == "resolve":
+        say("  " + preprints.describe(preprints.resolve(con, say, force=a.force)))
+        say("\n".join(preprints.effect(con, p)))
     elif a.action == "explore":
         made = [landscape.build(con, root, a.study, p, scope, say) for scope in landscape.SCOPES]
         if not any(made):

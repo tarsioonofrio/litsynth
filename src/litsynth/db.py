@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, 
 -- referências de todo o levantamento, buscadas em lote para o panorama (não mudam o estudo)
 CREATE TABLE IF NOT EXISTS batch_refs(candidate_id INTEGER, source TEXT, data TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(candidate_id, source));
+CREATE TABLE IF NOT EXISTS preprints(candidate_id INTEGER PRIMARY KEY, state TEXT, arxiv_year INTEGER, arxiv_venue TEXT, venue TEXT,
+  year INTEGER, doi TEXT, type TEXT, duplicate_of INTEGER, checked REAL);
 CREATE TABLE IF NOT EXISTS text_vecs(sha TEXT, model TEXT, embedding BLOB, PRIMARY KEY(sha, model));
 CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, study TEXT, question TEXT, guidance TEXT,
   reply TEXT, sources TEXT);
