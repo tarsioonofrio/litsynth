@@ -6,6 +6,7 @@ Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-rev
 
 - arXiv: intervalo de 3 s também entre processos, nova tentativa com espera quando recusa (403/429/503) e `ARXIV_CONTACT` no User-Agent.
 - `/auto` não retira mais uma base por erro de acesso ou cota: pausa sem mudar o protocolo.
+- O Advisor passa a ver a saída dos comandos de diagnóstico que você rodou (`/doctor`, `/status`, `/show`, `/study show|quota|count|resolve|select|set`...), sem segredos e limitada a 8 mil caracteres.
 - Leitura do mapeamento aceita `completo`.
 - Preprints do arXiv passam a ter venue, ano e DOI da versão publicada (OpenAlex, em lote), e o ID do arXiv fica só para achar
   o PDF. Em estudo novo isso acontece antes da triagem por título; num estudo em andamento, `study resolve` troca e mostra quantos

@@ -124,6 +124,10 @@
   bloqueio passageiro (`network`), não chave. Erro de acesso ou cota nunca retira uma base sozinho: o `/auto` pausa sem mudar o
   protocolo e só a pessoa escolhe "seguir sem a base".
 
+- Saída de comandos para o Advisor (pedido do usuário, 02/12/2026; `chat.SHARED`, `chat.SHARED_STUDY`): só o que o programa calcula
+  (diagnóstico, estado, protocolo, estimativas) entra no histórico, com `obs.redact` e corte em 8 mil caracteres. Nunca `/ask`, `/read`,
+  `/outline` nem o `/auto` (texto de artigos e respostas não vão ao Advisor). Comando novo de diagnóstico: acrescentar ao conjunto.
+
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.
