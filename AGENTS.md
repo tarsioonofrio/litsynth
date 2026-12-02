@@ -128,6 +128,10 @@
   (diagnóstico, estado, protocolo, estimativas) entra no histórico, com `obs.redact` e corte em 8 mil caracteres. Nunca `/ask`, `/read`,
   `/outline` nem o `/auto` (texto de artigos e respostas não vão ao Advisor). Comando novo de diagnóstico: acrescentar ao conjunto.
 
+- Tamanho da base de cada método (pedido do usuário, 02/12/2026; `Guide.gate`, `Guide.base_sizes`): mapeamento e revisão partem de bases
+  diferentes. A parada do mapeamento pergunta `a` (todos os aceitos) ou `s` (selecionados da revisão) com os dois números; a da revisão
+  pergunta o corte (`selection_limit`). Com os dois métodos, o número solto não aparece na parada do mapeamento.
+
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.

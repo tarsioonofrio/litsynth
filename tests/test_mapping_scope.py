@@ -168,3 +168,27 @@ def test_leitura_aceita_os_nomes_em_portugues():
     base = dict(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"])
     for word, want in {"completo": "fulltext", "texto completo": "fulltext", "texto": "fulltext", "trechos": "excerpts", "resumo": "abstract"}.items():
         assert Protocol(**base, mapping_reading=word).mapping_reading == want
+
+
+def test_pergunta_o_tamanho_da_base_do_mapeamento_e_da_revisao(world):
+    root, con, p, models, seen = world
+    p = p.model_copy(update={"methods": ["review", "mapping"], "queries": [protocol.Query(source="arxiv", query="abs:x")]})  # com os dois métodos, a base de cada um é escolhida à parte
+    protocol.folder(root, "main").joinpath("protocol.json").write_text(p.model_dump_json(indent=2))
+    protocol.approve(con, root, "main", "teste: os dois métodos")
+    said = []
+    answers = iter(["a", ""])
+    cfg = {"models": {"candidate": "claude:haiku", "reviewer": "claude:haiku", "advisor": "claude:sonnet"}}
+    g = guide.Guide(con, root, cfg, ask=lambda prompt: (said.append(prompt), next(answers))[1], say=said.append)
+    p = protocol.require(con, "main")
+    with pytest.raises(guide.Replan):
+        g.gate("main", p, "facets", None)
+    text = "\n".join(said)
+    assert "Base do mapeamento:" in text and "mapear todos os aceitos" in text and "um número" not in text
+    assert protocol.require(con, "main").mapping_scope == "all"
+    # revisão: pergunta o tamanho (número) e mostra a base
+    said.clear()
+    answers = iter([""])
+    g2 = guide.Guide(con, root, cfg, ask=lambda prompt: (said.append(prompt), next(answers))[1], say=said.append)
+    g2.gate("main", protocol.require(con, "main"), "quality", None)
+    text = "\n".join(said)
+    assert "Base da revisão:" in text and "um número" in text

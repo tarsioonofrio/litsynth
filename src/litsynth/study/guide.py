@@ -984,9 +984,11 @@ class Guide:
             return
         title = estimate.STAGES[name] + (f" (rodada {extra})" if code == "snowball" else "")
         self.say(f"\nAntes de começar {title}:")
-        wanted, records, reading = p.selection_limit, None, p.mapping_reading
+        wanted, records, reading, scope_before = p.selection_limit, None, p.mapping_reading, p.mapping_scope
         choose_reading = name == "mapping" and "mapping" in p.methods
-        adjustable = name != "title"  # todos os registros são triados pelo resumo, qualquer que seja o limite
+        choose_scope = name == "mapping" and "mapping" in p.methods  # a base do mapeamento se escolhe à parte da revisão
+        # todos os registros são triados pelo resumo, qualquer que seja o limite; com revisão, o número é o da revisão (outra pergunta)
+        adjustable = name != "title" and not (choose_scope and "review" in p.methods)
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records = self.count(p)[0]
@@ -998,6 +1000,8 @@ class Guide:
                     self.say("Como o mapeamento lê os artigos? Consumo de cada modo (só a classificação):\n"
                              + "\n".join(estimate.reading_options(self.con, self.root, study, p, self.models)))
                 self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records, wanted)))
+                if base := self.base_sizes(study, p, name, wanted):
+                    self.say(base)
             except Exception as e:  # noqa: BLE001  (sem estimativa a pessoa ainda decide)
                 obs.error("study.estimate.stage", e, study=study, stage=name)
                 self.say(f"Não consegui estimar o consumo ({type(e).__name__}: {str(e)[:150]}); diagnóstico: /debug.")
@@ -1005,7 +1009,8 @@ class Guide:
             if wanted != p.selection_limit:
                 change = f" com {'no máximo ' + str(wanted) if wanted else 'todos os'} artigos"
             got = self.ask(f"Enter para começar{change}; " + ("um número para limitar quantos artigos seguem (0 = todos); "
-                           if adjustable else "") + ("t, e ou r para ler o texto completo, só trechos por embeddings ou só o resumo; "
+                           if adjustable else "") + ("a para mapear todos os aceitos, s para só os selecionados da revisão; "
+                           if choose_scope else "") + ("t, e ou r para ler o texto completo, só trechos por embeddings ou só o resumo; "
                            if choose_reading else "") + "p para pausar > ").lower()
             if got.startswith("p"):
                 raise Pause
@@ -1013,6 +1018,11 @@ class Guide:
                 break
             if adjustable and got.isdigit():
                 wanted = int(got)
+            elif choose_scope and got in ("a", "s"):
+                scope = {"a": "all", "s": "selected"}[got]
+                if scope != p.mapping_scope:
+                    self.say(apply_edit(self.con, self.root, study, "mapping_scope", scope, "escolha da pessoa antes do mapeamento"))
+                    p = protocol.require(self.con, study)
             elif choose_reading and got in ("t", "e", "r"):
                 mode = {"t": "fulltext", "e": "excerpts", "r": "abstract"}[got]
                 if mode != p.mapping_reading:
@@ -1020,7 +1030,7 @@ class Guide:
                     p = protocol.require(self.con, study)
             else:
                 self.say("Não entendi.")
-        changed = wanted != p.selection_limit or p.mapping_reading != reading
+        changed = wanted != p.selection_limit or p.mapping_reading != reading or p.mapping_scope != scope_before
         if wanted != p.selection_limit:
             self.limit_articles(study, p, wanted)
             p = protocol.require(self.con, study)
@@ -1031,6 +1041,22 @@ class Guide:
             raise Replan
         # a confirmação vale também para o aviso da própria etapa (modo com conferência)
         self.auto_confirm = code in ("screen", "snowball", "facets", "classify", "quality", "extract", "review")
+
+    def base_sizes(self, study: str, p, name: str, wanted: int) -> str:
+        """O tamanho da base de cada método antes de ele começar, para a pessoa escolher com os números à vista."""
+        if name not in ("mapping", "review") or protocol.latest(self.con, study) is None:
+            return ""
+        try:
+            every = len(mapping.mapped(self.con, study, p.model_copy(update={"mapping_scope": "all", "selection_limit": 0})))
+            chosen = len(mapping.mapped(self.con, study, p.model_copy(update={"mapping_scope": "selected"})))
+        except SystemExit:  # ainda sem triagem completa
+            return ""
+        if name == "mapping":
+            return (f"Base do mapeamento: {every} artigos se mapear todos os aceitos, {chosen} se mapear só os selecionados para a "
+                    f"revisão. Hoje: {'todos os aceitos' if p.mapping_scope == 'all' else 'os selecionados'}.")
+        limit = f"os {wanted} mais prioritários" if wanted else "sem corte"
+        return (f"Base da revisão: {chosen} artigos hoje ({limit}); sem corte seriam {every}. O mapeamento pode continuar com uma base "
+                f"maior (alcance: {'todos' if p.mapping_scope == 'all' else 'selecionados'}).")
 
     def limit_articles(self, study: str, p, wanted: int) -> None:
         """Aplica a quantidade escolhida pela seleção por prioridade: com registros já triados, abre a escolha; antes disso,
