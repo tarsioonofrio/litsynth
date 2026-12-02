@@ -161,3 +161,10 @@ def test_pergunta_como_ler_antes_do_mapeamento_e_grava_a_escolha(world):
     assert any("mapping scope or reading mode changed" in x for x in protocol.amendments(con, "main"))
     # já decidido: não pergunta de novo
     g.gate("main", protocol.require(con, "main"), "facets", None)
+
+
+def test_leitura_aceita_os_nomes_em_portugues():
+    from litsynth.study.protocol import Protocol
+    base = dict(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"])
+    for word, want in {"completo": "fulltext", "texto completo": "fulltext", "texto": "fulltext", "trechos": "excerpts", "resumo": "abstract"}.items():
+        assert Protocol(**base, mapping_reading=word).mapping_reading == want

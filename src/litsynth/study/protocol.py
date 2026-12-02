@@ -91,7 +91,8 @@ class Protocol(BaseModel):
     def _in_portuguese(cls, value):
         words = {"todos": "all", "selecionados": "selected", "selecao": "selected", "seleção": "selected", "resumo": "abstract", "trechos": "excerpts", "trecho": "excerpts", "embeddings": "excerpts",
                  "embedding": "excerpts",
-                 "titulo e resumo": "abstract", "texto": "fulltext", "texto completo": "fulltext"}
+                 "titulo e resumo": "abstract", "texto": "fulltext", "texto completo": "fulltext", "completo": "fulltext",
+                 "completa": "fulltext", "tudo": "all", "todo": "all"}
         return words.get(value.strip().lower(), value.strip().lower()) if isinstance(value, str) else value
 
     def criteria_hash(self) -> str:
