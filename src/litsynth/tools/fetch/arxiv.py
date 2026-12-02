@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 from ... import fulltext, obs
-from ..search.arxiv import NS
+from ..search.arxiv import NS, get, headers
 from ..search.common import http, norm_title
 from .validate import validate_pdf
 
@@ -38,10 +38,8 @@ def find_by_title(title: str, threshold: float = 0.95) -> str | None:
     if len(want) < 25:  # títulos curtos casam com trabalhos diferentes
         return None
     words = " ".join(want.split()[:20])
-    _wait()
     try:
-        r = http("arxiv", "GET", "https://export.arxiv.org/api/query", params={"search_query": f'ti:"{words}"', "max_results": 5},
-                 timeout=60, headers={"User-Agent": "litsynth/0.1"})
+        r = get("https://export.arxiv.org/api/query", {"search_query": f'ti:"{words}"', "max_results": 5})
         r.raise_for_status()
         entries = ET.fromstring(r.text).findall("a:entry", NS)
     except (httpx.HTTPError, ET.ParseError) as e:
@@ -59,7 +57,7 @@ def fetch_arxiv(arxiv_id: str, out_dir: Path) -> dict:
     path = out_dir / f"arxiv_{arxiv_id.replace('/', '_')}.pdf"
     try:
         r = http("arxiv-pdf", "GET", f"https://arxiv.org/pdf/{arxiv_id}", follow_redirects=True, timeout=120,
-                 headers={"User-Agent": "litsynth/0.1"})
+                 headers=headers())
         r.raise_for_status()
         path.write_bytes(r.content)
     except httpx.HTTPError as e:

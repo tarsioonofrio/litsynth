@@ -3,6 +3,10 @@
 Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-review update`.
 
 ## Não lançado
+
+- arXiv: intervalo de 3 s também entre processos, nova tentativa com espera quando recusa (403/429/503) e `ARXIV_CONTACT` no User-Agent.
+- `/auto` não retira mais uma base por erro de acesso ou cota: pausa sem mudar o protocolo.
+- Leitura do mapeamento aceita `completo`.
 - Preprints do arXiv passam a ter venue, ano e DOI da versão publicada (OpenAlex, em lote), e o ID do arXiv fica só para achar
   o PDF. Em estudo novo isso acontece antes da triagem por título; num estudo em andamento, `study resolve` troca e mostra quantos
   registros mudam de ano, entram ou saem da faixa e já existem na base com o mesmo DOI. O arXiv também passa a trazer o DOI que os

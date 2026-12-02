@@ -119,6 +119,11 @@
   30/min; k até 100; registra o texto buscado; https://api.sciencemadereadable.com/llms.txt; seria o primeiro a testar); Asta
   da Ai2 (MCP; trechos de ~500 palavras; limites não informados; https://allenai.org/asta/resources/mcp).
 
+- arXiv e falhas de acesso (pedido do usuário, 02/12/2026): toda chamada à API do arXiv passa por `tools/search/arxiv.get` (intervalo de 3 s
+  entre processos por arquivo travado, nova tentativa com espera em 403/429/503, `ARXIV_CONTACT` no User-Agent). 403/429 do arXiv é
+  bloqueio passageiro (`network`), não chave. Erro de acesso ou cota nunca retira uma base sozinho: o `/auto` pausa sem mudar o
+  protocolo e só a pessoa escolhe "seguir sem a base".
+
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.

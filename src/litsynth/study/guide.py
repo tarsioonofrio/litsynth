@@ -1227,8 +1227,9 @@ class Guide:
                 self.change_protocol(study, p.model_copy(update=change), f"correção automática da busca ({source}, "
                                      f"{recovery.LABELS[kind]}): {label}; consulta anterior: {query}")
                 return None
-            if kind in recovery.TRANSIENT:
-                self.say("A base continua indisponível.")
+            if kind in (*recovery.TRANSIENT, "auth", "quota"):
+                self.say("A base continua indisponível." if kind in recovery.TRANSIENT else
+                         f"Parei sem mudar o protocolo: {recovery.LABELS[kind]}. Resolva e rode /auto de novo; a consulta fica como está.")
                 raise Pause
         menu = {str(i): label for i, (label, _) in enumerate(options, 1)} | {"p": "pausar"}
         got, change = self.request("Como corrigir?" + (" (1 é a recomendada)" if better else ""), menu)
@@ -1245,13 +1246,9 @@ class Guide:
 
     @staticmethod
     def automatic_fix(kind: str, suggested: bool, options: list) -> tuple | None:
-        """A correção que dispensa perguntar: a consulta sugerida e validada, ou seguir sem a base que está bloqueada."""
-        if suggested:
-            return options[0]
-        if kind in ("auth", "quota"):
-            drops = [o for o in options if o[0].startswith(("seguir sem a base", "retirar esta consulta"))]
-            return drops[-1] if drops else None
-        return None
+        """A correção que dispensa perguntar: só a consulta sugerida e validada. Retirar uma base por falha de acesso ou de cota
+        muda o estudo (menos registros, base ausente do relatório): só a pessoa escolhe."""
+        return options[0] if suggested else None
 
     def change_protocol(self, study: str, new, reason: str) -> None:
         """A escolha do usuário é a aprovação: grava nova versão com o motivo no histórico."""

@@ -17,6 +17,7 @@ KEYS = (
     ("ELSEVIER_API_KEY", ("SCOPUS",), "Chave da API da Elsevier/Scopus (https://dev.elsevier.com)", True),
     ("SEMANTIC_SCHOLAR_API_KEY", ("SEMANTIC_SCHOLAR",), "Chave do Semantic Scholar (opcional)", True),
     ("OPENALEX_API_KEY", (), "Chave do OpenAlex (opcional)", True),
+    ("ARXIV_CONTACT", (), "E-mail de contato para o arXiv (vai no User-Agent; opcional, reduz bloqueios)", False),
 )
 PROXY = (
     ("PROXY_HOST", (), "Host do proxy, no formato host:porta", False),

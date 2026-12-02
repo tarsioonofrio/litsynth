@@ -68,7 +68,7 @@ def test_correcoes_automaticas_so_as_seguras():
     options = [("usar a consulta sugerida", {"q": 1}), ("modo piloto", {"pilot": 25}), ("retirar esta consulta", {"x": 1}),
                ("seguir sem a base scopus", {"y": 1})]
     assert guide.Guide.automatic_fix("too_many", True, options) == options[0]
-    assert guide.Guide.automatic_fix("auth", False, options) == options[3]
+    assert guide.Guide.automatic_fix("auth", False, options) is None  # retirar a base por falha de acesso só a pessoa escolhe
     assert guide.Guide.automatic_fix("too_many", False, options[1:]) is None  # não vira piloto nem aumenta limite sozinho
     assert guide.Guide.automatic_fix("network", False, options[1:]) is None
 

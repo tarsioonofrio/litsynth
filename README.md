@@ -769,7 +769,7 @@ conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial sã
 ## Credenciais
 Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `litsynth.toml` (carregados sem copiar
 segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY` (apelido `SEMANTIC_SCHOLAR`), `OPENALEX_API_KEY`,
-`PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional). Como obter as chaves: passo 4 da
+`PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional), `ARXIV_CONTACT` (e-mail ou URL que vai no User-Agent das consultas ao arXiv; opcional, reduz bloqueios; o arXiv pede 1 requisição a cada 3 s e a ferramenta espera esse intervalo entre processos e repete com espera quando ele recusa com 403/429/503). Como obter as chaves: passo 4 da
 instalação.
 
 ## Estado (2026-11-22)

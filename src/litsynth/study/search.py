@@ -1,11 +1,12 @@
 """Busca completa nas bases (consultas enviadas exatamente como aprovadas) e resumos dos candidatos."""
 import re
+import time
 
 import httpx
 
 from .. import obs, record
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
-from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title, throttle
+from ..tools.search.common import add_candidates, cache_get, cache_put, http, norm_doi, norm_title
 from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
@@ -45,9 +46,9 @@ def _openalex(query: str, pos):
 def _arxiv(query: str, pos):
     start = pos or 0
     for attempt in range(4):  # a API às vezes devolve uma página vazia no meio dos resultados
-        throttle("arxiv", 3.0 * (attempt + 1))
-        r = http("arxiv", "GET", ARXIV, params={"search_query": query, "start": start, "max_results": 200, "sortBy": "submittedDate"},
-                 timeout=90, headers=UA)
+        if attempt and not record.replay_now():
+            time.sleep(3.0 * attempt)
+        r = arxiv.get(ARXIV, {"search_query": query, "start": start, "max_results": 200, "sortBy": "submittedDate"}, timeout=90)
         r.raise_for_status()
         m = re.search(r"totalResults[^>]*>(\d+)<", r.text)
         if not m:

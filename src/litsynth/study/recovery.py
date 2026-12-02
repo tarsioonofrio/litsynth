@@ -41,6 +41,8 @@ def classify(error: BaseException) -> str:
     if "cota diária" in text:
         return "quota"
     status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+    if status in (403, 429) and isinstance(error, httpx.HTTPStatusError) and "arxiv.org" in str(error.request.url):
+        return "network"  # o arXiv bloqueia o IP por um tempo, não é chave nem consulta
     if status in (401, 403) or "sem acesso" in text or "API_KEY não configurada" in text:
         return "auth"
     if status in (400, 422):
