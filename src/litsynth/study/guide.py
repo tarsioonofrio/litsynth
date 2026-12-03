@@ -1140,9 +1140,9 @@ class Guide:
                     break
             if res["faltam"] and not self.attended:
                 say(f"  {res['faltam']} PDFs não vieram; sigo sem eles (constam no relatório). Para incluí-los depois, ponha em "
-                    f"{root / 'inbox'} e chame /auto.")
+                    f"{root / 'inbox'} e chame /auto. Lista com título, DOI e link: {res.get('lista')}")
             elif res["faltam"]:
-                self.choose(f"{res['faltam']} PDFs não vieram. Dá para baixá-los à mão e pôr em {root / 'inbox'} (nome <id>.pdf).",
+                self.choose(f"{res['faltam']} PDFs não vieram. Dá para baixá-los à mão e pôr em {root / 'inbox'} (nome <id>.pdf); a lista com título, DOI e link está em {res.get('lista')}.",
                             {"c": "continuar sem eles", "p": "pausar para baixar"})
         elif code == "sample":
             if arg in screen.PHASES:

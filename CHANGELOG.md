@@ -8,6 +8,7 @@ Para ver o que está instalado: `lit-review --version`. Para atualizar: `lit-rev
 - `/auto` não retira mais uma base por erro de acesso ou cota: pausa sem mudar o protocolo.
 - O Advisor passa a ver a saída dos comandos de diagnóstico que você rodou (`/doctor`, `/status`, `/show`, `/study show|quota|count|resolve|select|set`...), sem segredos e limitada a 8 mil caracteres.
 - Antes do mapeamento o `/auto` pergunta o tamanho da base dele (todos os aceitos ou só os selecionados da revisão, com os números de cada um); antes da revisão, o tamanho da base dela (corte por prioridade). Com os dois métodos, o número da parada do mapeamento deixa de mexer na revisão.
+- Download dos PDFs: o que já falhou não é tentado de novo na mesma execução nem na seguinte (`study fetch --force` repete); uma editora (prefixo do DOI) com 5 falhas seguidas e nenhum PDF fica de lado na rodada; os que faltam vão para `outputs/<estudo>/pdfs_faltando.csv` (título, DOI, link e nome do arquivo para `inbox/`).
 - Leitura do mapeamento aceita `completo`.
 - Preprints do arXiv passam a ter venue, ano e DOI da versão publicada (OpenAlex, em lote), e o ID do arXiv fica só para achar
   o PDF. Em estudo novo isso acontece antes da triagem por título; num estudo em andamento, `study resolve` troca e mostra quantos

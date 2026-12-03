@@ -132,6 +132,10 @@
   diferentes. A parada do mapeamento pergunta `a` (todos os aceitos) ou `s` (selecionados da revisão) com os dois números; a da revisão
   pergunta o corte (`selection_limit`). Com os dois métodos, o número solto não aparece na parada do mapeamento.
 
+- Download de PDFs (pedido do usuário, 02/12/2026; `commands.fetch_included`): cada falha custa minutos (anti-robô, timeout), então o que já
+  tem linha em `pdfs` não é repetido sem `--force`; 5 falhas seguidas de um prefixo de DOI fecham a editora na rodada; os que faltam
+  vão para `pdfs_faltando.csv`. O `/auto` só tem pergunta nas paradas: durante o download, Ctrl+C pausa (o estado fica gravado por artigo).
+
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.

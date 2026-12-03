@@ -27,7 +27,7 @@ study select                       ficar só com os artigos mais importantes (o 
 study sample FASE                  sorteia a amostra para você conferir (CSV)
 study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
-study fetch                        baixa os PDFs dos incluídos por título/resumo
+study fetch [--force]              baixa os PDFs dos incluídos por título/resumo (--force repete os que já falharam)
 study flow                         números do fluxo de seleção
 study resolve [--force] [--merge]  troca venue, ano e DOI dos preprints do arXiv pelos da versão publicada (OpenAlex; sem modelos)
 study explore                      panorama de tudo o que as bases e o snowballing devolveram (sem modelos de linguagem)
@@ -92,7 +92,11 @@ def next_step(con, root: Path, study: str) -> str:
     return command_for(*state(con, root, study))
 
 
-def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print) -> dict:
+SKIP_AFTER = 5  # falhas seguidas, sem nenhum PDF, de uma mesma editora (prefixo do DOI) até deixá-la de lado nesta rodada
+
+
+def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: bool = False) -> dict:
+    """Baixa os PDFs que faltam. O que já falhou não é tentado de novo (cada falha custa minutos): só com `retry`."""
     from ..inbox import import_inbox
     from ..tools.fetch import fetch
     from ..tools.fetch.browser import BrowserAgent
@@ -103,18 +107,47 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print) -> dict
     wanted = [r for r in screen.eligible(con, study, "title", p)
               if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
-    todo = [r for r in wanted if r["id"] not in have]
+    before = len([r for r in wanted if r["id"] in have])
+    tried = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs")}
+    todo = [r for r in wanted if r["id"] not in have and (retry or r["id"] not in tried)]
     agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"]) if todo else None
-    got = 0
+    got, streak, closed = 0, {}, set()
     for r in todo:
-        res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
+        house = (r["doi"] or "").split("/")[0]  # editora, pelo prefixo do DOI
+        if house in closed:
+            res = {"status": "pending", "source": "none", "error": f"pulado: {SKIP_AFTER} falhas seguidas da editora {house} nesta rodada"}
+        else:
+            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
+            if house:
+                streak[house] = 0 if res["status"] == "ok" else streak.get(house, 0) + 1
+                if streak[house] >= SKIP_AFTER and house not in closed:
+                    closed.add(house)
+                    say(f"  editora {house}: {SKIP_AFTER} falhas seguidas; deixo as outras dela para depois (study fetch --force)")
         con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
                     (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
         con.commit()
         got += res["status"] == "ok"
         say(f"  #{r['id']} {res['status']} {res.get('source', '')}")
-    return {"incluidos_no_titulo": len(wanted), "ja_tinham_pdf": len(wanted) - len(todo), "baixados_agora": got,
-            "faltam": len(todo) - got}
+    have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
+    missing = [r for r in wanted if r["id"] not in have]
+    out = {"incluidos_no_titulo": len(wanted), "ja_tinham_pdf": before, "baixados_agora": got, "faltam": len(missing)}
+    if missing:
+        out["lista"] = str(missing_list(con, root, study, missing))
+    return out
+
+
+def missing_list(con, root: Path, study: str, missing: list) -> Path:
+    """CSV dos que não vieram, para baixar à mão: salve o PDF em inbox/ com o nome <id>.pdf e chame /auto."""
+    import csv
+    path = protocol.folder(root, study) / "pdfs_faltando.csv"
+    errors = {r[0]: r[1] for r in con.execute("SELECT candidate_id,error FROM pdfs")}
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", "arquivo em inbox/", "title", "doi", "link", "erro"])
+        for r in missing:
+            doi = r["doi"] or ""
+            w.writerow([r["id"], f"{r['id']}.pdf", r["title"], doi, f"https://doi.org/{doi}" if doi else "", (errors.get(r["id"]) or "")[:200]])
+    return path
 
 
 def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=print) -> None:
@@ -301,7 +334,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         record.snapshot(protocol.folder(root, a.study))
         say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
-        say(f"  {fetch_included(con, root, cfg, a.study, p, say)}")
+        say(f"  {fetch_included(con, root, cfg, a.study, p, say, retry=a.force)}")
     elif a.action == "resolve":
         say("  " + preprints.describe(preprints.resolve(con, say, force=a.force)))
         if a.merge:
