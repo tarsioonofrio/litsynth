@@ -1,5 +1,4 @@
 """Mudar os critérios descarta a triagem: a aprovação avisa, pede confirmação e permite desfazer."""
-import pytest
 
 from litsynth.db import connect
 from litsynth.study import edit, guide, protocol
