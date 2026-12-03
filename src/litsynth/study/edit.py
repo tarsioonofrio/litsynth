@@ -180,6 +180,24 @@ def _edit(data: dict, parts: list[str], value: str) -> tuple[str, str, str, str]
     return shown, _show(old), _show(new), f"{shown} set to {_short(new)}"
 
 
+def lost_decisions(con, study: str, base, new) -> int:
+    """Quantas decisões de triagem deixam de valer: mudar a pergunta, as perguntas de pesquisa, a inclusão ou a exclusão refaz a triagem."""
+    if new.criteria_hash() == base.criteria_hash():
+        return 0
+    return _has(con, "SELECT count(*) FROM decisions WHERE study=? AND phase IN ('title','fulltext')", study) or \
+        _has(con, "SELECT count(*) FROM decisions WHERE study=?", study)
+
+
+def changed_fields(base, new) -> list[str]:
+    old, now = base.model_dump(), new.model_dump()
+    return [k for k in now if old.get(k) != now[k]]
+
+
+def criteria_changes(base, new) -> list[str]:
+    """Quais campos de critério mudaram, para a pessoa ver o que refaz a triagem."""
+    return [f for f in ("question", "research_questions", "inclusion", "exclusion") if getattr(base, f) != getattr(new, f)]
+
+
 def _has(con, sql: str, *args) -> int:
     return con.execute(sql, args).fetchone()[0]
 
@@ -250,8 +268,7 @@ def plan(con, root: Path, study: str, field: str, value: str) -> Change:
         raise SystemExit(f"litsynth: {protocol.NO_SCOPUS}.")
     warnings = []
     if cur and new != base:
-        decided = _has(con, "SELECT count(*) FROM decisions WHERE study=?", study)
-        if decided and new.criteria_hash() != base.criteria_hash():
+        if decided := lost_decisions(con, study, base, new):
             warnings.append(f"as {decided} decisões de triagem registradas deixam de valer para os novos critérios: a triagem seria "
                             "refeita (voltar ao valor anterior as recupera).")
         if (new.quality, new.extraction) != (base.quality, base.extraction) and _has(

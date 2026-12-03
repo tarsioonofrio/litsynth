@@ -136,6 +136,11 @@
   tem linha em `pdfs` não é repetido sem `--force`; 5 falhas seguidas de um prefixo de DOI fecham a editora na rodada; os que faltam
   vão para `pdfs_faltando.csv`. O `/auto` só tem pergunta nas paradas: durante o download, Ctrl+C pausa (o estado fica gravado por artigo).
 
+- Evitar refazer etapas (pedido do usuário, 03/12/2026): `edit.lost_decisions` conta as decisões que uma mudança de critério descarta
+  (hash de pergunta, perguntas de pesquisa, inclusão, exclusão). Toda porta que grava protocolo (`/study set`, aprovação do plano,
+  ajuste em linguagem comum) tem de avisar antes; `Guide.approve` exige "refazer" e oferece `r`/`study revert`. Ano pelo campo
+  `anos`, nunca pelo texto da inclusão.
+
 ## Git e máquinas
 - Depois de qualquer mudança, com os testes passando, fazer commit e push sem perguntar (decisão do usuário, 29/11/2026).
   Tag e versão nova só quando pedidas.

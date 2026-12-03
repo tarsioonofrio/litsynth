@@ -7,7 +7,7 @@ from . import (answers, citations, edit, estimate, flow, landscape, mapping, ove
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "html", "graph", "package", "replay", "stability", "next")
+           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -27,6 +27,7 @@ study select                       ficar só com os artigos mais importantes (o 
 study sample FASE                  sorteia a amostra para você conferir (CSV)
 study check FASE [csv]             confere a amostra preenchida
                                    FASE: title, fulltext, classification, quality, extraction
+study revert                        desfaz as edições não aprovadas do protocolo (volta à última versão aprovada)
 study fetch [--force]              baixa os PDFs dos incluídos por título/resumo (--force repete os que já falharam)
 study flow                         números do fluxo de seleção
 study resolve [--force] [--merge]  troca venue, ano e DOI dos preprints do arXiv pelos da versão publicada (OpenAlex; sem modelos)
@@ -335,6 +336,8 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         say(f"Grafo salvo em {protocol.folder(root, a.study) / 'citations.html'}")
     elif a.action == "fetch":
         say(f"  {fetch_included(con, root, cfg, a.study, p, say, retry=a.force)}")
+    elif a.action == "revert":
+        say(f"  protocol.json voltou à versão aprovada v{protocol.revert(con, root, a.study)} (o rascunho ficou em protocol.json.bak).")
     elif a.action == "resolve":
         say("  " + preprints.describe(preprints.resolve(con, say, force=a.force)))
         if a.merge:

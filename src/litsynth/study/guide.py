@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from . import (advice, answers, estimate, flow, landscape, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, landscape, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
@@ -469,8 +469,12 @@ class Guide:
         note = protocol.folder(self.root, study) / "request.txt"
         with note.open("a") as f:  # o pedido de mudança também é texto do usuário
             f.write(f"\nUSER: {change}")
+        keep = ("" if not self.con.execute("SELECT 1 FROM decisions WHERE study=? LIMIT 1", (study,)).fetchone() else
+                "\nThe screening is already done. Keep question, research_questions, inclusion, exclusion and picoc EXACTLY as they are "
+                "(same words) unless the requested change is about them: rewording them discards every screening decision. Do not add "
+                "research questions or criteria for the sake of mapping or the report.")
         path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
-                                f"{change}", self.models["C"], previous=p)
+                                f"{change}{keep}", self.models["C"], previous=p)
         new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=kept)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
@@ -498,9 +502,18 @@ class Guide:
                 counted = (key, *self.count(p))
             records, rows = counted[1], counted[2]
             self.show_summary(p, records, rows)
+            old = protocol.latest(self.con, study)
+            lost = edit.lost_decisions(self.con, study, old[1], p) if old and old[1] != p else 0
+            if old and old[1] != p:
+                self.say(f"\nO plano mudou em relação à versão aprovada (v{old[0]}): {', '.join(edit.changed_fields(old[1], p))}.")
+                if lost:
+                    self.say(f"ATENÇÃO: mudou {', '.join(edit.criteria_changes(old[1], p))}. Aprovar assim joga fora as {lost} decisões de "
+                             "triagem já feitas e REFAZ a triagem (e o que depende dela). Para evitar isso, desfaça com r.")
             options = {"a": "começar" if not p.human_check else "aprovar", "d": "ver detalhes",
                        "t": "sair do modo piloto" if p.pilot else "só ensaiar (poucos artigos)",
                        "c": "não quero conferir artigos" if p.human_check else "quero conferir amostras (mais rigor)", "p": "pausar"}
+            if old and old[1] != p:
+                options["r"] = f"desfazer as mudanças (voltar à versão aprovada v{old[0]})"
             if p.problems():
                 self.say("Falta resolver antes de aprovar:\n  - " + "\n  - ".join(p.problems()))
                 del options["a"]
@@ -511,6 +524,9 @@ class Guide:
             got, change = self.request("O que faço com este plano?", options)
             if got == "mudar":
                 self.revise(study, p, change)
+            elif got == "r":
+                self.say(f"Voltei à versão aprovada v{protocol.revert(self.con, self.root, study)} (o rascunho ficou em protocol.json.bak).")
+                self.changes.clear()
             elif got == "c":
                 path.write_text(p.model_copy(update={"human_check": not p.human_check}).model_dump_json(indent=2))
             elif got == "d":
@@ -525,7 +541,9 @@ class Guide:
             elif got == "e":
                 self.edit(path)
             else:
-                old = protocol.latest(self.con, study)
+                if lost and self.ask(f"Isso refaz a triagem ({lost} decisões descartadas). Digite 'refazer' para confirmar, ou Enter para "
+                                     "voltar > ").strip().lower() != "refazer":
+                    continue
                 reason = ""
                 if old and old[1] != p:  # o que a pessoa pediu já explica a mudança
                     reason = "; ".join(self.changes) or self.ask("Por que o plano mudou? (fica no histórico)\n> ")

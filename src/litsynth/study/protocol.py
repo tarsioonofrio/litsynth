@@ -199,6 +199,18 @@ def latest(con, study: str) -> tuple[int, Protocol] | None:
     return (r["version"], Protocol.model_validate_json(r["json"])) if r else None
 
 
+def revert(con, root: Path, study: str) -> int:
+    """Desfaz as edições não aprovadas: protocol.json volta a ser a última versão aprovada. Guarda o rascunho em protocol.json.bak."""
+    cur = latest(con, study)
+    if not cur:
+        raise SystemExit(f"litsynth: o estudo '{study}' não tem protocolo aprovado para restaurar.")
+    path = folder(root, study) / "protocol.json"
+    if path.exists():
+        path.with_name("protocol.json.bak").write_text(path.read_text())
+    path.write_text(cur[1].model_dump_json(indent=2))
+    return cur[0]
+
+
 def require(con, study: str) -> Protocol:
     cur = latest(con, study)
     if not cur:
