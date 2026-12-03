@@ -5,7 +5,7 @@ import pytest
 
 from litsynth import inbox
 from litsynth.db import connect
-from litsynth.study import commands, protocol, screen, select
+from litsynth.study import commands, screen, select
 from litsynth.tools import fetch as fetch_mod
 from litsynth.tools.fetch import browser
 
