@@ -1,42 +1,46 @@
 # litsynth
 
-Pesquisa de estado da arte com modelos hosted ou locais, escolhidos por papel.
-O usuário conversa só com o **Advisor**; um orquestrador em Python executa o **Candidate**
-e o **Reviewer** sobre ferramentas determinísticas. Estado em um SQLite por tópico.
+State-of-the-art research with hosted or local models, chosen per role.
+The user talks only to the **Advisor**; a Python orchestrator runs the **Candidate**
+and the **Reviewer** on top of deterministic tools. State lives in one SQLite database per topic.
 
-## Instalação
+> The program's interface (prompts, menus, reports' interaction text) is currently in Portuguese. This documentation is in
+> English, and where it quotes something the program prints or accepts (for example `/study set anos`, `AVISO`, `FALHA`), it
+> quotes it literally.
 
-Estes passos levam de uma máquina sem nada até o primeiro estudo. Foram escritos para uma pessoa seguir; se um agente (Claude Code, por
-exemplo) for instalar, ele deve ler também [Instruções para o agente](#instruções-para-o-agente), no fim.
+## Installation
 
-**Testado em:** Linux (Rocky 8.10), `uv` 0.11, Claude Code 2.1, Codex CLI 0.169, OpenCode 2.0. Outras distribuições Linux devem
-funcionar. **macOS e Windows não foram testados**, e não esperamos que funcione direto no Windows.
+These steps take you from a bare machine to the first study. They are written for a person to follow; if an agent (Claude Code,
+for example) is going to install it, it must also read [Instructions for the agent](#instructions-for-the-agent), at the end.
 
-### O que você vai precisar
+**Tested on:** Linux (Rocky 8.10), `uv` 0.11, Claude Code 2.1, Codex CLI 0.169, OpenCode 2.0. Other Linux distributions should
+work. **macOS and Windows were not tested**, and we do not expect it to work on Windows as is.
 
-| Item | Precisa? | Para quê |
+### What you will need
+
+| Item | Required? | What for |
 |---|---|---|
-| Linux, `git`, `curl` | sim | instalar e rodar |
-| Alguns GB livres em disco | sim | programa, navegador (~300 MB) e modelo de embeddings (~570 MB) |
-| Assinaturas de modelos: Claude, ChatGPT e OpenCode Go | sim, no padrão | os três papéis (com um ou dois também funciona, ver passo 3) |
-| Chave da API da Elsevier (Scopus) | recomendado | busca e snowballing no Scopus |
-| Acesso institucional (rede da instituição ou proxy) | recomendado | resumos do Scopus e PDFs de editoras (IEEE, ACM) |
-| Chaves do Semantic Scholar e do OpenAlex | opcional | menos recusas por limite de requisições |
-| GPU, servidor de modelos | não | os embeddings rodam no próprio programa, na CPU |
+| Linux, `git`, `curl` | yes | install and run |
+| A few GB of free disk | yes | program, browser (~300 MB) and embedding model (~570 MB) |
+| Model subscriptions: Claude, ChatGPT and OpenCode Go | yes, by default | the three roles (one or two also work, see step 3) |
+| Elsevier (Scopus) API key | recommended | Scopus search and snowballing |
+| Institutional access (institution network or proxy) | recommended | Scopus abstracts and publisher PDFs (IEEE, ACM) |
+| Semantic Scholar and OpenAlex keys | optional | fewer rate-limit refusals |
+| GPU, model server | no | embeddings run inside the program, on the CPU |
 
-Cada pessoa usa **as próprias contas e chaves**. Não copie o arquivo de credenciais de um colega.
+Each person uses **their own accounts and keys**. Do not copy a colleague's credentials file.
 
-### 1. Instalar o `uv`
+### 1. Install `uv`
 
-O [`uv`](https://docs.astral.sh/uv/getting-started/installation/) instala o programa e o Python necessário (3.11 ou mais novo).
+[`uv`](https://docs.astral.sh/uv/getting-started/installation/) installs the program and the Python it needs (3.11 or newer).
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Abra um novo terminal e confira com `uv --version`.
+Open a new terminal and check with `uv --version`.
 
-### 2. Baixar e instalar o litsynth
+### 2. Download and install litsynth
 
 ```bash
 mkdir -p ~/repos && cd ~/repos
@@ -45,69 +49,70 @@ cd litsynth
 uv tool install --editable .
 ```
 
-Confira:
+Check:
 
 ```bash
 litsynth --help
 ```
 
-Se o terminal disser que o comando não existe, rode `uv tool update-shell` e abra um novo terminal.
+If the terminal says the command does not exist, run `uv tool update-shell` and open a new terminal.
 
-A instalação é *editável*: o comando usa o código desta pasta. Não a apague nem a mova.
+The installation is *editable*: the command uses the code in this folder. Do not delete or move it.
 
-**Vinha do `lit-review`?** O nome mudou para `litsynth` e o histórico do repositório foi reescrito, então um clone antigo não
-atualiza com `git pull`. Clone de novo (comandos acima) e, na pasta nova, rode
-`uv tool uninstall lit-review; uv tool install --editable --reinstall .`. Seus projetos (`lit-review.toml`, `lit-review.db`) e
-o `~/.config/lit-review/env` funcionam sem mudança.
+**Coming from `lit-review`?** The name changed to `litsynth` and the repository history was rewritten, so an old clone does not
+update with `git pull`. Clone again (commands above) and, in the new folder, run
+`uv tool uninstall lit-review; uv tool install --editable --reinstall .`. Your projects (`lit-review.toml`, `lit-review.db`) and
+`~/.config/lit-review/env` keep working unchanged.
 
-> **Home em disco de rede (NFS):** se o `uv` falhar com erro de entrada/saída, aponte o cache para um disco local antes de
-> instalar: `export UV_CACHE_DIR=/caminho/local/uv-cache UV_LINK_MODE=copy`.
+> **Home on a network disk (NFS):** if `uv` fails with an input/output error, point the cache to a local disk before
+> installing: `export UV_CACHE_DIR=/local/path/uv-cache UV_LINK_MODE=copy`.
 
-### 3. Instalar e autenticar os modelos
+### 3. Install and authenticate the models
 
-Cada papel usa um programa oficial, com a sua assinatura. Instale os que você assina e entre em cada um. Com os três fica o
-padrão; com um ou dois também funciona.
+Each role uses an official program, with your subscription. Install the ones you subscribe to and log in to each. With all three
+you get the default setup; one or two also work.
 
-#### Claude Code (papel Advisor)
+#### Claude Code (Advisor role)
 
-Exige plano pago do Claude. [Documentação](https://code.claude.com/docs/en/setup).
+Requires a paid Claude plan. [Documentation](https://code.claude.com/docs/en/setup).
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
 claude auth login
 ```
 
-#### Codex CLI (papel Reviewer)
+#### Codex CLI (Reviewer role)
 
-Usa a conta do ChatGPT. [Documentação](https://github.com/openai/codex).
+Uses a ChatGPT account. [Documentation](https://github.com/openai/codex).
 
 ```bash
 curl -fsSL https://chatgpt.com/codex/install.sh | sh
 codex login
 ```
 
-Em máquina sem navegador (acesso por SSH): `codex login --device-auth`.
+On a machine without a browser (SSH access): `codex login --device-auth`.
 
-#### OpenCode 2 (papel Candidate)
+#### OpenCode 2 (Candidate role)
 
-Exige a assinatura **OpenCode Go**. [Documentação](https://opencode.ai/v2/docs/go/). Tem de ser a versão 2.
+Requires the **OpenCode Go** subscription. [Documentation](https://opencode.ai/v2/docs/go/). It must be version 2.
 
 ```bash
 curl -fsSL https://opencode.ai/v2/install | bash
 opencode
 ```
 
-1. Em [opencode.ai/console](https://opencode.ai/console), assine o Go e copie sua chave.
-2. Dentro do OpenCode, digite `/connect`, escolha **OpenCode Go** e cole a chave.
-3. Saia do programa.
+1. At [opencode.ai/console](https://opencode.ai/console), subscribe to Go and copy your key.
+2. Inside OpenCode, type `/connect`, choose **OpenCode Go** and paste the key.
+3. Quit the program.
 
-Confira que `opencode --version` mostra `2.x`.
+Check that `opencode --version` shows `2.x`.
 
-#### Não tenho as três assinaturas
+#### I do not have all three subscriptions
 
-Não precisa fazer nada: o `litsynth init` (passo 6) verifica quais programas estão instalados e logados e distribui os papéis
-entre eles (com Claude e Codex: Sonnet orienta, Luna escreve e Haiku revisa). Entre em ao menos um **antes** do passo 5. Para mudar depois, edite o `litsynth.toml`. O formato é
-`provedor:modelo[@esforço]`, com provedores `claude`, `codex` e `opencode`. Com só o Claude, por exemplo, fica assim:
+You do not need to do anything: `litsynth init` (step 6) checks which programs are installed and logged in and distributes the
+roles among them (with Claude and Codex: Sonnet advises, Luna writes and Haiku reviews). Log in to at least one **before** step 5. To
+change it later, edit `litsynth.toml`. The format is `provider:model[@effort]`, with providers `claude`, `codex` and `opencode`.
+With only Claude, for example, it looks like this:
 
 ```toml
 [models]
@@ -116,673 +121,720 @@ candidate = "claude:haiku"
 reviewer = "claude:haiku"
 ```
 
-Com só o Claude, Candidate e Reviewer são o mesmo modelo (Haiku, para gastar menos
-cota): a revisão deixa de ser independente, e o programa avisa. O Reviewer vale mais quando é um modelo diferente do Candidate. Modelos **locais** (sem prefixo) exigem um servidor compatível com
-a API da OpenAI em `base_url` e uma máquina com GPU; isso está fora deste guia. Usar só um provedor não foi testado de ponta a ponta.
+With only Claude, Candidate and Reviewer are the same model (Haiku, to spend less quota): the review stops being independent,
+and the program warns about it. The Reviewer is worth more when it is a different model from the Candidate. **Local** models (no
+prefix) require a server compatible with the OpenAI API at `base_url` and a machine with a GPU; that is outside this guide. Using
+a single provider was not tested end to end.
 
-O agente que resolve páginas difíceis de editoras só funciona com modelo local (`browser` no `litsynth.toml`). Sem ele, o
-download direto continua funcionando, e o que não vier você baixa à mão.
+The agent that resolves hard publisher pages only works with a local model (`browser` in `litsynth.toml`). Without it, direct
+download keeps working, and you download by hand what does not arrive.
 
-> **Privacidade:** a conversa, títulos, resumos e trechos (ou o texto inteiro) dos artigos são enviados aos provedores escolhidos.
-> Confira os termos das editoras antes.
+> **Privacy:** the conversation, titles, abstracts and excerpts (or the whole text) of the articles are sent to the providers you
+> choose. Check the publishers' terms first.
 
-### 4. Obter as chaves das bases
+### 4. Get the database keys
 
-Cada pessoa pede as **próprias** chaves. Elas não vão para o git nem para o chat.
+Each person requests their **own** keys. They do not go into git or into the chat.
 
-| Chave | Precisa? | Sem ela |
+| Key | Required? | Without it |
 |---|---|---|
-| Scopus (Elsevier) | para usar o Scopus | não há busca nem snowballing no Scopus; o protocolo é proposto só com OpenAlex e arXiv |
-| OpenAlex | na prática, sim | consultas com mais de 200 resultados falham e a base pode ser retirada da busca |
-| Semantic Scholar | recomendada | recusas por limite; resumos e citações podem faltar |
+| Scopus (Elsevier) | to use Scopus | no Scopus search or snowballing; the protocol is proposed with OpenAlex and arXiv only |
+| OpenAlex | in practice, yes | queries with more than 200 results fail and the database may be dropped from the search |
+| Semantic Scholar | recommended | rate-limit refusals; abstracts and citations may be missing |
 
-O arXiv não pede chave. Telas e regras dos serviços mudam; as instruções abaixo são de novembro de 2026.
+arXiv needs no key. Screens and service rules change; the instructions below are from November 2026.
 
 #### Scopus (Elsevier)
 
-A chave identifica o programa, mas **não dá acesso sozinha**: o acesso vem da assinatura da sua instituição.
+The key identifies the program, but **does not give access by itself**: access comes from your institution's subscription.
 
-1. Entre em [dev.elsevier.com](https://dev.elsevier.com) e escolha **I want an API Key** (ou **My API Key**). Faça login ou crie a
-   conta, de preferência com o e-mail institucional.
-2. Clique em **Create API Key**. Preencha um nome (ex.: `litsynth`) e, se o formulário pedir um site, o da instituição. Aceite os
-   termos e copie a chave.
-3. Use dentro da rede da instituição, pela VPN dela ou pelo proxy (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; o `setup` pergunta).
-4. Confira num projeto com `litsynth doctor`.
+1. Go to [dev.elsevier.com](https://dev.elsevier.com) and choose **I want an API Key** (or **My API Key**). Log in or create an
+   account, preferably with your institutional email.
+2. Click **Create API Key**. Fill in a name (e.g. `litsynth`) and, if the form asks for a website, the institution's. Accept the
+   terms and copy the key.
+3. Use it inside the institution's network, through its VPN or through the proxy (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`;
+   `setup` asks for them).
+4. Check in a project with `litsynth doctor`.
 
-Se a chave funcionar para buscar mas o Scopus negar (401 ou 403) os resumos ou as listas de citações, o problema costuma ser o
-acesso: confira a rede ou o proxy e fale com a biblioteca. A Elsevier pode emitir um *institutional token* pelo
-[suporte](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), mas o litsynth **ainda não o usa**.
-Detalhes: [autenticação da API](https://dev.elsevier.com/tecdoc_api_authentication.html).
+If the key works for searching but Scopus denies (401 or 403) the abstracts or the citation lists, the problem is usually access:
+check the network or the proxy and talk to the library. Elsevier may issue an *institutional token* through
+[support](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), but litsynth **does not use it yet**.
+Details: [API authentication](https://dev.elsevier.com/tecdoc_api_authentication.html).
 
 #### Semantic Scholar
 
-1. Abra [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) e use **Request an API Key**.
-2. Preencha o formulário. A chave chega por e-mail; o prazo não é informado.
-3. O limite inicial é de 1 requisição por segundo. Não compartilhe a chave.
+1. Open [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) and use **Request an API Key**.
+2. Fill in the form. The key arrives by email; the turnaround is not stated.
+3. The initial limit is 1 request per second. Do not share the key.
 
 #### OpenAlex
 
-1. Crie a conta em [openalex.org/signup](https://openalex.org/signup).
-2. Copie a chave em [openalex.org/settings/api-key](https://openalex.org/settings/api-key). É gratuita, com cota diária
-   ([detalhes](https://help.openalex.org/api/authentication/)).
+1. Create an account at [openalex.org/signup](https://openalex.org/signup).
+2. Copy the key at [openalex.org/settings/api-key](https://openalex.org/settings/api-key). It is free, with a daily quota
+   ([details](https://help.openalex.org/api/authentication/)).
 
-#### Onde colocar
+#### Where to put them
 
-Rode `litsynth setup` (passo 5) e cole cada chave quando ele perguntar. Para fazer à mão, edite `~/.config/litsynth/env`
-(permissão 600), uma por linha:
+Run `litsynth setup` (step 5) and paste each key when it asks. To do it by hand, edit `~/.config/litsynth/env`
+(permission 600), one per line:
 
 ```bash
-ELSEVIER_API_KEY=cole-aqui
-SEMANTIC_SCHOLAR_API_KEY=cole-aqui
-OPENALEX_API_KEY=cole-aqui
+ELSEVIER_API_KEY=paste-here
+SEMANTIC_SCHOLAR_API_KEY=paste-here
+OPENALEX_API_KEY=paste-here
 ```
 
-Reabra o `litsynth` depois de mudar o arquivo.
+Reopen `litsynth` after changing the file.
 
-> **Para o agente:** não peça, não leia e não exiba chaves; não crie contas nem solicite chaves em nome da pessoa. Entregue os
-> passos acima, peça que ela rode `litsynth setup` no terminal dela e confira o resultado só com `litsynth doctor`, que não
-> mostra valores. Chave ausente não impede a instalação: diga o que deixa de funcionar.
+> **For the agent:** do not ask for, read or display keys; do not create accounts or request keys on the person's behalf. Hand
+> over the steps above, ask them to run `litsynth setup` in their own terminal, and check the result only with `litsynth doctor`,
+> which does not show values. A missing key does not block the installation: say what stops working.
 
-### 5. Preparar a máquina
+### 5. Prepare the machine
 
 ```bash
 litsynth setup
 ```
 
-O comando pergunta as chaves (elas **não aparecem na tela**; Enter pula a que você não tiver), grava-as em
-`~/.config/litsynth/env` com permissão 600, confere os logins dos modelos, oferece instalar o navegador e baixar o modelo de
-embeddings e, dentro de um projeto, roda o diagnóstico. Pode ser repetido: o que já existe é mantido. Rode-o **num terminal seu**.
+The command asks for the keys (they **do not appear on screen**; Enter skips any you do not have), saves them to
+`~/.config/litsynth/env` with permission 600, checks the model logins, offers to install the browser and download the
+embedding model and, inside a project, runs the diagnostics. It can be repeated: what already exists is kept. Run it **in a
+terminal of your own**.
 
-As chaves são as do passo 4. Fora da rede da instituição, sem proxy nem VPN, o Scopus pode negar os resumos e muitos PDFs de
-editoras não baixam (dá para baixar à mão).
+The keys are the ones from step 4. Outside the institution's network, with no proxy or VPN, Scopus may deny abstracts and many
+publisher PDFs will not download (you can download them by hand).
 
-> **Home em disco de rede (NFS):** acrescente a `~/.config/litsynth/env` uma pasta local para o modelo,
-> `LITSYNTH_MODELS=/caminho/local/litsynth-models`, antes de rodar o `setup`.
+> **Home on a network disk (NFS):** add a local folder for the model to `~/.config/litsynth/env`,
+> `LITSYNTH_MODELS=/local/path/litsynth-models`, before running `setup`.
 
-### 6. Criar um projeto e conferir
+### 6. Create a project and check
 
-Um projeto é uma pasta por tema de revisão:
+A project is a folder per review topic:
 
 ```bash
-mkdir -p ~/revisoes/piloto && cd ~/revisoes/piloto
-litsynth init            # detecta os programas logados e escolhe os modelos
+mkdir -p ~/reviews/pilot && cd ~/reviews/pilot
+litsynth init            # detects the logged-in programs and chooses the models
 litsynth doctor --deep
 ```
 
-Cada linha com `AVISO` ou `FALHA` vem seguida de `->` com o que fazer.
+Each line with `AVISO` (warning) or `FALHA` (failure) is followed by `->` with what to do.
 
-O `doctor --deep` faz uma chamada real em cada modelo, baixa o modelo de embeddings (na primeira vez, alguns minutos) e consulta
-o Scopus e o Semantic Scholar. Como ler:
+`doctor --deep` makes a real call to each model, downloads the embedding model (a few minutes the first time) and queries
+Scopus and Semantic Scholar. How to read it:
 
-| Linha | Precisa estar `OK`? |
+| Line | Must be `OK`? |
 |---|---|
-| `modelo advisor / candidate / reviewer` e `(chamada real)` | sim |
-| `navegador instalado` | sim, para baixar PDFs de editoras |
-| `embeddings` | sim |
-| `banco`, `projeto`, `disco` | sim |
-| `broker de modelos`, `modelo browser` | não, se você não usa modelo local |
-| `Chrome (CDP)` | não: o navegador sobe sozinho quando necessário |
-| `env ...`, `proxy institucional`, consultas reais | só para o que você configurou nos passos 4 e 5 |
+| `modelo advisor / candidate / reviewer` and `(chamada real)` (real call) | yes |
+| `navegador instalado` (browser installed) | yes, to download publisher PDFs |
+| `embeddings` | yes |
+| `banco`, `projeto`, `disco` (database, project, disk) | yes |
+| `broker de modelos`, `modelo browser` (model broker, browser model) | no, if you do not use a local model |
+| `Chrome (CDP)` | no: the browser starts by itself when needed |
+| `env ...`, `proxy institucional`, real queries | only for what you configured in steps 4 and 5 |
 
-### 7. Primeiro uso
+### 7. First use
 
 ```bash
-cd ~/revisoes/piloto
+cd ~/reviews/pilot
 litsynth
 ```
 
-Num projeto novo a pesquisa já começa (é o mesmo que digitar `/auto` no chat); numa pasta sem projeto, o comando oferece criá-lo.
-O programa pergunta o que você quer pesquisar num texto só e tira dele o que puder: como obter os artigos (bases,
-snowballing ou ambos), como analisar (mapeamento, revisão sistemática ou ambos), período, exclusões, sementes e string de busca
-(a sua é usada como escrita; só a sintaxe é convertida para cada base). Ele mostra o plano e, depois do seu `a`, faz o resto sozinho até o relatório.
-`Ctrl+C` pausa; `/auto` retoma.
+In a new project the research starts right away (it is the same as typing `/auto` in the chat); in a folder without a project,
+the command offers to create one. The program asks what you want to research in a single text and extracts what it can: how to
+obtain the articles (databases, snowballing or both), how to analyze them (mapping, systematic review or both), period,
+exclusions, seeds and search string (yours is used as written; only the syntax is converted for each database). It shows the
+plan and, after your `a`, does the rest by itself until the report. `Ctrl+C` pauses; `/auto` resumes.
 
-Para o primeiro teste, escolha **só o mapeamento** e, na tela do plano, peça consultas estreitas escrevendo o que quer, algo como 50 a
-100 resultados no total. Os relatórios ficam em `outputs/main/` e abrem com `/open`. Use o `tmux` se a máquina for remota. Mais detalhes em
-[Estudos com método](#estudos-com-método-revisão-mapeamento-snowballing). Se preferir conduzir etapa por etapa, há o fluxo manual
-(`/plan`, `/approve`, `/run`), descrito em [Uso](#uso).
+For the first test, choose **mapping only** and, on the plan screen, ask for narrow queries by writing what you want, something
+like 50 to 100 results in total. Reports go to `outputs/main/` and open with `/open`. Use `tmux` if the machine is remote. More
+details in [Studies with a method](#studies-with-a-method-review-mapping-snowballing). If you prefer to drive it step by step,
+there is the manual flow (`/plan`, `/approve`, `/run`), described in [Usage](#usage).
 
-### Roteiro do primeiro teste (piloto)
+### First-test script (pilot)
 
-Serve para descobrir onde a instalação ou o uso travam, antes de uma revisão de verdade. Uns 30 a 60 minutos.
+It serves to find where installation or use gets stuck, before a real review. About 30 to 60 minutes.
 
-1. `litsynth init` numa pasta nova e `litsynth chat`; digite `/auto`.
-2. Escolha **só o mapeamento** (`1`) e uma pergunta que você conheça.
-3. Na tela do plano, tecle `t` (**ensaio**: poucos resultados por consulta) e confira o tamanho do trabalho estimado.
-4. Aprove e siga até o relatório, conferindo as amostras de verdade.
-5. Anote e envie a quem mantém a ferramenta: `litsynth --version`; onde parou ou ficou em dúvida; quanto tempo levou; erros
-   (arquivo de `litsynth debug`, depois de olhar o conteúdo); e o que no relatório pareceu errado.
+1. `litsynth init` in a new folder and `litsynth chat`; type `/auto`.
+2. Choose **mapping only** (`1`) and a question you know well.
+3. On the plan screen, press `t` (**trial run**: few results per query) and check the estimated size of the work.
+4. Approve and go on to the report, checking the samples for real.
+5. Write down and send to whoever maintains the tool: `litsynth --version`; where you stopped or got confused; how long it took;
+   errors (file from `litsynth debug`, after looking at its content); and what in the report looked wrong.
 
-O resultado do modo piloto **não vale como revisão**: a busca é cortada, e os relatórios dizem isso.
+The result of pilot mode **does not count as a review**: the search is cut short, and the reports say so.
 
-### Atualizar
+### Update
 
 ```bash
-litsynth update            # --check só mostra o que há de novo
+litsynth update            # --check only shows what is new
 litsynth --version
 ```
 
-Só avança o código sem conflitos, não mexe se houver mudanças locais e reinstala quando as dependências mudam. Feche e reabra
-qualquer `litsynth chat` aberto. Na primeira vez, vindo de uma versão sem esse comando:
-`cd ~/repos/litsynth && git pull --ff-only && uv tool install --editable --reinstall .`. As mudanças de cada versão estão no
+It only advances the code without conflicts, does nothing if there are local changes, and reinstalls when dependencies change.
+Close and reopen any open `litsynth chat`. The first time, coming from a version without this command:
+`cd ~/repos/litsynth && git pull --ff-only && uv tool install --editable --reinstall .`. The changes in each version are in the
 [CHANGELOG](CHANGELOG.md).
 
-### Remover
+### Remove
 
 ```bash
 uv tool uninstall litsynth
 ```
 
-Os projetos (`~/revisoes`) e as credenciais (`~/.config/litsynth`) permanecem. O modelo de embeddings fica em
-`~/.local/share/litsynth/models` (ou na pasta de `LITSYNTH_MODELS`).
+Projects (`~/reviews`) and credentials (`~/.config/litsynth`) remain. The embedding model stays in
+`~/.local/share/litsynth/models` (or in the `LITSYNTH_MODELS` folder).
 
-### Problemas comuns
+### Common problems
 
-| Sintoma | O que fazer |
+| Symptom | What to do |
 |---|---|
-| `Permission denied (publickey)` no `git clone` | configure a chave SSH no GitHub e confirme o acesso ao repositório |
-| `CLI não encontrado` no `doctor` | abra um novo terminal; se estiver instalado fora do `PATH`, defina `LITSYNTH_CLAUDE_BIN`, `LITSYNTH_CODEX_BIN` ou `LITSYNTH_OPENCODE_BIN` no arquivo de credenciais |
-| `chamada real` falha | refaça o login daquele programa e confira se a assinatura inclui o modelo |
-| busca no Scopus recusada (401/403) | confira a chave; os resumos exigem acesso institucional |
-| PDFs que não baixam | baixe no seu navegador, salve como `<número>.pdf` em `inbox/` do projeto e rode `/auto` |
-| `Chromium/Chrome não encontrado` | rode `litsynth setup` de novo (ou veja [Detalhes](#detalhes-navegador-e-credenciais-à-mão)) |
-| embeddings falham no download | confira rede e espaço; a pasta pode ser mudada com `LITSYNTH_MODELS` |
+| `Permission denied (publickey)` on `git clone` | set up the SSH key on GitHub and confirm access to the repository |
+| `CLI não encontrado` in `doctor` | open a new terminal; if it is installed outside the `PATH`, set `LITSYNTH_CLAUDE_BIN`, `LITSYNTH_CODEX_BIN` or `LITSYNTH_OPENCODE_BIN` in the credentials file |
+| `chamada real` (real call) fails | log in to that program again and check that the subscription includes the model |
+| Scopus search refused (401/403) | check the key; abstracts require institutional access |
+| PDFs that do not download | download in your browser, save as `<number>.pdf` in the project's `inbox/` and run `/auto` |
+| `Chromium/Chrome não encontrado` | run `litsynth setup` again (or see [Details](#details-browser-and-credentials-by-hand)) |
+| embeddings fail to download | check network and space; the folder can be changed with `LITSYNTH_MODELS` |
 
-**Pedindo ajuda:** na pasta do projeto, rode `litsynth debug` e envie o arquivo gerado em `debug/`. Ele reúne o diagnóstico com os
-segredos mascarados; dê uma olhada antes de enviar, porque contém dados do seu projeto.
+**Asking for help:** in the project folder, run `litsynth debug` and send the file generated in `debug/`. It gathers the
+diagnostics with secrets masked; take a look before sending, because it contains data from your project.
 
 
-### Detalhes: navegador e credenciais à mão
+### Details: browser and credentials by hand
 
-O `setup` faz isto por você; use só se precisar.
+`setup` does this for you; use it only if you need to.
 
 ```bash
 "$(uv tool dir)/litsynth/bin/playwright" install chromium
 ```
 
-Se o navegador não abrir por falta de bibliotecas do sistema (pede senha de administrador; em distribuições não suportadas pelo
-Playwright, instale pelo gerenciador de pacotes o que o erro indicar):
+If the browser does not open for lack of system libraries (asks for an administrator password; on distributions Playwright does
+not support, install with the package manager whatever the error indicates):
 
 ```bash
 sudo "$(uv tool dir)/litsynth/bin/playwright" install-deps chromium
 ```
 
-Em servidor sem tela, o programa usa o `xvfb-run` se existir; senão, roda o navegador sem janela. Ele abre o navegador sozinho.
+On a server without a display, the program uses `xvfb-run` if it exists; otherwise it runs the browser without a window. It opens
+the browser by itself.
 
-O arquivo de credenciais vale para todos os projetos (`~/.config/litsynth/env`, permissão 600), uma variável por linha:
-`ELSEVIER_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`; fora da rede da instituição, `PROXY_HOST` (formato
-`host:porta`), `PROXY_USER` e `PROXY_PASS`; opcional, `LITSYNTH_MODELS`.
+The credentials file applies to all projects (`~/.config/litsynth/env`, permission 600), one variable per line:
+`ELSEVIER_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`, `OPENALEX_API_KEY`; outside the institution's network, `PROXY_HOST` (format
+`host:port`), `PROXY_USER` and `PROXY_PASS`; optionally, `LITSYNTH_MODELS`.
 
-### Instruções para o agente
+### Instructions for the agent
 
-Você está instalando o litsynth para uma pessoa. Siga os passos acima, na ordem. Estas regras complementam o guia.
+You are installing litsynth for a person. Follow the steps above, in order. These rules complement the guide.
 
-**Antes de começar**
-- Verifique o que já existe: `uname -a`, `git --version`, `uv --version`, `claude --version`, `codex --version`,
-  `opencode --version`, `ls ~/repos/litsynth ~/.config/litsynth/env` (sem exibir o conteúdo do arquivo). Pule o que já
-  estiver pronto; não reinstale nem sobrescreva sem perguntar.
-- Se o sistema não for Linux, avise que não é suportado e pergunte se a pessoa quer continuar.
+**Before starting**
+- Check what already exists: `uname -a`, `git --version`, `uv --version`, `claude --version`, `codex --version`,
+  `opencode --version`, `ls ~/repos/litsynth ~/.config/litsynth/env` (without showing the file's content). Skip what is
+  already in place; do not reinstall or overwrite without asking.
+- If the system is not Linux, say it is not supported and ask whether the person wants to continue.
 
-**Limites**
-- **Segredos:** nunca peça chaves ou senhas no chat, não as leia, não as exiba e não as copie de outro usuário ou máquina.
-- **`litsynth setup`** faz perguntas e recebe chaves: peça à pessoa que o rode no terminal dela. Não o execute você.
-- **Logins** (`claude auth login`, `codex login`, `/connect` do OpenCode) são interativos e feitos pela pessoa. Mostre o comando e
-  espere.
-- **Instaladores** `curl | bash` e qualquer comando com `sudo`: explique o que faz e peça autorização antes de executar.
-- Não altere configurações de outras ferramentas, não faça commit nem push no repositório.
-- Não rode `/auto` nem `litsynth auto` por conta própria: as decisões e as conferências são da pessoa, e respondê-las
-  invalida a revisão.
+**Limits**
+- **Secrets:** never ask for keys or passwords in the chat, do not read them, do not display them and do not copy them from
+  another user or machine.
+- **`litsynth setup`** asks questions and receives keys: ask the person to run it in their own terminal. Do not run it yourself.
+- **Logins** (`claude auth login`, `codex login`, OpenCode's `/connect`) are interactive and done by the person. Show the command
+  and wait.
+- **Installers** `curl | bash` and any command with `sudo`: explain what it does and ask for authorization before running it.
+- Do not change other tools' settings, and do not commit or push to the repository.
+- Do not run `/auto` or `litsynth auto` on your own: the decisions and the checks belong to the person, and answering them
+  invalidates the review.
 
-**Critério de cada etapa**
+**Criterion for each step**
 
-| Passo | Comando de verificação | Sucesso |
+| Step | Check command | Success |
 |---|---|---|
-| 1 | `uv --version` | mostra a versão |
-| 2 | `litsynth --version` | mostra versão e commit |
-| 3 | `claude auth status`, `codex login status`, `opencode auth list` | conta conectada nos programas que a pessoa usa |
-| 4 | nenhum (passo da pessoa: pedir as chaves) | ela diz quais chaves tem |
-| 5 | `stat -c %a ~/.config/litsynth/env` e `ls ~/.cache/ms-playwright` | `600` e uma pasta `chromium-*` (ou a de `PLAYWRIGHT_BROWSERS_PATH`) |
-| 6 | `litsynth doctor --deep` na pasta do projeto | linhas obrigatórias do passo 6 em `OK` |
+| 1 | `uv --version` | shows the version |
+| 2 | `litsynth --version` | shows version and commit |
+| 3 | `claude auth status`, `codex login status`, `opencode auth list` | account connected in the programs the person uses |
+| 4 | none (the person's step: request the keys) | they say which keys they have |
+| 5 | `stat -c %a ~/.config/litsynth/env` and `ls ~/.cache/ms-playwright` | `600` and a `chromium-*` folder (or the one in `PLAYWRIGHT_BROWSERS_PATH`) |
+| 6 | `litsynth doctor --deep` in the project folder | the required lines of step 6 are `OK` |
 
-O `doctor` termina com código 1 se houver qualquer `FALHA`; leia as linhas. `--deep` consome uma chamada em cada assinatura: avise
-antes e não repita sem motivo.
+`doctor` exits with code 1 if there is any `FALHA`; read the lines. `--deep` uses one call on each subscription: warn before and
+do not repeat without reason.
 
-**Se algo falhar:** leia a mensagem, consulte "Problemas comuns", tente a correção indicada e verifique de novo. Se continuar,
-rode `litsynth debug` na pasta do projeto e entregue à pessoa o caminho do arquivo, com um resumo do que tentou. Não contorne
-verificações nem declare a instalação concluída com linhas obrigatórias em `FALHA`.
+**If something fails:** read the message, check "Common problems", try the indicated fix and verify again. If it persists, run
+`litsynth debug` in the project folder and give the person the file path, with a summary of what you tried. Do not work around
+checks and do not declare the installation done with required lines in `FALHA`.
 
-**Ao terminar**, diga o que foi instalado, o que ficou pendente (logins, chaves) e o comando do primeiro uso (passo 7).
+**When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
-## Fluxo
-Advisor (pergunta → `Task` JSON, aprovada pelo usuário) → search (Scopus, OpenAlex, arXiv)
-→ screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (citação literal verificada)
-→ review (gate) → verify → synthesize (revisão em inglês: Candidate escreve → Advisor lê e orienta → Candidate corrige → Reviewer revisa).
+## Flow
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv)
+→ screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
+→ review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
-## Princípios
-- Cada papel usa um modelo hosted (pelo CLI oficial) ou local; embeddings também podem ser hosted.
-- Sem LangGraph/CrewAI: laço próprio, etapas `estado -> estado`, tudo registrado em `runs`.
-- Sem harness novo: o orquestrador é nosso; os CLIs só recebem texto e devolvem texto, sem ferramentas.
-- Cada valor extraído precisa de citação literal encontrada no texto do PDF; senão, `null`.
-- Download autenticado só com acesso institucional do usuário, em ritmo humano.
+## Principles
+- Each role uses a hosted model (through the official CLI) or a local one; embeddings can also be hosted.
+- No LangGraph/CrewAI: our own loop, `state -> state` steps, everything recorded in `runs`.
+- No new harness: the orchestrator is ours; the CLIs only receive text and return text, with no tools.
+- Each extracted value needs a literal quote found in the PDF text; otherwise, `null`.
+- Authenticated download only with the user's institutional access, at a human pace.
 
-**Para usar** (depois de instalado), numa pasta para o seu tema:
+**To use** (after installing), in a folder for your topic:
 
 ```bash
 litsynth
 ```
 
-Ele prepara o que faltar, cria o projeto, abre o chat e pergunta o que você quer pesquisar. Nas próximas vezes, o mesmo comando
-reabre de onde parou; `/auto` continua a pesquisa.
+It prepares whatever is missing, creates the project, opens the chat and asks what you want to research. The next times, the same
+command reopens where you stopped; `/auto` continues the research.
 
-**Para instalar:** veja [Instalação](#instalação) (para pessoas e para agentes).
+**To install:** see [Installation](#installation) (for people and for agents).
 
-Ver `AGENTS.md` e `docs/DESIGN.md`.
+See `AGENTS.md` and `docs/DESIGN.md`.
 
-## Modelos
+## Models
 
-| Papel | Padrão | Como é chamado |
+| Role | Default | How it is called |
 |---|---|---|
-| Advisor | `claude:sonnet` | `claude -p` (login do Claude Code) |
-| Candidate | `opencode:opencode-go/deepseek-v4.1-flash` | `opencode run` (assinatura Go) |
-| Reviewer | `codex:gpt-6-luna@high` | `codex exec` (login ChatGPT) |
-| Navegador | `qwen3.8-27b` | endpoint local (só local) |
-| Embeddings | `bge-m3` no próprio programa | `[embedding]`: `model` (e `base_url`/`api_key_env` para servidor ou hosted) |
+| Advisor | `claude:sonnet` | `claude -p` (Claude Code login) |
+| Candidate | `opencode:opencode-go/deepseek-v4.1-flash` | `opencode run` (Go subscription) |
+| Reviewer | `codex:gpt-6-luna@high` | `codex exec` (ChatGPT login) |
+| Browser | `qwen3.8-27b` | local endpoint (local only) |
+| Embeddings | `bge-m3` inside the program | `[embedding]`: `model` (and `base_url`/`api_key_env` for a server or hosted) |
 
-Com Claude e Codex, sem o OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` e Reviewer `claude:haiku`.
+With Claude and Codex, without OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` and Reviewer `claude:haiku`.
 
-Com só um programa disponível, o projeto novo distribui os papéis nele. Só com o Codex: Advisor `codex:gpt-6.1-terra@high`, Candidate
-e Reviewer `codex:gpt-6-luna@high`.
+With only one program available, a new project distributes the roles on it. With only Codex: Advisor `codex:gpt-6.1-terra@high`,
+Candidate and Reviewer `codex:gpt-6-luna@high`.
 
-**Sem revisor** (`reviewer = "none"`): oferecido ao criar o projeto quando só um programa está pronto, ou escrito no
-`litsynth.toml`. Triagem e qualidade passam a ter uma avaliação, sem desempate (dúvida no resumo segue para a leitura completa);
-o Advisor confere as citações da extração e do texto; os relatórios declaram que não houve segundo avaliador. Gasta bem menos
-cota, mas erros ocasionais deixam de aparecer como divergência. A troca no meio do estudo fica registrada.
+**No reviewer** (`reviewer = "none"`): offered when creating the project if only one program is ready, or written in
+`litsynth.toml`. Screening and quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full
+reading); the Advisor checks the quotes of the extraction and of the text; the reports state that there was no second assessor.
+It spends much less quota, but occasional errors stop showing up as disagreements. The change in the middle of a study is
+recorded.
 
-Troque em `[models]` no `litsynth.toml`: `provedor:modelo[@esforço]`; sem prefixo, é local (`base_url`). Projetos já criados
-mantêm os modelos antigos até você editar o arquivo.
+Change it in `[models]` of `litsynth.toml`: `provider:model[@effort]`; with no prefix, it is local (`base_url`). Projects already
+created keep the old models until you edit the file.
 
-- Os CLIs rodam numa pasta vazia, sem ferramentas, memórias, hooks, MCPs ou instruções pessoais, porque o prompt contém texto não
-  confiável. Chaves de API do ambiente são removidas, para o uso cair na assinatura. `temperature` não se aplica a eles.
-- **O que sai da máquina:** a conversa com o Advisor, títulos e resumos na triagem e trechos dos PDFs na extração e na revisão.
-  Confira os termos das editoras. O OpenCode Go declara ser voltado a agentes de código e monitora o tráfego.
-- `litsynth doctor` verifica se os CLIs existem; `litsynth doctor --deep` faz uma chamada real em cada modelo hosted.
-- **Embeddings (padrão):** `model = "builtin:bge-m3-int8"` roda o `bge-m3` comprimido em 8 bits dentro do programa (FastEmbed,
-  CPU), sem servidor nem chave. A primeira indexação baixa cerca de 570 MB para `~/.local/share/litsynth/models` (mude com
-  `LITSYNTH_MODELS`). É uma conversão de terceiros (Xenova, no Hugging Face). Num teste com 200 perguntas sobre 55 artigos, o
-  trecho certo ficou entre os 5 primeiros em 92% dos casos (completo: 91,5%; OpenAI 3-large: 87,5%). Em 4 threads de CPU, ~3
-  trechos/s (75 artigos: cerca de meia hora, uma vez); pico de cerca de 2 GB de memória no teste. Completo: `"builtin:bge-m3"` (2,3 GB).
-  Servidor próprio (ex.: Ollama ou o da workstation): `model = "bge-m3"` e `base_url = "http://localhost:11435/v1"`.
-- Embeddings da OpenAI: `model = "openai:text-embedding-3-large"` em `[embedding]` e `OPENAI_API_KEY` em `~/.config/litsynth/env`
-  (chave de API; o login do Codex/ChatGPT não vale). Ao trocar de modelo, a revisão reindexa sozinha; para a extração, rode
-  `litsynth run index --force`.
-- Embeddings hosted (exemplo): `base_url` do provedor, `model`, `api_key_env = "NOME_DA_VARIAVEL"` e a chave no `.env`.
-  Trocar de modelo exige `litsynth run index --force`.
+- The CLIs run in an empty folder, without tools, memories, hooks, MCPs or personal instructions, because the prompt contains
+  untrusted text. API keys from the environment are removed, so that usage falls on the subscription. `temperature` does not
+  apply to them.
+- **What leaves the machine:** the conversation with the Advisor, titles and abstracts in screening, and PDF excerpts in
+  extraction and review. Check the publishers' terms. OpenCode Go states that it is aimed at coding agents and monitors traffic.
+- `litsynth doctor` checks that the CLIs exist; `litsynth doctor --deep` makes a real call to each hosted model.
+- **Embeddings (default):** `model = "builtin:bge-m3-int8"` runs `bge-m3` compressed to 8 bits inside the program (FastEmbed,
+  CPU), with no server or key. The first indexing downloads about 570 MB to `~/.local/share/litsynth/models` (change it with
+  `LITSYNTH_MODELS`). It is a third-party conversion (Xenova, on Hugging Face). In a test with 200 questions over 55 articles, the
+  right passage was in the top 5 in 92% of cases (full: 91.5%; OpenAI 3-large: 87.5%). On 4 CPU threads, ~3 passages/s (75
+  articles: about half an hour, once); memory peak of about 2 GB in the test. Full: `"builtin:bge-m3"` (2.3 GB). Your own
+  server (e.g. Ollama or the workstation's): `model = "bge-m3"` and `base_url = "http://localhost:11435/v1"`.
+- OpenAI embeddings: `model = "openai:text-embedding-3-large"` in `[embedding]` and `OPENAI_API_KEY` in
+  `~/.config/litsynth/env` (an API key; the Codex/ChatGPT login does not work). When you change the model, the review reindexes by
+  itself; for extraction, run `litsynth run index --force`.
+- Hosted embeddings (example): the provider's `base_url`, `model`, `api_key_env = "VARIABLE_NAME"` and the key in `.env`.
+  Changing the model requires `litsynth run index --force`.
 
-### Cota das assinaturas
+### Subscription quota
 
-Em um estudo longo, o programa espera a cota voltar e **continua sozinho**. Deixe o `litsynth` aberto (num `tmux`, se a máquina
-for remota) e o computador sem suspender. Ctrl+C interrompe; o que foi feito fica salvo.
+In a long study, the program waits for the quota to come back and **continues by itself**. Leave `litsynth` open (in `tmux`, if
+the machine is remote) and the computer from suspending. Ctrl+C interrupts; what was done stays saved.
 
-| Assinatura | Como sabe | O que faz |
+| Subscription | How it knows | What it does |
 |---|---|---|
-| Claude | uso informado em cada chamada | pausa no limite abaixo e continua na renovação |
-| Codex | pergunta o uso ao próprio programa (sem gastar tokens), no máximo uma vez por minuto | igual; se for recusado, espera o horário informado |
-| OpenCode Go | só pela recusa, que não diz quando volta | tenta de novo a cada 15 minutos, por até 5 h 30 |
+| Claude | usage reported on each call | pauses at the limit below and continues on renewal |
+| Codex | asks the program itself for usage (spends no tokens), at most once a minute | same; if refused, waits for the reported time |
+| OpenCode Go | only from the refusal, which does not say when it returns | retries every 15 minutes, for up to 5 h 30 |
 
 ```toml
 [quota]
-five_hour = 80   # Claude e Codex: % da janela de 5 h; 100 = só pausar quando acabar
+five_hour = 80   # Claude and Codex: % of the 5 h window; 100 = only pause when it runs out
 ```
 
-A sobra fica para o resto do seu uso, que conta na mesma janela. As chamadas já em andamento terminam, então o uso pode passar um
-pouco do limite. Chat e `doctor` não esperam. Quando a recusa é de um limite que só volta depois da janela de 5 h (semana ou
-mês), ou o OpenCode Go continua recusando além do prazo, a etapa **para** e informa o que fazer; rode o comando de novo depois.
+The remainder is left for the rest of your usage, which counts in the same window. Calls already in progress finish, so usage may
+go slightly over the limit. Chat and `doctor` do not wait. When the refusal is from a limit that only returns after the 5 h
+window (week or month), or OpenCode Go keeps refusing beyond the deadline, the step **stops** and says what to do; run the
+command again later.
 
-Para planejar o tamanho, `/study quota` (ou `/study quota 50 150`) estima quanto da **janela de 5 horas** de cada assinatura o que
-**falta** vai consumir, para cada quantidade de estudos; acima de 100%, diz quantas janelas. Precisa da busca feita e aparece também
-na parada de volume, na seleção e, por etapa, antes de cada uma. Onde dá para consultar sem gastar tokens, mostra o já usado da
-janela (Claude, pelo último registro; Codex, perguntando ao próprio programa).
+To plan the size, `/study quota` (or `/study quota 50 150`) estimates how much of each subscription's **5-hour window** what
+**remains** will consume, for each number of studies; above 100%, it says how many windows. It needs the search done and also
+appears at the volume stop, at selection and, per stage, before each one. Where it can be queried without spending tokens, it shows
+what has already been used of the window (Claude, from the last record; Codex, by asking the program itself).
 
-É ordem de grandeza, com base fraca fora do Claude: no Codex só se conhece um piso da janela (por isso “até”), no OpenCode Go há
-uma recusa observada e o custo registrado, e modelos sem medida aparecem como “não medido”.
+It is an order of magnitude, with a weak basis outside Claude: for Codex only a floor of the window is known (hence "up to"), for
+OpenCode Go there is one observed refusal and the recorded cost, and models without a measurement show as "not measured".
 
-Antes de cada etapa (**busca em bases**, **triagem por resumo**, **triagem por texto completo**, cada rodada de **snowballing**,
-**mapeamento** e **revisão**), o `/auto` mostra quanto da janela de 5 horas ela deve consumir, também no modo autônomo, e espera:
-Enter começa, `p` pausa. Um **número** limita quantos artigos seguem (`0` = todos): a tabela mostra o consumo para várias
-quantidades e a conta é refeita antes de confirmar. O limite usa a seleção por prioridade; havendo registros já triados, ela abre
-para você revisar quem fica, e a mudança entra no histórico do protocolo e nas limitações. Na triagem por resumo não há número,
-porque todos os registros são triados.
+Before each stage (**database search**, **abstract screening**, **full-text screening**, each **snowballing** round,
+**mapping** and **review**), `/auto` shows how much of the 5-hour window it is expected to consume, also in autonomous mode, and
+waits: Enter starts, `p` pauses. A **number** limits how many articles go on (`0` = all): the table shows the consumption for
+several quantities and the calculation is redone before confirming. The limit uses priority selection; if there are already
+screened records, it opens so you can review who stays, and the change goes into the protocol history and the limitations. In
+abstract screening there is no number, because all the records are screened.
 
-O arquivo `outputs/<estudo>/report.html` reúne o estudo com uma seção para cada uma dessas partes (os números das bases e do
-snowballing ficam separados). `mapping.html`, `review.html` e `flow.html` continuam existindo.
+The file `outputs/<study>/report.html` gathers the study with one section for each of these parts (the numbers of the databases
+and of snowballing are kept separate). `mapping.html`, `review.html` and `flow.html` still exist.
 
-## Uso
+## Usage
 
 ```bash
-mkdir meu-topico && cd meu-topico          # depois de instalar
+mkdir my-topic && cd my-topic            # after installing
 litsynth init                            # litsynth.toml, .env, plan.md, litsynth.db, pdfs/ inbox/ cache/ outputs/
-litsynth chat                           # conversa com o Advisor, estrutura o plano, aprova e roda (recomendado)
-litsynth plan "sua pergunta de pesquisa" # alternativa não interativa: Advisor -> plano estruturado (plan.md)
-litsynth approve                         # você aprova o plano
-litsynth run                             # search -> screen -> fetch -> index -> extract -> review -> verify -> synthesize (retomável)
+litsynth chat                            # conversation with the Advisor, structures the plan, approves and runs (recommended)
+litsynth plan "your research question"   # non-interactive alternative: Advisor -> structured plan (plan.md)
+litsynth approve                         # you approve the plan
+litsynth run                             # search -> screen -> fetch -> index -> extract -> review -> verify -> synthesize (resumable)
 ```
 
-Etapas avulsas: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `verify`, `status`, `inbox`, `export`. Navegador para IEEE/ACM: `litsynth browser start --proxy host:porta`
-(credenciais do proxy em `PROXY_USER`/`PROXY_PASS`).
-Se o site do editor falha, o `fetch` procura no arXiv um preprint com o mesmo título (fica marcado nas referências). Scopus: `ELSEVIER_API_KEY` no `.env` do projeto.
+Standalone steps: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
+`extract`, `review`, `verify`, `status`, `inbox`, `export`. Browser for IEEE/ACM: `litsynth browser start --proxy host:port`
+(proxy credentials in `PROXY_USER`/`PROXY_PASS`).
+If the publisher's site fails, `fetch` looks on arXiv for a preprint with the same title (it is marked in the references).
+Scopus: `ELSEVIER_API_KEY` in the project's `.env`.
 
-## A revisão (etapa `synthesize`)
-Documento em inglês em `outputs/review.html` (fonte em `review.md`; mais `review.bib` e `review_checks.html`), escrito com todos os artigos include/maybe com PDF:
-1. **Ficha** de cada artigo lendo o texto completo; resultados só entram com citação literal achada no PDF ou no HTML. Artigos fora do tema saem
-   (listados no Apêndice A).
-2. **Sumário** por famílias de método em `outputs/outline.json`. No chat, `/outline` mostra (e `/outline <instruções>` refaz); dá para editar o
-   arquivo antes de `/run synthesize`.
-3. O **Advisor** lê as fichas e as dúvidas que o Candidate registrou nelas (20 por vez) e orienta a redação.
-4. O **Candidate** redige cada seção seguindo a orientação, com citações restritas aos artigos fornecidos ao modelo, e anota
-   o que ficou em dúvida.
-5. O **Advisor** lê o documento inteiro, as dúvidas e as fichas e lista as mudanças por trecho e, se for o caso, de
-   estrutura (reordenar, juntar, dividir, renomear, criar ou remover seções); o **Candidate** as aplica. O Advisor não escreve
-   o texto. Uma reorganização que perderia artigos citados, resumo, introdução, conclusão ou respostas é recusada; se uma
-   mudança falhar, fica a versão anterior e o `run` avisa.
-6. O **Reviewer** confere cada parágrafo citado contra as fontes (e o código confere números). O Candidate corrige os defeitos,
-   em até 3 conferências; o que sobrar vai para `review_checks.html` e o documento é marcado como não aprovado por inteiro.
-7. Metodologia, tabelas comparativas, limitações, referências e apêndices são montados pelo código.
+## The review (`synthesize` step)
+An English document at `outputs/review.html` (source in `review.md`; plus `review.bib` and `review_checks.html`), written with all
+include/maybe articles that have a PDF:
+1. A **card** for each article, reading the full text; results only enter with a literal quote found in the PDF or the HTML.
+   Articles off the topic are dropped (listed in Appendix A).
+2. An **outline** by method families in `outputs/outline.json`. In the chat, `/outline` shows it (and `/outline <instructions>`
+   redoes it); you can edit the file before `/run synthesize`.
+3. The **Advisor** reads the cards and the doubts the Candidate recorded in them (20 at a time) and guides the writing.
+4. The **Candidate** writes each section following the guidance, with citations restricted to the articles given to the model,
+   and notes what remained in doubt.
+5. The **Advisor** reads the whole document, the doubts and the cards and lists changes by passage and, if needed, of structure
+   (reorder, merge, split, rename, create or remove sections); the **Candidate** applies them. The Advisor does not write the
+   text. A reorganization that would lose cited articles, abstract, introduction, conclusion or answers is refused; if a change
+   fails, the previous version stays and `run` warns.
+6. The **Reviewer** checks each cited paragraph against the sources (and the code checks numbers). The Candidate fixes the defects,
+   in up to 3 checks; what remains goes to `review_checks.html` and the document is marked as not fully approved.
+7. Methodology, comparison tables, limitations, references and appendices are assembled by the code.
 
-Demora horas com dezenas de artigos e, com modelos hosted, consome bastante das assinaturas. Tudo fica salvo no banco: interrompeu, rode `/run synthesize` de novo e continua.
+It takes hours with dozens of articles and, with hosted models, uses a lot of the subscriptions. Everything is saved in the
+database: if interrupted, run `/run synthesize` again and it continues.
 
-## Estudos com método (revisão, mapeamento, snowballing)
-Antes de aprovar o protocolo, o programa mostra o tamanho estimado do trabalho e oferece o **modo piloto** (`t`).
+## Studies with a method (review, mapping, snowballing)
+Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
-**Como uma pesquisa automática:** você diz o que quer pesquisar e o que considerar, confirma o plano e recebe o relatório. O plano
-aparece resumido em português: comece (`a`), veja os detalhes (`d`), ensaie com poucos artigos (`t`) ou **escreva o que quer
-mudar**. Depois disso o programa decide sozinho (inclusive correções da busca, registradas no histórico) e só para se não houver
-saída segura.
+**As an automatic research:** you say what you want to research and what to consider, confirm the plan and receive the report.
+The plan appears summarized (in Portuguese): start (`a`), see the details (`d`), try it with a few articles (`t`) or **write what
+you want to change**. After that the program decides by itself (including search fixes, recorded in the history) and only stops
+if there is no safe way out.
 
-O relatório dirá que **não houve verificação humana**: serve para explorar um tema, não como revisão sistemática publicável. Para
-isso, tecle `c` no plano: o programa passa a pedir a conferência de amostras e as aprovações. As etapas são numeradas, e `/help` mostra só o principal (`/help tudo` traz o fluxo manual).
+The report will say that there was **no human verification**: it serves to explore a topic, not as a publishable systematic
+review. For that, press `c` on the plan: the program starts asking for sample checks and approvals. The steps are numbered, and
+`/help` shows only the essentials (`/help tudo` brings the manual flow).
 
-**Modo automático.** `/auto` no chat (ou `litsynth auto`) pergunta a questão e os métodos, executa as etapas em
-sequência. Com a conferência ligada (`c`), pede aprovações, amostras no próprio terminal (um item por vez: `s`, `n` ou `p`) e um
-Enter antes de etapas longas. `Ctrl+C` pausa; chamar de novo
-retoma. Cada estudo (`/auto NOME`) tem protocolo próprio e grava em `outputs/<estudo>/`; PDFs e banco são os do projeto.
+**Automatic mode.** `/auto` in the chat (or `litsynth auto`) asks for the question and the methods, and runs the steps in
+sequence. With checking turned on (`c`), it asks for approvals, samples in the terminal itself (one item at a time: `s`, `n` or
+`p`) and an Enter before long steps. `Ctrl+C` pauses; calling it again resumes. Each study (`/auto NAME`) has its own protocol
+and writes to `outputs/<study>/`; PDFs and database are the project's.
 
-**Mudar a configuração** de um estudo, sem editar arquivos: `/study set CAMPO VALOR` altera qualquer campo do
-`protocol.json` e do `facets.json`; `/study set` sozinho mostra os campos e valores atuais. Itens de lista contam a partir de 1:
+**Changing the configuration** of a study, without editing files: `/study set FIELD VALUE` changes any field of
+`protocol.json` and `facets.json`; `/study set` alone shows the current fields and values. List items count from 1 (field names
+are the program's Portuguese ones):
 
 ```
-/study set anos 2024-2026                 (ou 2024, ou todos)
+/study set anos 2024-2026                 (or 2024, or todos)
 /study set metodos review,mapping
-/study set volume 100                     (também detalhe e selecao)
+/study set volume 100                     (also detalhe and selecao)
 /study set inclusao.2 The study reports measured results.
 /study set exclusao.+ The study is a poster.
-/study set exclusao.3 -                   (remove o item)
+/study set exclusao.3 -                   (removes the item)
 /study set consultas.1.query TITLE-ABS-KEY("transformer" AND "accelerator")
 /study set facetas.1.categories.+ Chiplet
 ```
 
-O programa valida antes de gravar; com o protocolo (ou as facetas) já aprovado, cada mudança vira uma versão, com o motivo no
-histórico (`--reason "..."` acrescenta o seu). Ele avisa quando a mudança refaz triagem, avaliação ou relatórios. Pode pedir ao
-Advisor em palavras (“acrescente o mapeamento”): ele propõe o comando, o programa mostra o antes e depois e só executa se você
-responder `s`. `litsynth.toml` e `.env` não são alterados por esse caminho.
+The program validates before saving; with the protocol (or the facets) already approved, each change becomes a version, with the
+reason in the history (`--reason "..."` adds yours). It warns when the change redoes screening, assessment or reports. You can
+ask the Advisor in words ("add the mapping"): it proposes the command, the program shows the before and after and only executes
+if you answer `s` (yes). `litsynth.toml` and `.env` are not changed by this path.
 
-**Trocar de modelo** no meio de um estudo (em `litsynth.toml`) é registrado: na vez seguinte o `/auto` pergunta o motivo, e a
-troca aparece nas limitações dos relatórios.
+**Changing a criterion discards the screening.** The question, research questions, inclusion and exclusion criteria define the
+screening. Changing any of them throws away the title and full-text decisions already made. Every way of saving the protocol
+(`/study set`, plan approval, an adjustment in plain words) warns about this first and says how many decisions would be lost; plan
+approval requires typing `refazer` (redo) to go ahead, and `r` (or `study revert`) goes back to the last approved version. To
+narrow the period use the `anos` field, not the text of the inclusion criteria; to change how the mapping reads, use `alcance` and
+`leitura`.
 
-**Escolher os mais importantes** (opção `m` quando há muitos artigos; ou `study select` e depois `/auto`, com qualquer volume).
-Você escreve o que mais importa (ex.: `modelos de linguagem; resultados medidos em hardware`, ou Enter para usar só as perguntas
-de pesquisa). O Candidate dá nota de 0 a 2 pelo título e resumo; o Reviewer pontua uma amostra de 30 para medir a concordância.
-O código ordena: 70% aderência e 30% metadados (citações comparadas dentro do mesmo ano, publicado ou preprint, em quantas
-consultas apareceu), reservando vagas por pergunta e por ano. O Advisor recomenda quantos manter, e você decide: um número,
-`+12` força a entrada, `-7` a saída, `peso 0.8` muda o peso, `0` desfaz, `a` aprova. Nada disso repete as notas. A lista
-completa fica em `outputs/<estudo>/selection.html` (e `.csv`). Quem for excluído na leitura completa ou ficar sem PDF abre vaga
-para o próximo. Os demais aparecem como **não priorizados** (não são excluídos), e o relatório declara a regra e que a revisão
-não é exaustiva. Um resumo pode prometer mais que o artigo: confira a lista logo abaixo do corte.
+**Switching models** in the middle of a study (in `litsynth.toml`) is recorded: the next time `/auto` asks for the reason, and the
+change appears in the reports' limitations.
 
-**Quando são muitos artigos** (mais de 200), o `/auto` para antes das etapas caras, mesmo no modo autônomo. Mostra quantos
-sobraram, quantos ficam a partir de cada ano e as chamadas a modelos que faltam. Você segue (`s`), fica com os mais
-importantes (`m`), recorta por ano (`a`,
-reaproveita o que já foi feito) ou escreve um critério mais restrito (refaz a triagem). O recorte vira uma versão nova do
-protocolo e o relatório o declara como mudança feita depois de ver os resultados. O limite é `checkpoint` no `protocol.json`
-(0 desliga).
+**Choosing the most important** (option `m` when there are many articles; or `study select` and then `/auto`, with any volume).
+You write what matters most (e.g. `language models; results measured on hardware`, or Enter to use only the research
+questions). The Candidate scores from 0 to 2 by title and abstract; the Reviewer scores a sample of 30 to measure agreement. The
+code sorts: 70% adherence and 30% metadata (citations compared within the same year, published or preprint, in how many queries it
+appeared), reserving slots per question and per year. The Advisor recommends how many to keep, and you decide: a number, `+12`
+forces entry, `-7` exit, `peso 0.8` changes the weight, `0` undoes, `a` approves. None of this repeats the scores. The full list
+is in `outputs/<study>/selection.html` (and `.csv`). Whoever is excluded at full-text reading or has no PDF opens a slot for the
+next one. The rest appear as **not prioritized** (they are not excluded), and the report states the rule and that the review is
+not exhaustive. An abstract may promise more than the article: check the list just below the cut.
 
-**Quando algo falha**, o `/auto` repete sozinho o que é passageiro (rede, base indisponível). Para o resto, o Advisor explica e
-oferece correções numeradas: na busca, uma consulta restrita (já com a contagem de resultados), aumentar o limite, modo piloto ou
-retirar a consulta ou a base; nas outras etapas, tentar de novo ou trocar o modelo. Nada muda sem a sua escolha, e mudanças no
-protocolo ficam no histórico com o motivo.
+**When there are many articles** (more than 200), `/auto` stops before the expensive steps, even in autonomous mode. It shows how
+many are left, how many remain from each year and the model calls still missing. You go on (`s`), keep the most important (`m`),
+cut by year (`a`, reuses what was already done) or write a narrower criterion (redoes screening). The cut becomes a new version
+of the protocol and the report declares it as a change made after seeing the results. The limit is `checkpoint` in
+`protocol.json` (0 turns it off).
 
-Para refazer ou controlar uma etapa específica há `litsynth study` (ou `/study`), descrito a seguir.
+**When something fails**, `/auto` retries by itself what is transient (network, database unavailable). For the rest, the Advisor
+explains and offers numbered fixes: in the search, a narrower query (already with the result count), raising the limit, pilot
+mode or dropping the query or the database; in the other steps, trying again or changing the model. Nothing changes without your
+choice, and changes to the protocol go into the history with the reason. An access or quota error never drops a database by
+itself: `/auto` pauses without changing the protocol, and only you choose "continue without the database".
 
-**Base comum**
-1. `study new --methods review,mapeamento,snowballing "pergunta"`: o Advisor propõe `protocol.json` (perguntas, PICOC, critérios, uma
-   consulta booleana por base; na revisão, checklist de qualidade e formulário de extração). Edite, `study count` (piloto) e
-   `study approve`; mudar depois exige `--reason`.
-2. `study search` baixa **todos** os resultados, com as consultas como aprovadas; acima de `max_per_query` a consulta é recusada, não
-   cortada. `study abstracts` completa resumos por DOI. O OpenAlex tem cota diária sem `OPENALEX_API_KEY`.
-3. `study screen title`: Candidate e Reviewer decidem separadamente, o Advisor desempata. `study sample title` gera um CSV sem as
-   decisões; preencha e `study check title`. Depois `study fetch`, `study screen fulltext` e nova amostra.
-4. `study flow`: números do fluxo, concordância (kappa), amostras, iterações do snowballing e limitações.
+**Sizes of the mapping and of the review.** The two methods can start from different bases (a larger one for mapping, a smaller
+one for the review). Before the mapping, `/auto` asks `a` (map all accepted) or `s` (map those selected for the review) and
+shows both numbers; before the review it asks for the cut (`selection_limit`) and shows the base. During long steps such as the
+PDF download there are no questions: `Ctrl+C` pauses and the state stays saved per article.
 
-**Snowballing** (Wohlin): o conjunto inicial são os `known_papers` do protocolo (também triados) e/ou os incluídos das bases.
-`study snowball` expande os incluídos por referências e citações; trie os novos e repita até não haver
-incluído por expandir. Com chave do Scopus, ele é a fonte primária (o acesso às listas depende da assinatura); Semantic Scholar e
-OpenAlex entram quando o artigo ou a lista não estão no Scopus ou o acesso é negado. Falha passageira do Scopus é repetida; se
-persistir, você escolhe entre pausar e usar as alternativas (`--force` no modo manual). Sem chave, usa só as duas. O `flow.html`
-mostra a fonte de cada expansão. Por padrão exige a decisão por texto completo (`--from-title` dispensa). Incluído sem PDF não é expandido
-nesse modo. Acima de `max_per_paper` o artigo fica pendente.
+**PDF download.** Each failure costs minutes (anti-robot pages, timeouts), so what already has a row in `pdfs` is not retried
+without `study fetch --force`; 5 failures in a row from the same DOI prefix (publisher) close that publisher for the round; the
+ones that are missing go to `pdfs_faltando.csv` so you can download them by hand into `inbox/` as `<id>.pdf`.
 
-**Relatórios** em HTML: um arquivo só, com as figuras embutidas, que abre no navegador sem internet (o `.md` ao lado é a fonte
-gerada pelo programa). Copie o `.html` para outro computador ou imprima em PDF pelo navegador.
+To redo or control a specific step there is `litsynth study` (or `/study`), described next.
 
-**Para ler:** `/open` no chat (ou `litsynth open`) abre o relatório do estudo no navegador, refazendo antes o HTML que estiver
-desatualizado; `/open mapeamento`, `/open grafo`, `/open revisao` etc. abrem os outros. Sem tela local (SSH), ele mostra o
-caminho do arquivo; para ler em outro computador, copie a pasta `outputs/<estudo>` inteira, e os links entre os relatórios
-continuam funcionando.
+**Common base**
+1. `study new --methods review,mapeamento,snowballing "question"`: the Advisor proposes `protocol.json` (questions, PICOC, criteria,
+   one Boolean query per database; for the review, a quality checklist and extraction form). Edit, `study count` (pilot) and
+   `study approve`; changing it later requires `--reason`.
+2. `study search` downloads **all** results, with the queries as approved; above `max_per_query` the query is refused, not
+   truncated. `study abstracts` completes abstracts by DOI. OpenAlex has a daily quota without `OPENALEX_API_KEY`.
+3. `study screen title`: Candidate and Reviewer decide separately, the Advisor breaks ties. `study sample title` generates a CSV
+   without the decisions; fill it in and `study check title`. Then `study fetch`, `study screen fulltext` and a new sample.
+4. `study flow`: flow numbers, agreement (kappa), samples, snowballing iterations and limitations.
 
-**No navegador:**
+**Snowballing** (Wohlin): the initial set is the protocol's `known_papers` (also screened) and/or the ones included from the
+databases. `study snowball` expands the included ones by references and citations; screen the new ones and repeat until there is
+no included one left to expand. With a Scopus key, it is the primary source (access to the lists depends on the subscription);
+Semantic Scholar and OpenAlex come in when the article or the list is not in Scopus or access is denied. A transient Scopus
+failure is retried; if it persists, you choose between pausing and using the alternatives (`--force` in manual mode). Without a
+key, it uses only the other two. `flow.html` shows the source of each expansion. By default it requires the full-text decision
+(`--from-title` waives it). An included article without a PDF is not expanded in that mode. Above `max_per_paper` the article
+stays pending.
 
-- **Grafo de citações:** passe o mouse num estudo para ver a referência, quem o cita e o que ele cita; clique para fixar o painel
-  com DOI e navegar entre os estudos. Zoom com os botões `+`/`−`, pinça, duplo clique, `Ctrl`+rolagem ou, depois de um clique no
-  grafo, só rolando; arraste para mover; há busca por autor, título ou ano, opção de esconder os sem ligação e tela cheia.
-- **Gráficos do mapeamento:** passe o mouse numa barra ou bolha para ver os estudos; clique para a lista com o trecho conferido
-  que justifica cada classificação. Se os dados da pasta não reproduzirem a figura (por exemplo, `facets.json` mudado depois do
-  mapeamento), ela aparece como imagem comum.
-- **Texto:** a referência aparece ao passar o mouse na citação, com botão para voltar de onde saiu; o menu lateral troca de
-  relatório e marca a seção atual; as tabelas ordenam pelo cabeçalho e as longas têm filtro.
+**Reports** in HTML: a single file, with the figures embedded, that opens in the browser without internet (the `.md` beside it is
+the source generated by the program). Copy the `.html` to another computer or print it to PDF from the browser.
 
-A página só executa o script embutido pela ferramenta (autorizado pelo hash na política de segurança) e não carrega nada de
-fora. Impressa, ou sem JavaScript, mostra o artigo com as figuras estáticas ou sem os controles.
+**To read:** `/open` in the chat (or `litsynth open`) opens the study report in the browser, first redoing any outdated HTML;
+`/open mapeamento`, `/open grafo`, `/open revisao` etc. open the others. Without a local display (SSH), it shows the file path;
+to read on another computer, copy the whole `outputs/<study>` folder, and the links between the reports keep working.
 
-**Aparência dos relatórios:** o HTML segue o formato de artigo de revista eletrônica, com sumário lateral (seções, figuras e
-tabelas), tabelas e figuras numeradas, citações `[1–3,5]` que levam à referência, referências no estilo numérico com DOI, Crossref,
-Scopus e Google Scholar, e impressão em A4. Nas revisões e no mapeamento, tabelas com mais de 30 linhas vão para
-`<relatório>-supplement.html`. Ele é gerado a partir dos `.md`: depois de atualizar a ferramenta (ou de editar um `.md`),
-`study html` refaz todos sem chamar modelos nem mudar o texto (o `/open` faz isso quando preciso).
+**In the browser:**
 
-**Grafo de citações** entre os incluídos: entra no mapeamento e na revisão; `study graph` o (re)gera sozinho em `citations.html`, com
-`citations.graphml` (Gephi), `citations.csv` e `citations-outside.csv` (trabalhos de fora citados por vários incluídos). Usa as
-listas do snowballing e busca as referências que faltam nas mesmas fontes, sem acrescentar artigos à seleção.
+- **Citation graph:** hover over a study to see its reference, who cites it and what it cites; click to pin the panel with the DOI
+  and navigate between studies. Zoom with the `+`/`−` buttons, pinch, double click, `Ctrl`+scroll or, after a click on the graph,
+  just scrolling; drag to move; there is search by author, title or year, an option to hide the unlinked ones and full screen.
+- **Mapping charts:** hover over a bar or bubble to see the studies; click for the list with the checked excerpt that justifies
+  each classification. If the folder's data do not reproduce the figure (for example, `facets.json` changed after the mapping),
+  it appears as a plain image.
+- **Text:** the reference shows when hovering over the citation, with a button to go back to where you came from; the side menu
+  switches reports and marks the current section; tables sort by header and long ones have a filter.
 
-**Rastreabilidade e arquivo.**
+The page only runs the script embedded by the tool (authorized by the hash in the security policy) and loads nothing from
+outside. Printed, or without JavaScript, it shows the article with static figures or without the controls.
 
-O que fica gravado, sem comando nenhum:
-- `record/calls.jsonl`: cada chamada a um modelo (inclusive o agente de navegador), com prompts, resposta ou erro, modelo
-  pedido, o nome exato quando o provedor o informa, versão do CLI e versão/commit do litsynth.
-- `record/responses.jsonl` e `record/http/`: cada resposta das bases, com data, pedido (sem chaves nem e-mail) e SHA-256.
-  Buscas, snowballing e listas do grafo apontam para as suas respostas. PDFs entram só pelo hash.
-- `record/embeddings.jsonl` e `record/texts.jsonl`: vetores usados na revisão longa e hash do texto extraído de cada artigo.
-- No banco: decisões e respostas apontam para as chamadas (coluna `calls`, também nos CSVs); a tabela `history` guarda tudo o
-  que foi gravado, inclusive alterações nos registros; cada versão diferente dos relatórios fica em `versions/`.
-- `study map` com os mesmos dados repete as respostas às perguntas; `study map --force` pede respostas novas.
+**Look of the reports:** the HTML follows the format of an electronic journal article, with a side table of contents (sections,
+figures and tables), numbered tables and figures, `[1–3,5]` citations that lead to the reference, references in numeric style with
+DOI, Crossref, Scopus and Google Scholar, and A4 printing. In reviews and mapping, tables with more than 30 rows go to
+`<report>-supplement.html`. It is generated from the `.md` files: after updating the tool (or editing a `.md`), `study html`
+redoes all of them without calling models or changing the text (`/open` does this when needed).
 
-Para conferir e relatar:
-- **`evidence.html`**: os números dos relatórios são ligações. Cada um abre os artigos por trás dele, com votos, motivos,
-  respostas e citações. Números escritos pelo modelo no texto corrido não têm ligação.
-- **`prisma.html`**: itens do PRISMA 2020 e do PRISMA-S preenchidos com o que está registrado, estratégias de busca, datas,
-  totais e diagrama de fluxo. O que a ferramenta não sabe aparece como “Authors”. É apoio à escrita, não prova de conformidade.
-- **`study replay [pacote.zip]`**: sem consultar bases nem modelos, refaz a partir do gravado os registros das buscas e do
-  snowballing, as decisões, as respostas e os relatórios, e diz o que saiu igual, diferente ou não verificável (`replay.html`).
-  Sem os PDFs, as respostas que dependem do texto completo não são verificáveis. Relatório gerado por outra versão da
-  ferramenta, ou antes da última mudança no estudo, aparece como diferente.
-- **`study stability FASE [--runs 2] [--sample 20]`**: pede de novo aos modelos as respostas de uma amostra, sem alterar o
-  estudo, e mede quanto mudam (`stability.html`). Tem custo. Mede estabilidade, não acerto.
-- **`study package [--pdfs]`**: `outputs/packages/<estudo>-<data>.zip` com banco, `record/`, saídas, configuração,
-  `manifest.json` (versões da ferramenta e das bibliotecas, protocolo, esquema, modelos, hashes) e `SHA256SUMS`. Anote o SHA-256
-  impresso ou deposite o zip (ex.: Zenodo) para provar que não mudou. **O pacote tem o banco inteiro, o chat, trechos dos
-  artigos e respostas das bases: confira licenças (os termos do Scopus em especial) e conteúdo pessoal antes de compartilhar.**
+**Citation graph** among the included: it goes into the mapping and the review; `study graph` (re)generates it by itself in
+`citations.html`, with `citations.graphml` (Gephi), `citations.csv` and `citations-outside.csv` (outside works cited by several
+included ones). It uses the snowballing lists and fetches the missing references from the same sources, without adding articles
+to the selection.
 
-Isto permite auditar o estudo e refazer os resultados a partir do gravado. Não garante que executá-lo de novo dê o mesmo:
-os modelos variam e as bases mudam. O que foi feito com versões anteriores não tem respostas nem chamadas gravadas e aparece
-como não verificável.
+**Traceability and archive.**
 
-**Mapeamento** (Petersen): `study facets` (keywording e proposta) -> edite `facets.json` -> `study facets approve` -> `study classify`
--> amostra `classification` -> `study map`: `mapping.html`, gráficos SVG em `figures/`, `mapping.csv` e `.bib`. As contagens são do
-código; só entram em categoria respostas com citação achada no texto.
+What is saved, with no command at all:
+- `record/calls.jsonl`: each call to a model (including the browser agent), with prompts, response or error, requested model, the
+  exact name when the provider reports it, CLI version and litsynth version/commit.
+- `record/responses.jsonl` and `record/http/`: each database response, with date, request (without keys or email) and SHA-256.
+  Searches, snowballing and graph lists point to their responses. PDFs enter only by hash.
+- `record/embeddings.jsonl` and `record/texts.jsonl`: vectors used in the long review and hash of each article's extracted text.
+- In the database: decisions and answers point to the calls (`calls` column, also in the CSVs); the `history` table keeps
+  everything that was written, including changes to records; each different version of the reports is kept in `versions/`.
+- `study map` with the same data repeats the answers to the questions; `study map --force` asks for new answers.
 
-Na qualidade não há desempate: quando os dois avaliadores divergem, o resumo do relatório informa quanto, a tabela mostra as
-duas respostas (ex.: `yes/partial`) e a nota conta a mais baixa.
+To check and report:
+- **`evidence.html`**: the numbers in the reports are links. Each one opens the articles behind it, with votes, reasons, answers
+  and quotes. Numbers written by the model in running text have no link.
+- **`prisma.html`**: PRISMA 2020 and PRISMA-S items filled in with what is recorded, search strategies, dates, totals and flow
+  diagram. What the tool does not know appears as "Authors". It is a writing aid, not proof of compliance.
+- **`study replay [package.zip]`**: without querying databases or models, redoes from the record the search and snowballing
+  records, the decisions, the answers and the reports, and says what came out the same, different or not verifiable
+  (`replay.html`). Without the PDFs, answers that depend on the full text are not verifiable. A report generated by another
+  version of the tool, or before the last change to the study, appears as different.
+- **`study stability PHASE [--runs 2] [--sample 20]`**: asks the models again for the answers of a sample, without changing the
+  study, and measures how much they change (`stability.html`). It has a cost. It measures stability, not correctness.
+- **`study package [--pdfs]`**: `outputs/packages/<study>-<date>.zip` with the database, `record/`, outputs, configuration,
+  `manifest.json` (versions of the tool and libraries, protocol, scheme, models, hashes) and `SHA256SUMS`. Note the SHA-256
+  printed or deposit the zip (e.g. Zenodo) to prove it did not change. **The package has the whole database, the chat, excerpts of
+  the articles and database responses: check licenses (Scopus terms in particular) and personal content before sharing.**
 
-**Revisão sistemática** (`review`; Kitchenham), só com a triagem por texto completo conferida: `study quality` -> `study extract` -> amostras `quality` e
-`extraction` -> `study review`: a revisão longa organizada pelas perguntas, em `review.html`, com metodologia, tabelas de qualidade e
-extração e ameaças à validade. Não há metanálise.
+This allows auditing the study and redoing the results from what was recorded. It does not guarantee that running it again gives
+the same: models vary and databases change. What was done with earlier versions has no recorded answers or calls and shows as
+not verifiable.
 
-Papéis na redação: o Candidate lê os artigos e escreve, o Advisor lê as fichas e o documento e orienta, o Reviewer revisa. Com mais de 30 estudos,
-o `/auto` pergunta antes de escrever quantos discutir em detalhe; o Advisor recomenda um número (vendo só as contagens) e você
-decide. Entram os de maior nota de qualidade (empate: o mais recente); os outros continuam nas tabelas de qualidade e de
-extração, e o relatório declara a regra. Sem passar pelo `/auto`, vale `deep_limit` do `protocol.json` (60; 0: todos).
+**Mapping** (Petersen): `study facets` (keywording and proposal) -> edit `facets.json` -> `study facets approve` ->
+`study classify` -> `classification` sample -> `study map`: `mapping.html`, SVG charts in `figures/`, `mapping.csv` and `.bib`.
+The counts come from the code; only answers with a quote found in the text enter a category.
 
-O fluxo antigo (`/plan`, `/run`) continua.
+In quality there is no tie-break: when the two assessors disagree, the report summary says how much, the table shows both
+answers (e.g. `yes/partial`) and the score counts the lower one.
 
-## PDFs, banco e resultados
-- **PDFs:** `pdfs/` (nome = DOI ou `arxiv_<id>`); falhas em `pending.txt`. Baixou à mão? Solte em `inbox/` e rode `litsynth inbox`
-  (ou `/inbox` no chat; a etapa `fetch` também importa): o artigo é identificado pelo nome (`<id>.pdf`, DOI com `_`), por DOI/arXiv/título
-  no texto da 1ª página; PDFs inválidos ou não identificados ficam na inbox.
-- **HTML do arXiv:** para PDFs do arXiv, o `fetch` (ou a revisão, nos já baixados) salva ao lado o HTML da mesma versão
-  (`arxiv_<id>.html`), que preserva tabelas e fórmulas em LaTeX; quando existe, é o texto lido. Se o arXiv não tem, fica um
-  `.nohtml` (apague para tentar de novo).
-- **Como os modelos leem:** HTML do arXiv ou, sem ele, `pymupdf` por página -> trechos de 1200 caracteres -> embeddings (modelo de `[embedding]`) em `chunks` (SQLite; página 0 = HTML).
-  O Candidate recebe só os trechos recuperados por campo e devolve valor + citação literal + página; o código reabre o PDF (e o HTML) e confere a
-  citação; o Reviewer julga valor x citação. Só texto: sem OCR (PDF escaneado é rejeitado) nem leitura de figuras.
-- **Resultados:** `litsynth.db` (candidatos, buscas, PDFs, evidências, revisões, conversa, planos),
-  `plan.md`, `outputs/review.md`, `cache/` (respostas brutas das fontes). `litsynth export` (ou `/export`) gera em `outputs/`:
-  `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; o tipo @article/@inproceedings é heurístico) e
-  `report.md` (plano, resumo, síntese e tabela de evidências com citação e página). O `.gitignore` do projeto ignora `pdfs/`, `inbox/`,
-  `cache/`, `*.db`, `record/` e `outputs/packages/` (projetos criados antes desta versão: acrescente os dois últimos): faça backup
-  à parte ou ajuste-o se quiser versionar.
+**Systematic review** (`review`; Kitchenham), only with full-text screening checked: `study quality` -> `study extract` ->
+`quality` and `extraction` samples -> `study review`: the long review organized by the questions, in `review.html`, with
+methodology, quality and extraction tables and threats to validity. There is no meta-analysis.
 
-## Diagnóstico e depuração
-Princípio: **toda falha deixa evidência suficiente para ser corrigida sem rodar o comando de novo e sem acesso ao projeto.**
-- `litsynth debug` gera `debug/bundle-<data>.md`: um pacote autossuficiente e **redigido de segredos** com contexto e comando, exceção com
-  traceback, `doctor`, configuração, resumo do banco (PDFs que falharam, referências divergentes, chamadas de LLM recentes), eventos de erro,
-  últimos eventos e os artefatos de falha. Em qualquer falha inesperada o pacote é gerado sozinho e o caminho é impresso. No chat: `/debug`.
-- `litsynth doctor [--deep]` (`/doctor`) verifica versões, variáveis de ambiente (só presença/tamanho), banco, broker de modelos (e se os
-  modelos configurados existem), embeddings, Chrome/CDP e proxy (túnel até IEEE, ACM e Elsevier); `--deep` faz uma consulta real ao Scopus e ao
-  Semantic Scholar. `-v` imprime os eventos no stderr.
-- `logs/events.jsonl`: um evento por comando, etapa, chamada LLM (modelo, tempo, tamanhos), requisição HTTP (fonte, URL, parâmetros, status,
-  cabeçalhos de limite, corpo do erro) e tentativa de download; erros com traceback e contexto.
-- `debug/artifacts/<data>-<run>-<nome>/`: o que existia no momento da falha. Download pelo navegador: estado da página (texto, links candidatos,
-  screenshot) e o rastro de cada `fetch` dentro da aba (nível, URL, status, tipo, bytes). JSON inválido do modelo: prompts, respostas brutas
-  de cada tentativa e o erro de validação.
-- Segredos: valores de variáveis sensíveis e de qualquer `.env` carregado, cabeçalhos de autenticação, credenciais em URL e parâmetros de chave
-  viram `<REDACTED:...>` antes de gravar. Os pacotes têm permissão 0600. Mesmo assim, revise antes de compartilhar fora da máquina.
+Roles in the writing: the Candidate reads the articles and writes, the Advisor reads the cards and the document and guides, the
+Reviewer reviews. With more than 30 studies, `/auto` asks before writing how many to discuss in detail; the Advisor recommends a
+number (seeing only the counts) and you decide. The ones with the highest quality score go in (tie: the most recent); the others
+remain in the quality and extraction tables, and the report declares the rule. Outside `/auto`, `deep_limit` in `protocol.json`
+applies (60; 0: all).
 
-## Verificação das referências
-A etapa `verify` (`litsynth verify`, `/verify`; roda antes da síntese no `run`) consulta cada artigo include/maybe no **Scopus**
-(por DOI ou título) e no **Semantic Scholar** (DOI, arXiv ID ou título) e compara título (similaridade ≥ 0,88), ano (±1, por causa de
-preprint x publicação) e DOI. Status: `verified` (achado em ≥1 fonte com título e ano coerentes), `mismatch` (achado, mas diverge) ou
-`unverified` (não achado). Erros de rede/limite (p.ex. 429 do Semantic Scholar sem chave) ficam registrados como erro e não contam como
-verificação; configure `SEMANTIC_SCHOLAR_API_KEY` para evitar o limite. Só completa DOI/venue/ano vazios quando o título confere
-quase exatamente; nunca sobrescreve. O resultado vai para a tabela `refcheck`, `outputs/refcheck.csv`, a coluna `ref_status` de
-`candidates.csv`, o campo `note` do `references.bib` e a seção "Verificação das referências" do `report.md` (com contagem de citações
-de cada base). Isso confere que a referência existe e os metadados batem; não confere se o conteúdo do artigo sustenta a afirmação.
+The old flow (`/plan`, `/run`) is kept.
 
-## Chat com o Advisor
+## PDFs, database and results
+- **PDFs:** `pdfs/` (name = DOI or `arxiv_<id>`); failures in `pending.txt`. Downloaded by hand? Drop them in `inbox/` and run
+  `litsynth inbox` (or `/inbox` in the chat; the `fetch` step also imports): the article is identified by the name (`<id>.pdf`,
+  DOI with `_`), or by DOI/arXiv/title in the text of the 1st page; invalid or unidentified PDFs stay in the inbox.
+- **arXiv HTML:** for arXiv PDFs, `fetch` (or the review, for those already downloaded) saves alongside the HTML of the same
+  version (`arxiv_<id>.html`), which preserves tables and LaTeX formulas; when it exists, it is the text that is read. If arXiv
+  does not have it, a `.nohtml` is left (delete it to try again).
+- **How the models read:** arXiv HTML or, without it, `pymupdf` per page -> 1200-character chunks -> embeddings (the `[embedding]`
+  model) in `chunks` (SQLite; page 0 = HTML). The Candidate receives only the chunks retrieved per field and returns value +
+  literal quote + page; the code reopens the PDF (and the HTML) and checks the quote; the Reviewer judges value x quote. Text
+  only: no OCR (a scanned PDF is rejected) and no reading of figures.
+- **Results:** `litsynth.db` (candidates, searches, PDFs, evidence, reviews, conversation, plans), `plan.md`,
+  `outputs/review.md`, `cache/` (raw responses from the sources). `litsynth export` (or `/export`) generates in `outputs/`:
+  `candidates.csv`, `evidence.csv`, `search_log.csv`, `references.bib` (include+maybe; the @article/@inproceedings type is a
+  heuristic) and `report.md` (plan, summary, synthesis and evidence table with quote and page). The project's `.gitignore`
+  ignores `pdfs/`, `inbox/`, `cache/`, `*.db`, `record/` and `outputs/packages/` (projects created before this version: add the
+  last two): back up separately or adjust it if you want to version them.
 
-`litsynth chat` abre em tela cheia, com o Markdown do Advisor formatado e a conversa salva do projeto (as 100 últimas; `Ctrl+O`
-traz todas).
+## Diagnostics and debugging
+Principle: **every failure leaves enough evidence to be fixed without running the command again and without access to the
+project.**
+- `litsynth debug` generates `debug/bundle-<date>.md`: a self-contained, **secret-redacted** package with context and command,
+  exception with traceback, `doctor`, configuration, a database summary (PDFs that failed, divergent references, recent LLM
+  calls), error events, latest events and the failure artifacts. On any unexpected failure the package is generated by itself and
+  the path is printed. In the chat: `/debug`.
+- `litsynth doctor [--deep]` (`/doctor`) checks versions, environment variables (only presence/length), database, model broker
+  (and whether the configured models exist), embeddings, Chrome/CDP and proxy (tunnel to IEEE, ACM and Elsevier); `--deep` makes a
+  real query to Scopus and Semantic Scholar. `-v` prints the events to stderr.
+- `logs/events.jsonl`: one event per command, step, LLM call (model, time, sizes), HTTP request (source, URL, parameters, status,
+  limit headers, error body) and download attempt; errors with traceback and context.
+- `debug/artifacts/<date>-<run>-<name>/`: what existed at the moment of failure. Browser download: page state (text, candidate
+  links, screenshot) and the trace of each `fetch` inside the tab (level, URL, status, type, bytes). Invalid JSON from the model:
+  prompts, raw responses of each attempt and the validation error.
+- Secrets: values of sensitive variables and of any loaded `.env`, authentication headers, credentials in URLs and key parameters
+  become `<REDACTED:...>` before being saved. The packages have permission 0600. Even so, review before sharing outside the
+  machine.
 
-| Tecla | Faz |
+## Reference verification
+The `verify` step (`litsynth verify`, `/verify`; runs before synthesis in `run`) looks up each include/maybe article in **Scopus**
+(by DOI or title) and in **Semantic Scholar** (DOI, arXiv ID or title) and compares title (similarity ≥ 0.88), year (±1, because of
+preprint x publication) and DOI. Statuses: `verified` (found in ≥1 source with consistent title and year), `mismatch` (found, but
+differs) or `unverified` (not found). Network/limit errors (e.g. Semantic Scholar's 429 without a key) are recorded as errors and
+do not count as verification; set `SEMANTIC_SCHOLAR_API_KEY` to avoid the limit. It only fills in empty DOI/venue/year when the
+title matches almost exactly; it never overwrites. The result goes to the `refcheck` table, `outputs/refcheck.csv`, the
+`ref_status` column of `candidates.csv`, the `note` field of `references.bib` and the "Verificação das referências" section of
+`report.md` (with the citation count from each source). This checks that the reference exists and the metadata match; it does not
+check whether the article's content supports the claim.
+
+## Chat with the Advisor
+
+`litsynth chat` opens full screen, with the Advisor's Markdown formatted and the project's saved conversation (the last 100;
+`Ctrl+O` brings all of them).
+
+| Key | Does |
 |---|---|
-| `Enter` / `Ctrl+J` | envia / quebra a linha (colar vários parágrafos não envia) |
-| `Tab` | completa comandos, opções e caminhos do `/read`; repita para alternar |
-| `PgUp` / `PgDn` ou mouse | rolam a conversa |
-| `Ctrl+F`, `Enter`, `Esc` | busca (da mais recente para a mais antiga) |
-| selecionar com o mouse | copia o trecho (no `tmux`, para o buffer dele: cole com `prefixo ]`) |
-| `Ctrl+Y` | copia a última resposta inteira |
-| `Ctrl+C` | interrompe a resposta ou o comando; ocioso, duas vezes sai |
+| `Enter` / `Ctrl+J` | sends / breaks the line (pasting several paragraphs does not send) |
+| `Tab` | completes commands, options and `/read` paths; repeat to cycle |
+| `PgUp` / `PgDn` or mouse | scroll the conversation |
+| `Ctrl+F`, `Enter`, `Esc` | search (from the most recent to the oldest) |
+| select with the mouse | copies the passage (in `tmux`, to its buffer: paste with `prefix ]`) |
+| `Ctrl+Y` | copies the whole last answer |
+| `Ctrl+C` | interrupts the answer or the command; idle, twice quits |
 
-As perguntas dos comandos (`/run`, `/auto`...) aparecem na própria tela; responda na caixa de baixo. No `/auto`, a opção de editar um
-arquivo pede que você o edite em outro terminal. `litsynth chat --plain` usa o modo antigo, em texto simples.
+The commands' questions (`/run`, `/auto`...) appear on the screen itself; answer in the box below. In `/auto`, the option to edit
+a file asks you to edit it in another terminal. `litsynth chat --plain` uses the old plain-text mode.
 
-Para a cópia chegar à área de transferência do seu computador por SSH, o terminal precisa aceitar a sequência OSC 52; dentro do
-`tmux`, isso também exige `set -s set-clipboard on`. Segurar `Shift` ao selecionar usa a seleção do próprio terminal.
+For the copy to reach your computer's clipboard over SSH, the terminal must accept the OSC 52 sequence; inside `tmux`, this also
+requires `set -s set-clipboard on`. Holding `Shift` while selecting uses the terminal's own selection.
 
-Digitar `/` mostra os comandos. Texto livre vai para o Advisor, que
-pergunta, recomenda e aponta riscos. Comandos: `/plan` (consolida a conversa em plano estruturado, rascunho), `/show`, `/approve`,
-`/run [etapas] [--force] [-y]` (pede confirmação), `/outline`, `/status`, `/open [relatório]`, `/clear`, `/help`, `/quit`. Novos comandos entram em
-`COMMANDS` em `src/litsynth/chat.py` com o decorador `@command`.
+Typing `/` shows the commands. Free text goes to the Advisor, which asks, recommends and points out risks. The Advisor also
+reads the output of diagnostic commands you run in the chat (`/doctor`, `/status`, `/study quota`...), redacted and limited in
+size, never the text of articles or the answers of `/ask`; before it suggests changing the question, research questions or
+criteria, it says how many screening decisions would be redone and offers alternatives that keep them. Commands: `/plan`
+(consolidates the conversation into a structured plan, a draft), `/show`, `/approve`, `/run [steps] [--force] [-y]` (asks for
+confirmation), `/outline`, `/status`, `/open [report]`, `/clear`, `/help`, `/quit`. New commands go into `COMMANDS` in
+`src/litsynth/chat.py` with the `@command` decorator.
 
-**Panorama e decisão:** depois da busca, da triagem das bases, do snowballing e do mapeamento, o `/auto` mostra o resultado e
-pergunta para onde seguir: Enter continua, `a` abre o relatório, `p` pausa, ou você escreve o que quer mudar (consultas, anos,
-critérios, métodos) e o Advisor ajusta o protocolo para você aprovar. O panorama (`landscape-base.html` e
-`landscape-snowball.html`; `/study explore` refaz, `/open panorama` abre) cobre tudo o que cada parte devolveu, não só os
-incluídos: anos, o que a seleção fez, mapa interativo de temas, palavras-chave e termos por ano, veículos, tipos de documento,
-autores, instituições, países, pares de coautores, mais citados, a rede de citações e um CSV. A **rede de citações** cobre todo o
-conjunto: um grafo em espiral com os mais citados no centro (controle do mínimo de citações à mostra, cor por tema ou pelo que a
-seleção fez, zoom, busca e referências), citações entre temas, os mais citados que ficaram fora e os trabalhos citados por vários
-registros que a busca não trouxe. As listas de referências são pedidas em lote ao Semantic Scholar e ao OpenAlex (só o que
-falta; alguns minutos na primeira vez), sem mudar o estudo; preprints recentes muitas vezes não têm lista. Nada disso usa
-modelos de linguagem: vem do banco, dessas listas, das respostas do Scopus já gravadas (por isso palavras-chave, afiliações e identificação de autores só cobrem registros do Scopus) e
-dos embeddings locais dos resumos. A primeira vez calcula os vetores (na CPU, pode demorar). Temas são agrupamentos
-automáticos para orientar a leitura, não uma classificação validada.
+**Overview and decision:** after the search, the screening of the databases, the snowballing and the mapping, `/auto` shows the
+result and asks where to go next: Enter continues, `a` opens the report, `p` pauses, or you write what you want to change
+(queries, years, criteria, methods) and the Advisor adjusts the protocol for you to approve. The overview
+(`landscape-base.html` and `landscape-snowball.html`; `/study explore` redoes it, `/open panorama` opens it) covers everything
+each part returned, not only the included ones: years, what the selection did, an interactive map of topics, keywords and terms
+per year, venues, document types, authors, institutions, countries, co-author pairs, most cited, the citation network and a CSV.
+The **citation network** covers the whole set: a spiral graph with the most cited at the center (control of the minimum number of
+citations shown, color by topic or by what the selection did, zoom, search and references), citations between topics, the most
+cited that were left out and the works cited by several records that the search did not bring. The reference lists are requested
+in batches from Semantic Scholar and OpenAlex (only what is missing; a few minutes the first time), without changing the study;
+recent preprints often have no list. None of this uses language models: it comes from the database, from those lists, from the
+Scopus responses already saved (so keywords, affiliations and author identification only cover Scopus records) and from the
+local embeddings of the abstracts. The first time it computes the vectors (on the CPU, it may take a while). Topics are automatic
+groupings to guide reading, not a validated classification.
 
-**Preprints do arXiv:** o arXiv só serve para obter o artigo. Antes da triagem por título, a ferramenta procura no OpenAlex a
-versão publicada (em lote, só com o ID do arXiv) e passa a usar o venue, o ano e o DOI dela, guardando o que havia. Quando nada é
-achado, o registro segue como preprint. Num estudo em andamento, `study resolve` faz a troca e mostra quantos mudam de ano,
-entram ou saem da faixa de anos e já existem na base com o mesmo DOI; com `--force`, consulta de novo os que seguem preprint. Com
-`--merge`, funde os que são o mesmo artigo (preprint e versão publicada com o mesmo DOI): fica o registro com mais trabalho gravado, que
-recebe os identificadores e as buscas do outro; o outro deixa os estudos, mas não é apagado.
+**arXiv preprints:** arXiv only serves to obtain the article. Before title screening, the tool looks in OpenAlex for the
+published version (in batches, with only the arXiv ID) and starts using its venue, year and DOI, keeping what was there. When
+nothing is found, the record continues as a preprint. In a study in progress, `study resolve` does the swap and shows how many
+change year, enter or leave the year range and already exist in the base with the same DOI; with `--force`, it queries again the
+ones that remain preprints. With `--merge`, it merges those that are the same article (preprint and published version with the
+same DOI): the record with more recorded work stays, which receives the other's identifiers and searches; the other leaves the
+studies, but is not deleted.
 
-**Alcance do mapeamento:** por padrão ele cobre os mesmos artigos da análise. Com `/study set alcance todos`, cobre todos os
-elegíveis, sem o corte da seleção por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo
-(sem PDF ou não lidos); o relatório diz quantos são. Com `/study set leitura resumo`, classifica só por título e resumo (muito
-mais barato); com `leitura trechos`, manda ao modelo o título, o resumo e só os trechos do texto mais parecidos com cada
-faceta (embeddings, ~20 mil caracteres; indexar leva cerca de 9 s por artigo na primeira vez; em teste reencontrou 78% das categorias do texto completo, contra 89% do texto completo repetido); o padrão, `texto`, usa o texto completo quando há. Antes de começar o mapeamento, o `/auto` pergunta qual leitura usar e mostra o consumo de cada uma. As leituras são guardadas à parte, e trocar de modo não
-apaga nenhuma. `study mapcheck [N]` classifica pelo resumo artigos já classificados pelo texto e mede, por faceta, quanto
-concordam (`mapping-reading.html`, `/open comparacao`); rode antes de decidir pela leitura por resumo. No mapeamento que cobre
-mais que a seleção, o grafo de citações usa as listas em lote (Semantic Scholar e OpenAlex), sem gastar cota do Scopus.
+**Scope of the mapping:** by default it covers the same articles as the analysis. With `/study set alcance todos`, it covers all
+the eligible ones, without the priority-selection cut, plus those accepted by title and abstract that have no full-text decision
+(no PDF or not read); the report says how many there are. With `/study set leitura resumo`, it classifies only by title and
+abstract (much cheaper); with `leitura trechos`, it sends the model the title, the abstract and only the passages of the text
+most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a test it
+found again 78% of the full-text categories, against 89% for the repeated full text); the default, `texto`, uses the full text
+when there is one. Before starting the mapping, `/auto` asks which reading to use and shows the consumption of each. The readings
+are stored separately, and switching modes erases none. `study mapcheck [N]` classifies by abstract articles already classified
+by the text and measures, per facet, how much they agree (`mapping-reading.html`, `/open comparacao`); run it before deciding on
+reading by abstract. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic Scholar
+and OpenAlex), without spending Scopus quota.
 
-**Perguntas sobre os artigos:** `/ask <pergunta>` (ou `litsynth ask "..."`) responde com o texto dos artigos incluídos no
-estudo. O Advisor recebe só a pergunta e o resumo do protocolo e propõe os termos de busca; o código acha os trechos por
-embeddings; o Candidate responde só com eles, com uma citação literal por afirmação; e o código confere se cada citação está no
-trecho (a que não estiver aparece como `NÃO CONFERIDO`). Parágrafos da revisão e do mapeamento aparecem à parte, como texto
-gerado, e artigos fora da resposta cujo resumo se parece com a pergunta são listados com o motivo (excluído, não priorizado...).
-`--check` pede ao Reviewer que confira se as citações sustentam as afirmações; `--new` esquece as duas perguntas anteriores;
-`--study NOME` escolhe o estudo. A primeira pergunta indexa os resumos e os artigos que faltam (na CPU, pode demorar; só o que
-for novo depois). Com embeddings de um serviço hosted, esse texto é enviado a ele. Achar a citação prova que a frase existe, não
-que a conclusão está certa, e a resposta cobre só os trechos recuperados.
+**Questions about the articles:** `/ask <question>` (or `litsynth ask "..."`) answers with the text of the articles included in
+the study. The Advisor receives only the question and the protocol summary and proposes the search terms; the code finds the
+passages by embeddings; the Candidate answers only with them, with one literal quote per claim; and the code checks whether each
+quote is in the passage (one that is not appears as `NÃO CONFERIDO`, not checked). Paragraphs of the review and the mapping appear
+separately, as generated text, and articles outside the answer whose abstract resembles the question are listed with the reason
+(excluded, not prioritized...). `--check` asks the Reviewer to check whether the quotes support the claims; `--new` forgets the
+previous two questions; `--study NAME` chooses the study. The first question indexes the abstracts and the articles that are
+missing (on the CPU, it may take a while; only what is new afterwards). With embeddings from a hosted service, that text is sent
+to it. Finding the quote proves the sentence exists, not that the conclusion is right, and the answer covers only the retrieved
+passages.
 
-**Arquivos:** o Advisor não acessa o disco (recebe texto não confiável, então os modelos rodam sem ferramentas). Para mostrar um
-arquivo, use `/read <arquivo> [pergunta]`: texto, Markdown, código ou PDF, até 60 mil caracteres por arquivo; o conteúdo fica na
-conversa e é enviado ao provedor do modelo. Arquivos com cara de credencial são recusados, mas confira o que vai enviar.
+**Files:** the Advisor does not access the disk (it receives untrusted text, so the models run without tools). To show it a file,
+use `/read <file> [question]`: text, Markdown, code or PDF, up to 60 thousand characters per file; the content stays in the
+conversation and is sent to the model's provider. Files that look like credentials are refused, but check what you are sending.
 
-## Credenciais
-Fora do git. Variáveis no `.env` do projeto ou em outros arquivos listados em `[env] files` do `litsynth.toml` (carregados sem copiar
-segredos): `ELSEVIER_API_KEY` (apelido `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY` (apelido `SEMANTIC_SCHOLAR`), `OPENALEX_API_KEY`,
-`PROXY_USER`/`PROXY_PASS` (apelidos `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (opcional), `ARXIV_CONTACT` (e-mail ou URL que vai no User-Agent das consultas ao arXiv; opcional, reduz bloqueios; o arXiv pede 1 requisição a cada 3 s e a ferramenta espera esse intervalo entre processos e repete com espera quando ele recusa com 403/429/503). Como obter as chaves: passo 4 da
-instalação.
+## Credentials
+Outside git. Variables in the project's `.env` or in other files listed in `[env] files` of `litsynth.toml` (loaded without
+copying secrets): `ELSEVIER_API_KEY` (alias `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY` (alias `SEMANTIC_SCHOLAR`),
+`OPENALEX_API_KEY`, `PROXY_USER`/`PROXY_PASS` (aliases `PUCRS_USER`/`PUCRS_PASS`), `OPENALEX_EMAIL` (optional), `ARXIV_CONTACT`
+(an email or URL that goes into the User-Agent of arXiv queries; optional, reduces blocking; arXiv asks for 1 request every 3 s
+and the tool waits that interval between processes and retries with a wait when it refuses with 403/429/503). How to get the keys:
+step 4 of the installation.
 
-## Estado (2026-11-22)
-Testado de ponta a ponta com modelos locais (Qwen3.8-27B, Gemma 4, bge-m3) em 5 artigos: plano, OpenAlex/arXiv,
-triagem, download (arXiv + IEEE via navegador), índice, extração com citação literal verificada, revisão e síntese citada.
-Scopus testado (25 resultados via proxy, cache). Em 2026-11-27: extração, revisão e síntese em três papéis com os modelos hosted
-(1 artigo). **Não testado:** lote grande de downloads, ACM no fluxo completo.
+## Status (2026-11-22)
+Tested end to end with local models (Qwen3.8-27B, Gemma 4, bge-m3) on 5 articles: plan, OpenAlex/arXiv, screening, download
+(arXiv + IEEE via browser), index, extraction with verified literal quote, review and cited synthesis. Scopus tested (25 results
+via proxy, cache). On 2026-11-27: extraction, review and synthesis in three roles with the hosted models (1 article). **Not
+tested:** large download batch, ACM in the full flow.
 
-## Licença
+## License
 
 Copyright (C) 2026 Társio Onofrio.
 
-O litsynth é software livre: pode ser redistribuído e modificado nos termos da GNU Affero General Public License, versão 3 ou
-posterior (`AGPL-3.0-or-later`), publicada pela Free Software Foundation. É distribuído sem nenhuma garantia. Texto completo em
-[LICENSE](LICENSE). As dependências têm licenças próprias; o PyMuPDF, usado para ler os PDFs, é distribuído sob AGPL ou licença
-comercial.
+litsynth is free software: you can redistribute it and modify it under the terms of the GNU Affero General Public License,
+version 3 or later (`AGPL-3.0-or-later`), published by the Free Software Foundation. It is distributed without any warranty.
+Full text in [LICENSE](LICENSE). The dependencies have their own licenses; PyMuPDF, used to read the PDFs, is distributed under
+AGPL or a commercial license.
