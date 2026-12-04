@@ -21,8 +21,8 @@ study set [FIELD [VALUE]]          shows or changes any field of protocol.json a
 study quota [N ...]                estimates the Claude quota still needed, for N studies (default: 30, 100, 200 and all)
 study count                        total results of each query (pilot, nothing is downloaded into the database)
 study search                       downloads all results of the approved queries
-study import ieee|acm FILES --total N
-                                   imports the results you exported from ACM, or from IEEE Xplore (without an API key) (BibTeX, RIS or CSV; files or a
+study import ieee|acm|google_scholar FILES --total N
+                                   imports your BibTeX/RIS/CSV exports from these sources (files or a
                                    folder); N = results the website showed (--force: imports even if the numbers differ)
 study abstracts                    fills in missing abstracts (Scopus, Semantic Scholar, OpenAlex)
 study screen title|fulltext        two models + tie-break (--force ignores the pending sample)
@@ -164,7 +164,7 @@ def missing_list(con, root: Path, study: str, missing: list) -> Path:
 def import_export(con, study: str, p, args: list[str], total: int, force: bool) -> str:
     """`study import`: the same as the guided step of /auto, for one pending query of the database."""
     if len(args) < 2 or args[0] not in manual.SOURCES:
-        raise SystemExit("litsynth: use study import ieee|acm FILES... --total N")
+        raise SystemExit("litsynth: use study import ieee|acm|google_scholar FILES... --total N")
     source, queries = args[0], [q for q in p.queries if q.source == args[0]]
     if not queries:
         raise SystemExit(f"litsynth: the approved protocol has no {source} query; add it to the plan first "

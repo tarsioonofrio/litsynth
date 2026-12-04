@@ -27,12 +27,13 @@ def available() -> tuple[str, ...]:
     return tuple(d for d in DATABASES if d != "scopus" or os.environ.get("ELSEVIER_API_KEY"))
 
 
-_ON_REQUEST = {"ieee": r"\bieee\b", "acm": r"\bacm\b", "crossref": r"\bcross ?ref\b", "mdpi": r"\bmdpi\b"}
+_ON_REQUEST = {"ieee": r"\bieee\b", "acm": r"\bacm\b", "crossref": r"\bcross ?ref\b", "mdpi": r"\bmdpi\b",
+               "dblp": r"\bdblp\b", "google_scholar": r"google scholar"}
 _SEARCHING = r"data ?bases?|\bbases?\b|\bsearch\w*|\bbusc\w*|\bpesquis\w*|xplore|digital library"
 
 
 def asked_for(text: str) -> tuple[str, ...]:
-    """IEEE Xplore, ACM, Crossref and MDPI only enter a plan when the person asks for them as a place to search."""
+    """Optional sources enter a plan only when the person asks for them as a place to search."""
     near = [s for s in re.split(r"(?<=[.;!?])\s+|\n", text) if re.search(_SEARCHING, s, re.I)]
     return tuple(name for name, word in _ON_REQUEST.items() if any(re.search(word, s, re.I) for s in near))
 
@@ -42,7 +43,7 @@ def missing_key(p: "Protocol") -> bool:
 
 
 class Query(BaseModel):
-    source: Literal["scopus", "openalex", "arxiv", "ieee", "acm", "crossref", "mdpi"]
+    source: Literal["scopus", "openalex", "arxiv", "dblp", "ieee", "acm", "google_scholar", "crossref", "mdpi"]
     query: str
     origin: str = ""  # "string": your string converted by rule; "adapted": adapted by the Advisor; "": proposed
 
@@ -137,6 +138,8 @@ class Protocol(BaseModel):
                 out.append(f"{q.source}: unmatched parentheses or quotes in {text!r}")
             if q.source == "openalex" and "," in text:
                 out.append(f"openalex: commas are not accepted in the query {text!r}")
+            if q.source == "dblp" and ('"' in text or re.search(r"\b(?:AND|OR|NOT|ANDNOT)\b", text, re.I)):
+                out.append("dblp: use its syntax directly (space = AND, | = OR); quoted phrases and NOT are unsupported")
             if q.source == "arxiv" and not any(p in text for p in ("all:", "ti:", "abs:", "cat:")):
                 out.append(f"arxiv: use field prefixes (all:, ti:, abs:) in {text!r}")
         for q in (q for q in self.queries if q.source in ranked.SOURCES):
@@ -158,7 +161,9 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
   scopus: TITLE-ABS-KEY(("a" OR "b") AND "c")
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
+  dblp: (a|b) c   (only when requested; publication API; space means AND, | means OR; terms are prefix-matched; no NOT or phrase search)
   ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names)
+  google_scholar: search manually and import your own BibTeX exports; no automated search or bulk retrieval
   crossref and mdpi: ("a" OR "b") AND "c"   (same plain boolean, applied by the tool to title and abstract: include plurals; few synonyms,
                       at most 60 combinations of the alternative terms)
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.

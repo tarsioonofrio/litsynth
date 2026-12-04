@@ -45,6 +45,10 @@ def test_link_and_when_the_databases_enter_a_plan():
     assert protocol.asked_for("Search in Scopus, IEEE and ACM.") == ("ieee", "acm")
     assert protocol.asked_for("pesquise também no IEEE Xplore") == ("ieee",)
     assert protocol.asked_for("I care about IEEE 754 floating point.\nSearch recent work.") == ()
+    assert protocol.asked_for("Search DBLP and Google Scholar too.") == ("dblp", "google_scholar")
+    assert manual.by_hand("google_scholar") and manual.via("google_scholar") == "manual"
+    assert manual.search_url("google_scholar", '"softmax" FPGA', 2020, 2026).startswith(
+        "https://scholar.google.com/scholar?hl=en&q=%22softmax%22+FPGA&as_ylo=2020&as_yhi=2026")
     assert querystring.convert('("a" OR b) AND NOT c', "ieee") == '("a" OR b) NOT c'
 
 
@@ -113,6 +117,22 @@ def test_command_line_import_and_adding_the_database_later(tmp_path):
     said = []
     search.run_queries(con, tmp_path / "cache", "main", protocol.require(con, "main").model_copy(update={"queries": p.queries[1:]}), said.append)
     assert not said  # already imported: nothing to wait for
+
+
+def test_google_scholar_bibtex_import_is_recorded(tmp_path):
+    p = make(methods=["mapping"], human_check=False,
+             queries=[{"source": "google_scholar", "query": '"softmax" FPGA'}])
+    con = setup(tmp_path, p)
+    obs.init(tmp_path, "test")
+    export = tmp_path / "scholar.bib"
+    export.write_text(BIB)
+
+    result = commands.import_export(con, "main", p, ["google_scholar", str(export)], 2, False)
+
+    assert "2 records imported" in result
+    run, = search.runs(con, "main", p)
+    assert run["source"] == "google_scholar" and run["retrieved"] == 2
+    assert "searched by a person on its website" in "\n".join(manual.limitations(con, "main", p.queries))
 
 
 def test_going_on_without_the_database(tmp_path, monkeypatch):

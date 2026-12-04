@@ -230,9 +230,9 @@ def _plan_facets(con, root: Path, study: str, parts: list[str], value: str) -> C
 
 def _queries(base, value: str) -> list[dict]:
     """`queries.+ ieee` (the same search in another database) or `queries.+ ieee: STRING`."""
-    m = re.fullmatch(r"(scopus|openalex|arxiv|ieee|acm|crossref|mdpi)(?:\s*:\s*(.+))?", value, re.S)
+    m = re.fullmatch(r"(scopus|openalex|arxiv|dblp|ieee|acm|google_scholar|crossref|mdpi)(?:\s*:\s*(.+))?", value, re.S)
     if not m:
-        raise SystemExit("litsynth: use queries.+ DATABASE (ieee, acm, openalex...) or queries.+ DATABASE: SEARCH STRING")
+        raise SystemExit("litsynth: use queries.+ DATABASE (dblp, google_scholar, ieee...) or queries.+ DATABASE: SEARCH STRING")
     source, text = m[1], (m[2] or "").strip()
     if text:
         return [{"source": source, "query": text, "origin": "string"}]

@@ -21,7 +21,9 @@ from .snowball import served
 
 AUTHORS = "**Authors:** not recorded by the tool."
 PLATFORM = {"scopus": "Scopus, searched through the Elsevier Scopus Search API", "openalex": "OpenAlex, searched through the OpenAlex API",
-            "arxiv": "arXiv, searched through the arXiv API", "semanticscholar": "Semantic Scholar Academic Graph API",
+            "arxiv": "arXiv, searched through the arXiv API", "dblp": "DBLP, searched through its publication search API",
+            "google_scholar-hand": "Google Scholar, searched by a person and imported from BibTeX exports",
+            "semanticscholar": "Semantic Scholar Academic Graph API",
             "crossref": "Crossref, searched through its REST API (relevance ranking; the boolean query applied by the tool)",
             "mdpi": "MDPI publications, searched through the Crossref REST API restricted to the DOI prefix 10.3390",
             "ieee": "IEEE Xplore, search results collected automatically from its HTML pages",

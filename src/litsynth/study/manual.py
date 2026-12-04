@@ -1,4 +1,4 @@
-"""IEEE Xplore and ACM Digital Library search helpers, plus import of user-exported citations."""
+"""Publisher search routing plus import of user-exported citations."""
 import csv
 import gzip
 import hashlib
@@ -17,7 +17,7 @@ from ..tools import proxy
 from ..tools.search import ieee
 from ..tools.search.common import add_candidates, norm_doi, norm_title
 
-NAMES = {"ieee": "IEEE Xplore", "acm": "ACM Digital Library"}
+NAMES = {"ieee": "IEEE Xplore", "acm": "ACM Digital Library", "google_scholar": "Google Scholar"}
 SOURCES = tuple(NAMES)
 SUFFIXES = (".bib", ".ris", ".csv", ".txt")
 HOW = {
@@ -26,10 +26,19 @@ HOW = {
              "If the site exports only part at a time, export each part: all the files are read together."],
     "acm": ["On the results page, select the results, then Export Citations, in BibTeX (a .bib file; not the RSS button).",
             "The site exports one page at a time: set 50 results per page and export every page."],
+    "google_scholar": ["Search the results manually. For each relevant result, choose Cite, then BibTeX, and save the citation as a .bib file.",
+                        "Scholar does not provide bulk export for automated tools; this route reads only the citations you export yourself."],
 }
 
 
 def search_url(source: str, query: str, year_from: int | None = None, year_to: int | None = None) -> str:
+    if source == "google_scholar":
+        params = {"hl": "en", "q": query}
+        if year_from:
+            params["as_ylo"] = year_from
+        if year_to:
+            params["as_yhi"] = year_to
+        return "https://scholar.google.com/scholar?" + urllib.parse.urlencode(params)
     if source == "ieee":
         params = {"newsearch": "true", "queryText": query}
         if year_from or year_to:
@@ -59,8 +68,8 @@ def files_in(paths: list[Path]) -> list[Path]:
 
 
 def by_hand(source: str) -> bool:
-    """Is a new search of this database made by the person? Both publishers have automated search paths."""
-    return False
+    """Google Scholar is queried by the person because it offers no sanctioned bulk-search API."""
+    return source == "google_scholar"
 
 
 API_NOTE = json.dumps({"api": True, "method": "api"})
@@ -80,6 +89,8 @@ def substitutes() -> tuple[str, ...]:
 def via(source: str) -> str:
     """How a publisher is searched (user decision, 04/12/2026): IEEE through its API when there is a key; the website's pages only
     with an institutional proxy configured; otherwise its works are looked for in other databases."""
+    if source == "google_scholar":
+        return "manual"
     if source == "ieee" and ieee.has_key():
         return "api"
     return "html_scrape" if proxy.configured() else "other_db"
@@ -89,6 +100,8 @@ def method_note(source: str) -> str | None:
     """How an automated publisher search was performed; manual imports keep their own file metadata."""
     if source not in SOURCES:
         return None
+    if source == "google_scholar":
+        return json.dumps({"method": "manual"})
     how = via(source)
     if how == "api":
         return API_NOTE

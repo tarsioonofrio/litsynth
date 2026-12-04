@@ -1,7 +1,7 @@
 """Search string given by the user: checked against their text and converted to each database by rule, without a model.
 
-The conversion only changes the syntax (field and negation); terms, parentheses and operators stay as written. When that
-is not possible without changing the meaning, there is no automatic conversion (and the caller warns that the query was adapted).
+The conversion only changes syntax; terms and boolean meaning stay as written. When that is not possible without changing
+the meaning, there is no automatic conversion (and the caller warns that the query was adapted).
 """
 import re
 
@@ -66,6 +66,59 @@ def convert(query: str, source: str) -> str | None:
     tokens = None if core is None else _tokens(core)
     if tokens is None or any("*" in t or "?" in t for t in tokens):  # wildcards do not work outside Scopus
         return None
+    if source == "dblp":
+        if any(t in ("NOT", "ANDNOT", "AND NOT") for t in tokens):
+            return None  # DBLP's search syntax has no negation operator.
+        at = 0
+
+        def peek():
+            return tokens[at] if at < len(tokens) else None
+
+        def take():
+            nonlocal at
+            at += 1
+            return tokens[at - 1]
+
+        def either():
+            parts = [both()]
+            while peek() == "OR":
+                take()
+                parts.append(both())
+            return parts[0] if len(parts) == 1 else "(" + "|".join(parts) + ")"
+
+        def both():
+            parts = [atom()]
+            while peek() == "AND":
+                take()
+                parts.append(atom())
+            return " ".join(parts)
+
+        def atom():
+            token = peek()
+            if token is None or token in ("AND", "OR", ")"):
+                raise ValueError
+            take()
+            if token == "(":
+                inside = either()
+                if peek() != ")":
+                    raise ValueError
+                take()
+                return inside
+            if token.startswith('"') and token.endswith('"'):
+                token = token[1:-1]
+                if not token or any(c.isspace() for c in token):
+                    raise ValueError  # DBLP does not preserve phrase searches.
+            if any(c in token for c in '"()|') or not token.strip():
+                raise ValueError
+            return token
+
+        try:
+            converted = either()
+            if at != len(tokens):
+                return None
+            return converted
+        except ValueError:
+            return None
     negation = ("NOT", "ANDNOT", "AND NOT")
     if source in ("openalex", "ieee", "acm", "crossref", "mdpi"):  # the same plain boolean syntax
         out = ["NOT" if t in negation else t for t in tokens]

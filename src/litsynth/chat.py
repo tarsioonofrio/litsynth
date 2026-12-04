@@ -67,6 +67,7 @@ How to converse:
   PROPOSAL: /study set reading abstract               (mapping by title and abstract only; fulltext = full text; excerpts = only excerpts chosen by embeddings)
   PROPOSAL: /study set inclusion.2 new text on one line     (.+ appends; value - removes the item)
   PROPOSAL: /study set queries.+ ieee                (adds IEEE Xplore, or acm, with the same search; or queries.+ acm: STRING)
+  PROPOSAL: /study set queries.+ dblp                (or google_scholar: SEARCH STRING; Scholar is searched manually and imported from BibTeX)
   PROPOSAL: /study set queries.+ crossref            (or mdpi; Crossref has no boolean search: top results examined, filtered here)
   PROPOSAL: /study set crossref_top 2000
   PROPOSAL: /study select

@@ -6,9 +6,9 @@ You say what you want to research; litsynth proposes a plan (questions, criteria
 then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
 can be traced to its articles and the study can be checked again later.
 
-The databases are Scopus, OpenAlex and arXiv. On request it also searches Crossref and MDPI, searches IEEE Xplore with an API
-key, and looks for IEEE and ACM works in OpenAlex and Scopus.
-Results that you export from IEEE Xplore or the ACM Digital Library can be imported too.
+The databases are Scopus, OpenAlex and arXiv. On request it also searches DBLP through its publication API, Crossref and MDPI,
+searches IEEE Xplore with an API key, and looks for IEEE and ACM works in OpenAlex and Scopus. Results that you export from
+IEEE Xplore, the ACM Digital Library or Google Scholar can be imported too.
 
 ![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
 
@@ -634,6 +634,21 @@ exhaustive search**, and the reports say so, with the numbers.
 
 In one test (04/12/2026, softmax on FPGAs) this kept 18 records from Crossref and 4 from MDPI; sending all the terms in a single
 search had kept none from Crossref.
+
+### DBLP and Google Scholar
+
+**DBLP** is available when requested in the research description (for example, “search DBLP too”) or added to an approved plan
+with `/study set queries.+ dblp`. litsynth uses the [official publication search API](https://dblp.org/faq/How%2Bto%2Buse%2Bthe%2Bdblp%2Bsearch%2BAPI.html),
+fetches 100 records per page, and waits two seconds between API calls as DBLP recommends. Its query syntax uses spaces for AND
+and `|` for OR; it does not support phrase search or NOT. DBLP supplies publication metadata, not abstracts. A 403, 418 or 429
+stops that query without retrying or attempting to bypass the denial or rate limit.
+
+**Google Scholar** is available on request, but is searched by you in a browser; litsynth does not automate Scholar queries or
+scrape result pages. Export citations with **Cite → BibTeX**, then import them through the guided `/auto` flow or
+`study import google_scholar FILES --total N`. To add it to an existing plan, use `/study set queries.+ google_scholar: SEARCH STRING`.
+The exported records, file hashes, query and result count are recorded for replay.
+Google Scholar does not provide a sanctioned bulk-search API for this workflow; see its [help](https://scholar.google.com/intl/us/scholar/help.html)
+and [Google Terms](https://www.google.com/intl/en/mobile/xhtml/terms_of_service.html).
 
 ### IEEE Xplore and ACM Digital Library
 

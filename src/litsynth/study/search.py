@@ -6,7 +6,7 @@ import time
 import httpx
 
 from .. import obs, record
-from ..tools.search import arxiv, crossref, ieee, openalex, publisher, scopus, semanticscholar
+from ..tools.search import arxiv, crossref, dblp, ieee, openalex, publisher, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
 from . import manual, ranked
 from .protocol import Protocol, Query, arxiv_ref
@@ -62,6 +62,10 @@ def _arxiv(query: str, pos):
     return items, total, nxt if items and nxt < total else None
 
 
+def _dblp(query: str, pos):
+    return dblp.page(query, pos)
+
+
 def _publisher_elsewhere(source: str, query: str, pos, databases: tuple[str, ...] | None = None):
     """Works of one publisher found in other databases, restricted to its DOI prefixes: one stream per database and prefix."""
     if pos is None:
@@ -104,7 +108,7 @@ def _acm(query: str, pos):
     return _publisher_elsewhere("acm", query, pos)
 
 
-PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "ieee": _ieee, "acm": _acm}
+PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "dblp": _dblp, "ieee": _ieee, "acm": _acm}
 
 
 def count(q: Query, top: int = 1000) -> int:

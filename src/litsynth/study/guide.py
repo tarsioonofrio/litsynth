@@ -26,7 +26,7 @@ from .protocol import POST_HOC
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # pilot mode: results per query and sample minimum
 IEEE_HTML_EXPORT_MIN_RESULTS = 51  # more than two 25-result HTML pages
 # does the user's text mention each choice? (only to say "you asked" or "my suggestion")
-_ASKED = {"databases": r"scopus|openalex|arxiv|ieee|\bacm\b|crossref|mdpi|\bbases?\b|database|string de busca",
+_ASKED = {"databases": r"scopus|openalex|arxiv|dblp|ieee|\bacm\b|google scholar|crossref|mdpi|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
           "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
           "review": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
@@ -1077,7 +1077,7 @@ class Guide:
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records, count_rows = self.count(p)
-                if any(q.source in manual.SOURCES for q in p.queries):
+                if any(q.source in ("ieee", "acm") for q in p.queries):
                     for source in sorted({q.source for q in p.queries if q.source in manual.SOURCES and manual.via(q.source) == "other_db"}):
                         self.say(f"({manual.NAMES[source]} itself is not searched: I look for its works in "
                                  f"{' and '.join(manual.DATABASE_NAMES[d] for d in manual.substitutes())}, by DOI prefix. To search the "
