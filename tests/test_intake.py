@@ -9,7 +9,7 @@ STRING = '(softmax OR "linear attention") AND (hardware OR FPGA) AND NOT survey'
 
 def model_returns(monkeypatch, **kw):
     base = dict(methods=["mapping", "snowballing"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
-                queries=[{"source": s, "query": "x"} for s in ("scopus", "openalex", "arxiv")])
+                queries=[{"source": s, "query": "x"} for s in ("scopus", "openalex", "arxiv", "semanticscholar")])
     seen = []
 
     def model(name, system, user, schema, **k):
@@ -41,7 +41,7 @@ def test_user_string_prevails_over_the_model(tmp_path, monkeypatch):
     path = protocol.propose(tmp_path, "main", None, f"USER: quero um mapeamento com snowballing. String: {STRING}", "m")
     p = protocol.Protocol.model_validate_json(path.read_text())
     assert p.user_queries == [STRING] and p.methods == ["mapping", "snowballing"]
-    assert {q.source for q in p.queries} == {"scopus", "openalex", "arxiv"} and all(q.origin == "string" for q in p.queries)
+    assert {q.source for q in p.queries} == {"scopus", "openalex", "arxiv", "semanticscholar"} and all(q.origin == "string" for q in p.queries)
     assert [q.query for q in p.queries if q.source == "scopus"] == [f"TITLE-ABS-KEY({STRING})"]
     # an adjustment that does not touch the search keeps the string; one that changes it becomes an Advisor proposal
     model_returns(monkeypatch, user_queries=[], queries=[q.model_dump() for q in p.queries])

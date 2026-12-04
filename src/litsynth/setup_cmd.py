@@ -147,7 +147,7 @@ def credentials(ask, ask_secret, say) -> None:
     path = env_file()
     have = {k: v for k, v in dotenv_values(path).items() if v} if path.exists() else {}
     _title(say, 2, "keys of the article databases")
-    say(f"  All optional: press Enter to skip any. Without keys the search uses OpenAlex and arXiv only.\n"
+    say(f"  All optional: press Enter to skip any. Without keys the search uses OpenAlex, arXiv and Semantic Scholar, with limits.\n"
         f"  They are saved only on this machine, in {path}. What you type for a key does not appear on screen.")
     if not path.exists():
         write_values(path, {})

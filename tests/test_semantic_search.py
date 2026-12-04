@@ -21,9 +21,9 @@ def test_conversion(plain, native):
     assert querystring.convert(plain, "semanticscholar") == native
 
 
-def test_only_on_request_and_boolean_words_are_refused():
-    assert protocol.asked_for("search Semantic Scholar too") == ("semanticscholar",)
-    assert "semanticscholar" not in protocol.available()
+def test_a_default_database_without_a_key_and_boolean_words_are_refused(monkeypatch):
+    monkeypatch.delenv("SEMANTIC_SCHOLAR_API_KEY", raising=False)
+    assert "semanticscholar" in protocol.available()
     p = make(queries=[{"source": "semanticscholar", "query": "a AND b"}])
     assert any(x.startswith("semanticscholar:") for x in p.problems())
 

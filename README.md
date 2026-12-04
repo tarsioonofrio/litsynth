@@ -6,7 +6,7 @@ You say what you want to research; litsynth proposes a plan (questions, criteria
 then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
 can be traced to its articles and the study can be checked again later.
 
-The databases are Scopus, OpenAlex and arXiv. On request it also searches Semantic Scholar, DBLP through its publication API, Crossref and MDPI,
+The databases are Scopus, OpenAlex, arXiv and Semantic Scholar. On request it also searches DBLP through its publication API, Crossref and MDPI,
 searches IEEE Xplore with an API key, and looks for IEEE and ACM works in OpenAlex and Scopus. Results that you export from
 IEEE Xplore, the ACM Digital Library or Google Scholar can be imported too.
 
@@ -183,13 +183,13 @@ download keeps working, and you download by hand what does not arrive.
 Each person requests their **own** keys. A key is like a password: **never put it in git, in an issue, in the chat or in a
 message**. You type it only in `litsynth setup`, which hides what you type.
 
-**You can start without any key** (the search then uses OpenAlex and arXiv, with limits) and add them later.
+**You can start without any key** (the search then uses OpenAlex, arXiv and Semantic Scholar, with limits) and add them later.
 
 | Key | Variable | Priority | How you get it | Without it |
 |---|---|---|---|---|
 | [OpenAlex](#openalex) | `OPENALEX_API_KEY` | **get it first** | free account; copy it in the settings | queries with more than 200 results fail |
 | [Scopus (Elsevier)](#scopus-elsevier) | `ELSEVIER_API_KEY` | recommended, if your institution subscribes | developer portal | no Scopus search or snowballing |
-| [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | more rate-limit refusals; abstracts and citations may be missing |
+| [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | its search is often refused for rate limit; abstracts and citations may be missing |
 | [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | no API search; you can [import an export](#ieee-xplore-and-acm-digital-library) |
 
 arXiv, Crossref and MDPI (searched through Crossref) need no key.
@@ -475,7 +475,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Semantic Scholar, Crossref, MDPI and IEEE Xplore with a key)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv, Semantic Scholar; on request Crossref, MDPI and IEEE Xplore with a key)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -637,11 +637,12 @@ search had kept none from Crossref.
 
 ### Semantic Scholar
 
-Available when requested in the research description ("search Semantic Scholar too") or added to an approved plan with
+Searched by default in new plans. A study approved before keeps its databases; to add it there, use
 `/study set queries.+ semanticscholar` (the same boolean search, converted; or `queries.+ semanticscholar: STRING`). It uses the
 bulk search of the Academic Graph API: `+` is AND, `|` is OR, `-` is NOT and quotes make a phrase, matched against title and
 abstract with English stemming. The total it reports is approximate, so litsynth follows every page to the end; part of the
-records come without abstract (litsynth looks for it by DOI). The [key](#semantic-scholar) is optional but avoids rate limits.
+records come without abstract (litsynth looks for it by DOI). The [key](#semantic-scholar) is optional, but without it refusals for rate limit are frequent: `/auto` then pauses, and you can try
+again later or choose to go on without this database.
 
 ### DBLP and Google Scholar
 

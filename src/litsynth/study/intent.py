@@ -31,8 +31,8 @@ question.
 - kind "pause": they want to stop or leave.
 - kind "unclear": you cannot tell whether it is the answer.
 `reply`: in the language the person wrote, short and direct, only with what is above; if you do not know, say so. API keys are set
-with `litsynth setup` in a terminal and checked with /doctor; never ask for a key. Databases: Scopus, OpenAlex and arXiv; Crossref,
-MDPI, IEEE Xplore and ACM only when the person names them in the research description. Empty for "input"."""
+with `litsynth setup` in a terminal and checked with /doctor; never ask for a key. Databases: Scopus, OpenAlex, arXiv and Semantic Scholar;
+DBLP, Google Scholar, Crossref, MDPI, IEEE Xplore and ACM only when the person names them in the research description. Empty for "input"."""
 
 
 def interpret(model: str, context: str, waiting_for: str, text: str, previous: list[tuple[str, str]]) -> Intent | None:

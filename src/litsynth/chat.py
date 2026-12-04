@@ -21,7 +21,7 @@ from .task import Task
 HISTORY_IN_CONTEXT = 30
 
 ADVISOR_CHAT = """You are the Advisor of litsynth: a research assistant that helps the user structure a rigorous literature review and
-coordinates the work of the agents. The user talks only to you. Behind you there is a pipeline: search (Scopus, OpenAlex, arXiv) ->
+coordinates the work of the agents. The user talks only to you. Behind you there is a pipeline: search (Scopus, OpenAlex, arXiv, Semantic Scholar) ->
 screening (Candidate) -> PDF download (arXiv and publishers through the institution proxy) -> index -> extraction with a literal quote
 checked in the PDF -> independent review (Reviewer) -> state-of-the-art review in English (the Candidate writes, you guide without
 writing, the Reviewer checks each cited paragraph).
@@ -67,7 +67,7 @@ How to converse:
   PROPOSAL: /study set reading abstract               (mapping by title and abstract only; fulltext = full text; excerpts = only excerpts chosen by embeddings)
   PROPOSAL: /study set inclusion.2 new text on one line     (.+ appends; value - removes the item)
   PROPOSAL: /study set queries.+ ieee                (adds IEEE Xplore, or acm, with the same search; or queries.+ acm: STRING)
-  PROPOSAL: /study set queries.+ semanticscholar     (same boolean search, converted to its syntax)
+  PROPOSAL: /study set queries.+ semanticscholar     (for a study without it; same boolean search, converted to its syntax)
   PROPOSAL: /study set queries.+ dblp                (or google_scholar: SEARCH STRING; Scholar is searched manually and imported from BibTeX)
   PROPOSAL: /study set queries.+ crossref            (or mdpi; Crossref has no boolean search: top results examined, filtered here)
   PROPOSAL: /study set crossref_top 2000

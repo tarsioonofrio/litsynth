@@ -14,7 +14,7 @@ from ..tools.search.common import norm_doi, norm_title
 from . import manual, querystring, ranked
 
 METHODS = {"review": "review", "revisao": "review", "revisão": "review", "slr": "review", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
-DATABASES = ("scopus", "openalex", "arxiv")
+DATABASES = ("scopus", "openalex", "arxiv", "semanticscholar")
 NO_HUMAN = ("No human verification: study selection and data were produced by language models and were not checked by a person. "
             "The result is an automated, AI-assisted review, not a systematic review in the methodological sense.")
 POST_HOC = "Post hoc amendment"  # start of the reason of a change made after seeing the results
@@ -28,7 +28,7 @@ def available() -> tuple[str, ...]:
 
 
 _ON_REQUEST = {"ieee": r"\bieee\b", "acm": r"\bacm\b", "crossref": r"\bcross ?ref\b", "mdpi": r"\bmdpi\b",
-               "dblp": r"\bdblp\b", "semanticscholar": r"semantic ?scholar", "google_scholar": r"google scholar"}
+               "dblp": r"\bdblp\b", "google_scholar": r"google scholar"}
 _SEARCHING = r"data ?bases?|\bbases?\b|\bsearch\w*|\bbusc\w*|\bpesquis\w*|xplore|digital library"
 
 
@@ -163,7 +163,7 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
   scopus: TITLE-ABS-KEY(("a" OR "b") AND "c")
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
-  semanticscholar: (("a b" | c) + d) + -e   (only when requested; + AND, | OR, - NOT, quotes for phrases; title and abstract with
+  semanticscholar: (("a b" | c) + d) + -e   (+ AND, | OR, - NOT, quotes for phrases; title and abstract with
                    English stemming; no words AND/OR/NOT; parenthesize every group)
   dblp: (a|b) c   (only when requested; publication API; space means AND, | means OR; terms are prefix-matched; no NOT or phrase search)
   ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names)
