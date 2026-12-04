@@ -43,12 +43,12 @@ def test_historico_markdown_e_arquivo_resumido(tmp_path):
         app = tui.ChatApp(root, cfg)
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
-            assert "22 mensagens mais antigas" in texts(app) and not app.query(MarkdownTable)
+            assert "22 older messages" in texts(app) and not app.query(MarkdownTable)
             await pilot.press("ctrl+o")
             await until(pilot, lambda: app.query(MarkdownTable))
             first = [e for e in app.query(tui.Entry) if e.role == "user"][0]
             rendered = str(first.query_one(".body", Static).render())
-            assert "arquivo compartilhado: notas.md" in rendered and "SEGREDO" not in rendered and "resuma" in rendered
+            assert "shared file: notas.md" in rendered and "SEGREDO" not in rendered and "resuma" in rendered
             await pilot.press("ctrl+f")
             app.query_one("#search", Input).value = "três"
             await pilot.press("enter")
@@ -111,7 +111,7 @@ def test_interromper_nao_salva_e_duas_vezes_sai(tmp_path, monkeypatch):
             assert app.query_one(tui.Composer).text == "z"
             await pilot.press("ctrl+c")
             await until(pilot, lambda: not app.busy)
-            assert "interrompido" in texts(app)
+            assert "interrupted" in texts(app)
             await pilot.press("ctrl+c")
             assert app.query_one(tui.Composer).text == "" and app.is_running
             await pilot.press("ctrl+c")
@@ -211,7 +211,7 @@ def test_comandos_saida_pergunta_e_tab(tmp_path):
             await until(pilot, lambda: app.asking)
             await pilot.press("ctrl+c")  # cancela a pergunta
             await until(pilot, lambda: not app.busy)
-            assert "Interrompido" in texts(app)
+            assert "Interrupted" in texts(app)
             box.text = "/auto"  # o modo automático pergunta pela tela, não pelo terminal
             await pilot.press("enter")
             await until(pilot, lambda: app.asking)

@@ -1,8 +1,8 @@
-"""Seleção por prioridade: quando há mais artigos do que se pode ler, quais seguem para a leitura completa.
+"""Priority selection: when there are more articles than can be read, which ones go to full reading.
 
-O Candidate só dá notas (título e resumo, por pergunta de pesquisa e por prioridade escrita pela pessoa); quem ordena e corta
-é o código, com regra e pesos gravados no protocolo. A pessoa decide quantos ficam e pode forçar a entrada ou a saída.
-Artigo não selecionado não é "excluído": continua registrado como não priorizado.
+The Candidate only gives scores (title and abstract, per research question and per priority written by the person); the code
+sorts and cuts, with a rule and weights saved in the protocol. The person decides how many stay and may force entry or exit.
+A non-selected article is not "excluded": it remains recorded as not prioritized.
 """
 import csv
 import hashlib
@@ -22,8 +22,8 @@ from .screen import BATCH, WORKERS, _parallel, _record, decisions, eligible, kap
 from .search import runs
 
 KIND = "priority"
-SAMPLE = 30  # artigos que o Reviewer também pontua, para medir a concordância
-RQ_SHARE, YEAR_SHARE = 0.2, 0.3  # parte das vagas reservada a cada pergunta de pesquisa e a cada ano
+SAMPLE = 30  # articles the Reviewer also scores, to measure agreement
+RQ_SHARE, YEAR_SHARE = 0.2, 0.3  # share of the places reserved for each research question and each year
 PREPRINT = ("arxiv", "biorxiv", "ssrn", "preprint", "techrxiv")
 
 
@@ -54,15 +54,15 @@ def items(p: Protocol) -> list[str]:
 
 
 def version(p: Protocol) -> str:
-    """Muda quando muda o que as notas julgam."""
+    """Changes when what the scores judge changes."""
     data = [p.criteria_hash(), p.research_questions, p.priorities]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
 def pool(con, study: str, p: Protocol) -> list[dict]:
-    """Incluídos por título e resumo que ainda podem entrar: nem excluídos na leitura completa nem sem texto disponível.
+    """Included by title and abstract that can still get in: neither excluded at full reading nor without available text.
 
-    Quem sai daqui abre vaga para o próximo da ordem."""
+    Whoever leaves here opens a place for the next in the order."""
     no_text = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok'")}
     crit = p.criteria_hash()
     title, full = decisions(con, study, "title", crit), decisions(con, study, "fulltext", crit)
@@ -79,24 +79,24 @@ def unscored(con, study: str, p: Protocol, rows: list | None = None) -> list[dic
 # ---------------------------------------------------------------- metadados
 
 def fetch_metrics(con, cache_dir, rows: list, say=print) -> int:
-    """Citações (Semantic Scholar) dos que ainda não têm. Falha não impede a seleção: ficam desconhecidas."""
+    """Citations (Semantic Scholar) of those that do not have them yet. A failure does not prevent the selection: they stay unknown."""
     have = {r[0] for r in con.execute("SELECT candidate_id FROM metrics")}
     todo = [r for r in rows if r["id"] not in have]
     if not todo:
         return 0
-    say(f"  citações de {len(todo)} artigos (Semantic Scholar)...")
+    say(f"  citations of {len(todo)} articles (Semantic Scholar)...")
     try:
         got = semanticscholar.citations(todo, cache_dir)
-    except Exception as e:  # noqa: BLE001  (as citações são um sinal entre vários)
+    except Exception as e:  # noqa: BLE001  (citations are one signal among several)
         obs.error("study.select.metrics", e, study_rows=len(todo))
-        say(f"  não consegui as citações ({type(e).__name__}: {str(e)[:150]}); sigo sem elas, tento de novo na próxima seleção.")
+        say(f"  could not get the citations ({type(e).__name__}: {str(e)[:150]}); going on without them, will try again at the next selection.")
         return 0
     for r in todo:
         con.execute("INSERT OR REPLACE INTO metrics(candidate_id,citations,source) VALUES(?,?,'semanticscholar')",
                     (r["id"], got.get(r["id"])))
     con.commit()
     known = sum(got.get(r["id"]) is not None for r in todo)
-    say(f"  citações encontradas para {known} de {len(todo)}")
+    say(f"  citations found for {known} of {len(todo)}")
     return known
 
 
@@ -106,7 +106,7 @@ def published(r) -> bool:
 
 
 def metadata(con, study: str, p: Protocol, rows: list) -> dict[int, dict]:
-    """Sinais de 0 a 1: citações comparadas dentro do mesmo ano, publicado e em quantas consultas apareceu."""
+    """Signals from 0 to 1: citations compared within the same year, published and in how many queries it appeared."""
     cites = {r[0]: r[1] for r in con.execute("SELECT candidate_id, citations FROM metrics")}
     ids = [r["id"] for r in runs(con, study, p)]
     found = Counter()
@@ -126,7 +126,7 @@ def metadata(con, study: str, p: Protocol, rows: list) -> dict[int, dict]:
             rank = 0.5  # desconhecido: neutro
         elif len(peers) == 1:
             rank = 0.5
-        else:  # posição entre os do mesmo ano; empates ficam no meio
+        else:  # position among those of the same year; ties stay in the middle
             rank = (sum(x < c for x in peers) + (sum(x == c for x in peers) - 1) / 2) / (len(peers) - 1)
         queries = found[r["id"]] / top if top else 0.0
         out[r["id"]] = {"citations": c, "citation_rank": rank, "published": published(r), "queries": found[r["id"]],
@@ -137,7 +137,7 @@ def metadata(con, study: str, p: Protocol, rows: list) -> dict[int, dict]:
 # ---------------------------------------------------------------- notas
 
 def score(con, study: str, p: Protocol, models: dict, rows: list, say=print, workers: int = WORKERS) -> int:
-    """O Candidate pontua o que falta; o Reviewer, uma amostra. Devolve quantos continuam sem nota."""
+    """The Candidate scores what is missing; the Reviewer, a sample. Returns how many are still without a score."""
     v, wanted = version(p), items(p)
     listing = "\n".join([*(f"P{i} (author priority): {t}" for i, t in enumerate(p.priorities, 1))])
     header = f"PROTOCOL\n{plan_text(p)}\n{listing}\n\nITEMS TO SCORE: {', '.join(wanted)}"
@@ -159,13 +159,13 @@ def score(con, study: str, p: Protocol, models: dict, rows: list, say=print, wor
                                  [{"item": i, "value": str(got[i]), "note": x.reason, "verified": False} for i in wanted])
                     left.discard(x.id)
             if left:
-                raise RuntimeError(f"o modelo não pontuou {len(left)} artigos do lote; rode a seleção de novo")
+                raise RuntimeError(f"the model did not score {len(left)} articles of the batch; run the selection again")
 
-        say(f"  {label} ({model}): {len(todo)} artigos")
+        say(f"  {label} ({model}): {len(todo)} articles")
         return _parallel(jobs, work, store, say, label, workers)
 
     if todo := unscored(con, study, p, rows):
-        run("A", todo, "notas de aderência")
+        run("A", todo, "fit scores")
     scored = answers.load(con, study, KIND, v)
     second = answers.load(con, study, KIND, v, "B")
     ids = sorted(scored)
@@ -174,7 +174,7 @@ def score(con, study: str, p: Protocol, models: dict, rows: list, say=print, wor
     if len(second) < need and models.get("B") not in (None, "none"):
         todo = [r for r in rows if r["id"] in sample and r["id"] not in second][:need - len(second)]
         if todo:
-            run("B", todo, "amostra do segundo avaliador")
+            run("B", todo, "second assessor sample")
     return len(unscored(con, study, p, rows))
 
 
@@ -187,10 +187,10 @@ def agreement(con, study: str, p: Protocol) -> dict | None:
             "far": sum(abs(int(x) - int(y)) == 2 for x, y in pairs) / len(pairs), "kappa": kappa(pairs)}
 
 
-# ---------------------------------------------------------------- ordem e corte (só código)
+# ---------------------------------------------------------------- order and cut (code only)
 
 def ranking(con, study: str, p: Protocol, rows: list | None = None) -> list[dict]:
-    """Artigos com nota, do mais ao menos prioritário."""
+    """Scored articles, from highest to lowest priority."""
     rows = pool(con, study, p) if rows is None else rows
     got = answers.load(con, study, KIND, version(p))
     meta = metadata(con, study, p, rows)
@@ -209,7 +209,7 @@ def ranking(con, study: str, p: Protocol, rows: list | None = None) -> list[dict
 
 
 def cut(ranked: list[dict], p: Protocol, limit: int | None = None) -> dict[int, str]:
-    """{id: motivo} dos selecionados: forçados, vagas por pergunta, vagas por ano e o resto pela nota."""
+    """{id: reason} of the selected ones: forced, places per question, places per year and the rest by score."""
     limit = p.selection_limit if limit is None else limit
     out = {r["id"]: "forced in" for r in ranked if r["id"] in p.force_in}
     free = [r for r in ranked if r["id"] not in p.force_out and r["id"] not in out]
@@ -234,7 +234,7 @@ def cut(ranked: list[dict], p: Protocol, limit: int | None = None) -> dict[int, 
 
 
 def deferred(con, study: str, p: Protocol) -> set[int]:
-    """Artigos que a seleção deixa para fora (vazio se não há seleção). Sem nota também fica de fora, até ser pontuado."""
+    """Articles the selection leaves out (empty if there is no selection). Without a score also stays out, until scored."""
     if not p.selection_limit:
         return set()
     rows = pool(con, study, p)
@@ -257,7 +257,7 @@ def rule_text(p: Protocol) -> str:
 
 
 def limitation(con, study: str, p: Protocol) -> list[str]:
-    """Linhas para as limitações dos relatórios."""
+    """Lines for the limitations of the reports."""
     if not p.selection_limit:
         return []
     n = len(deferred(con, study, p))
@@ -272,7 +272,7 @@ COLUMNS = ("rank", "id", "selected", "why", "score", "fit", "citations", "year",
 
 
 def write_list(con, root, study: str, p: Protocol, limit: int | None = None):
-    """outputs/<estudo>/selection.md, .html e .csv com a ordem completa (prévia se `limit` for dado)."""
+    """outputs/<study>/selection.md, .html and .csv with the full order (preview if `limit` is given)."""
     ranked = ranking(con, study, p)
     chosen = cut(ranked, p, limit)
     out = folder(root, study)

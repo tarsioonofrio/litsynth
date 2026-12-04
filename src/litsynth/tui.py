@@ -1,7 +1,7 @@
-"""Interface em tela cheia do chat (Textual): Markdown formatado, histórico, busca. Os comandos são os mesmos de chat.py.
+"""Full-screen chat interface (Textual): formatted Markdown, history, search. The commands are the same as in chat.py.
 
-A tela roda na thread principal; mensagens e comandos rodam, um de cada vez, numa thread de trabalho própria (com a sua
-conexão SQLite). O que um comando imprime vai para a conversa e o que ele pergunta vira uma pergunta na tela.
+The screen runs in the main thread; messages and commands run, one at a time, in a worker thread of their own (with its
+SQLite connection). What a command prints goes to the conversation and what it asks becomes a question on the screen.
 """
 import contextlib
 import ctypes
@@ -26,30 +26,30 @@ from . import backends, chat, names, obs
 from .db import connect
 from .llm import chat_stream
 
-RECENT = 100  # mensagens carregadas ao abrir; Ctrl+O traz todas
-REFRESH = 0.12  # intervalo (s) entre atualizações da resposta em andamento
+RECENT = 100  # messages loaded on opening; Ctrl+O brings all
+REFRESH = 0.12  # interval (s) between updates of the ongoing answer
 _CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)?|[\x00-\x08\x0b-\x1f\x7f]")
-_FILE = re.compile(r"Arquivo que compartilhei: (?P<name>.*?)(?P<cut> \(apenas o começo\))?\. O conteúdo.*?<arquivo (?P<mark>\w+)>.*?"
-                   r"</arquivo (?P=mark)>", re.S)
-KEYS = ("Enter envia · Ctrl+J nova linha · Tab completa · PgUp/PgDn rolam · Ctrl+F busca · Ctrl+O histórico todo · "
-        "selecionar com o mouse copia · Ctrl+Y copia a resposta · Ctrl+C interrompe (duas vezes sai)")
+_FILE = re.compile(r"(?:File I shared|Arquivo que compartilhei): (?P<name>.*?)(?P<cut> \((?:only the beginning|apenas o começo)\))?"
+                   r"\. (?:The content|O conteúdo).*?<(?P<tag>file|arquivo) (?P<mark>\w+)>.*?</(?P=tag) (?P=mark)>", re.S)
+KEYS = ("Enter sends · Ctrl+J new line · Tab completes · PgUp/PgDn scroll · Ctrl+F search · Ctrl+O full history · "
+        "selecting with the mouse copies · Ctrl+Y copies the answer · Ctrl+C interrupts (twice quits)")
 
 
 def clean(text: str) -> str:
-    """Texto de modelos e arquivos é não confiável: sem sequências de escape do terminal."""
+    """Text from models and files is untrusted: no terminal escape sequences."""
     return _CONTROL.sub("", text.replace("\r\n", "\n"))
 
 
 def shown(text: str) -> str:
-    """O conteúdo de um arquivo compartilhado aparece resumido (continua inteiro no histórico enviado ao modelo)."""
-    return _FILE.sub(lambda m: f"[arquivo compartilhado: {m['name']}{m['cut'] or ''}]", text)
+    """The content of a shared file shows up summarized (it stays whole in the history sent to the model)."""
+    return _FILE.sub(lambda m: f"[shared file: {m['name']}{m['cut'] or ''}]", text)
 
 
 def clipboard_commands() -> list[list[str]]:
-    """Programas desta máquina que guardam texto copiado (além da sequência OSC 52 enviada ao terminal)."""
+    """Programs of this machine that keep copied text (besides the OSC 52 sequence sent to the terminal)."""
     out = []
     if os.environ.get("TMUX") and shutil.which("tmux"):
-        out.append(["tmux", "load-buffer", "-w", "-"])  # buffer do tmux; -w repassa ao terminal se set-clipboard permitir
+        out.append(["tmux", "load-buffer", "-w", "-"])  # tmux buffer; -w passes it on to the terminal if set-clipboard allows
     if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
         out.append(["wl-copy"])
     elif os.environ.get("DISPLAY", "").startswith(":") and shutil.which("xclip"):  # ":0" = tela local
@@ -58,7 +58,7 @@ def clipboard_commands() -> list[list[str]]:
 
 
 class Entry(Static):
-    """Uma mensagem da conversa; `raw` é o texto usado na busca e na cópia."""
+    """One message of the conversation; `raw` is the text used in search and copy."""
 
     def __init__(self, role: str, raw: str = ""):
         super().__init__(classes=f"entry {role}")
@@ -66,9 +66,9 @@ class Entry(Static):
 
     def compose(self) -> ComposeResult:
         if self.role in ("user", "assistant"):
-            yield Static("você" if self.role == "user" else "Advisor", classes="who", markup=False)
+            yield Static("you" if self.role == "user" else "Advisor", classes="who", markup=False)
         if self.role == "assistant":
-            yield Markdown(self.raw, open_links=False)  # links vêm de texto não confiável: não abrir ao clicar
+            yield Markdown(self.raw, open_links=False)  # links come from untrusted text: do not open on click
         else:
             yield Static(shown(self.raw), classes="body", markup=False)
 
@@ -108,9 +108,9 @@ class Composer(TextArea):
 
 
 class Output(io.TextIOBase):
-    """Destino do que um comando imprime: junta por linhas e manda para a tela."""
+    """Destination of what a command prints: joins by lines and sends to the screen."""
 
-    encoding = "utf-8"  # há bibliotecas que consultam sys.stdout.encoding
+    encoding = "utf-8"  # some libraries query sys.stdout.encoding
 
     def __init__(self, app: "ChatApp"):
         self.app, self.pending, self.lock = app, "", threading.Lock()
@@ -119,7 +119,7 @@ class Output(io.TextIOBase):
         return True
 
     def write(self, s: str) -> int:
-        # o redirecionamento vale para o processo todo: o que a própria tela imprimir não pode voltar para ela
+        # the redirection applies to the whole process: what the screen itself prints cannot come back to it
         if threading.get_ident() == self.app.ui_thread:
             if s.strip():
                 obs.event("tui_ui_print", text=s[:500])
@@ -140,13 +140,13 @@ class Output(io.TextIOBase):
 
 
 class TuiChat(chat.Chat):
-    """O mesmo chat, escrevendo na tela."""
+    """The same chat, writing on the screen."""
 
     def __init__(self, root: Path, cfg: dict, app: "ChatApp"):
         super().__init__(root, cfg)
         self.app_ = app
         self.ask = app.ask
-        self.can_edit = False  # um editor no meio da tela cheia a corromperia
+        self.can_edit = False  # an editor in the middle of the full screen would corrupt it
 
     def say_advisor(self, text: str) -> None:
         app = self.app_
@@ -174,12 +174,12 @@ class TuiChat(chat.Chat):
             with backends.no_pause():
                 reply = chat_stream(self.model, messages, on_token=on_token, on_wait=on_wait, temperature=0.3)
         except KeyboardInterrupt:
-            app.ui(app.update_entry, entry, "".join(parts) + "\n\n*(interrompido; esta resposta não foi salva)*")
+            app.ui(app.update_entry, entry, "".join(parts) + "\n\n*(interrupted; this answer was not saved)*")
             raise
         except Exception as e:  # noqa: BLE001
             obs.error("chat.advisor", e, model=self.model)
             app.ui(app.update_entry, entry, "".join(parts))
-            app.ui(app.add_output, f"erro ao falar com o modelo: {type(e).__name__}: {str(e)[:300]}  (diagnóstico: /doctor ou /debug)")
+            app.ui(app.add_output, f"error talking to the model: {type(e).__name__}: {str(e)[:300]}  (diagnostics: /doctor or /debug)")
             return
         self.add("assistant", reply)
         app.ui(app.update_entry, entry, reply)
@@ -206,11 +206,11 @@ class ChatApp(App):
     BINDINGS = [
         Binding("ctrl+c", "interrupt", "interromper/sair", priority=True),
         Binding("ctrl+f", "search", "buscar", priority=True),
-        Binding("ctrl+o", "older", "histórico", priority=True),
+        Binding("ctrl+o", "older", "history", priority=True),
         Binding("ctrl+y", "copy_reply", "copiar", priority=True),
         Binding("pageup", "scroll(-1)", "subir", priority=True),
         Binding("pagedown", "scroll(1)", "descer", priority=True),
-        Binding("escape", "close_search", "fechar busca"),
+        Binding("escape", "close_search", "close search"),
     ]
     ENABLE_COMMAND_PALETTE = False
 
@@ -222,7 +222,7 @@ class ChatApp(App):
         self.out = Output(self)
         self.busy = self.asking = self.cancel = False
         self.presses, self.last_press = 0, 0.0
-        self.completion: tuple[str, int] | None = None  # (texto produzido pelo Tab, índice)
+        self.completion: tuple[str, int] | None = None  # (text produced by Tab, index)
         self.base_text = ""
         self.found: list = []
         self.all_loaded = False
@@ -236,7 +236,7 @@ class ChatApp(App):
         yield VerticalScroll(id="log")
         yield Static("", id="suggest", markup=False)
         yield Static("", id="status", markup=False)
-        yield Input(placeholder="buscar na conversa (Enter: anterior; Esc fecha)", id="search")
+        yield Input(placeholder="search in the conversation (Enter: previous; Esc closes)", id="search")
         yield Composer(id="input", soft_wrap=True, show_line_numbers=False, tab_behavior="indent")
 
     async def on_mount(self) -> None:
@@ -260,13 +260,13 @@ class ChatApp(App):
             con.close()
         hidden = total - len(rows)
         self.all_loaded = not hidden
-        note = f"{hidden} mensagens mais antigas: Ctrl+O\n" if hidden else ""
-        entries = [Entry("system", f"{note}{KEYS}\nDigite /auto para pesquisar (conduz tudo) ou /help para os comandos.")]
+        note = f"{hidden} older messages: Ctrl+O\n" if hidden else ""
+        entries = [Entry("system", f"{note}{KEYS}\nType /auto to research (it conducts everything) or /help for the commands.")]
         entries += [Entry(r["role"], r["content"]) for r in reversed(rows)]
         await log.mount_all(entries)
         log.scroll_end(animate=False)
 
-    # ---- chamadas da thread de trabalho para a tela ----
+    # ---- calls from the worker thread to the screen ----
     def ui(self, fn, *args):
         if self.closing:
             raise KeyboardInterrupt
@@ -282,7 +282,7 @@ class ChatApp(App):
         return entry
 
     async def add_output(self, text: str) -> None:
-        """Junta a saída contínua de um comando num bloco só."""
+        """Joins the continuous output of a command into one block."""
         log = self.query_one("#log", VerticalScroll)
         last = log.children[-1] if log.children else None
         if isinstance(last, Entry) and last.role == "system" and getattr(last, "stream", False):
@@ -308,7 +308,7 @@ class ChatApp(App):
         self.asking = True
         await self.add_entry("question", prompt.rstrip())
         self.query_one("#log", VerticalScroll).scroll_end(animate=False)
-        self.set_status("aguardando a sua resposta (Enter envia; Ctrl+C cancela)")
+        self.set_status("waiting for your answer (Enter sends; Ctrl+C cancels)")
 
     async def finished(self, command: str, completed: bool = True) -> None:
         self.busy = self.asking = self.cancel = False
@@ -316,7 +316,7 @@ class ChatApp(App):
         self.set_status("")
         if command.startswith("/clear") and completed and not self.history_size():
             await self.load_history(RECENT)
-        elif command.startswith(("/plan", "/show")):  # planos são Markdown
+        elif command.startswith(("/plan", "/show")):  # plans are Markdown
             log = self.query_one("#log", VerticalScroll)
             for entry in [e for e in log.children if isinstance(e, Entry) and getattr(e, "stream", False)][-1:]:
                 start = entry.raw.find("# ")
@@ -332,10 +332,10 @@ class ChatApp(App):
         finally:
             con.close()
 
-    # ---- thread de trabalho ----
+    # ---- worker thread ----
     def check_cancel(self) -> None:
         if (self.cancel or self.closing) and threading.current_thread() is self.worker:
-            self.cancel = False  # uma interrupção por pedido
+            self.cancel = False  # one interruption per request
             raise KeyboardInterrupt
 
     def ask(self, prompt: str = "") -> str:
@@ -377,11 +377,11 @@ class ChatApp(App):
             except KeyboardInterrupt:
                 if self.closing:
                     return
-                self.call_from_thread(self.add_output, "Interrompido.")
-            except Exception as e:  # noqa: BLE001  (a tela continua de pé)
+                self.call_from_thread(self.add_output, "Interrupted.")
+            except Exception as e:  # noqa: BLE001  (the screen stays up)
                 obs.error("tui.job", e, command=line[:200])
                 if not self.closing:
-                    self.call_from_thread(self.add_output, f"erro: {type(e).__name__}: {e}  (pacote de diagnóstico: /debug)")
+                    self.call_from_thread(self.add_output, f"error: {type(e).__name__}: {e}  (diagnostic package: /debug)")
             if not self.closing:
                 self.call_from_thread(self.finished, line, completed)
 
@@ -402,7 +402,7 @@ class ChatApp(App):
         if not text:
             return
         if self.busy:
-            self.notify("Espere terminar (ou Ctrl+C para interromper); seu texto continua na caixa.")
+            self.notify("Wait until it finishes (or Ctrl+C to interrupt); your text stays in the box.")
             return
         box.text = ""
         self.start(text)
@@ -418,11 +418,11 @@ class ChatApp(App):
         start = 0 if current is None else max(0, current - 6)
         lines = [f"{'›' if i == current else ' '} {text}  —  {help_}" for i, (text, _, help_) in enumerate(items)][start:start + 7]
         if len(items) > start + 7:
-            lines.append(f"  … mais {len(items) - start - 7}")
+            lines.append(f"  … {len(items) - start - 7} more")
         self.query_one("#suggest", Static).update("\n".join(lines))
 
     def complete(self) -> None:
-        """Tab: aplica a próxima sugestão para o que foi digitado."""
+        """Tab: applies the next suggestion for what was typed."""
         box = self.query_one(Composer)
         items = chat.suggestions(self.base_text)
         if not items:
@@ -435,17 +435,17 @@ class ChatApp(App):
         box.move_cursor(box.document.end)
         self.show_suggestions(items, index)
 
-    # ---- ações ----
+    # ---- actions ----
     def action_interrupt(self) -> None:
         now = time.monotonic()
         if self.busy:
             self.presses += 1
             if self.presses == 1:
                 self.cancel = True
-                self.set_status("interrompendo… (Ctrl+C de novo força)")
+                self.set_status("interrupting… (Ctrl+C again forces it)")
             elif self.presses == 2 and self.worker and self.worker.is_alive():
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.worker.ident), ctypes.py_object(KeyboardInterrupt))
-                self.set_status("forçando a interrupção… (Ctrl+C de novo sai)")
+                self.set_status("forcing the interruption… (Ctrl+C again quits)")
             else:
                 self.quit_now()
             return
@@ -454,10 +454,10 @@ class ChatApp(App):
             return
         self.last_press = now
         self.query_one(Composer).text = ""
-        self.notify("Ctrl+C de novo para sair.", timeout=2)
+        self.notify("Ctrl+C again to quit.", timeout=2)
 
     def quit_now(self) -> None:
-        self.closing = True  # a thread de trabalho encerra o que estiver fazendo (inclusive programas que abriu)
+        self.closing = True  # the worker thread closes whatever it is doing (including programs it opened)
         self.exit()
 
     def action_scroll(self, direction: int) -> None:
@@ -466,7 +466,7 @@ class ChatApp(App):
 
     async def action_older(self) -> None:
         if self.busy:
-            self.notify("Disponível quando o comando terminar.")
+            self.notify("Available when the command finishes.")
             return
         await self.load_history(None)
 
@@ -492,23 +492,23 @@ class ChatApp(App):
             self.found = [term, hits, len(hits)]
         hits = self.found[1]
         if not hits:
-            self.notify(f"Nada com “{event.value}”.")
+            self.notify(f"Nothing with “{event.value}”.")
             return
-        self.found[2] = (self.found[2] - 1) % len(hits)  # começa pela mais recente e volta no tempo
+        self.found[2] = (self.found[2] - 1) % len(hits)  # starts at the most recent and goes back in time
         self.query(".hit").remove_class("hit")
         target = hits[self.found[2]]
         target.add_class("hit")
         log = self.query_one("#log", VerticalScroll)
-        # depois do redesenho: logo após recarregar o histórico as posições ainda não existem
+        # after the redraw: right after reloading the history the positions do not exist yet
         self.call_after_refresh(log.scroll_to_widget, target, animate=False, top=True, force=True)
-        self.set_status(f"{self.found[2] + 1}/{len(hits)} para “{event.value}”")
+        self.set_status(f"{self.found[2] + 1}/{len(hits)} for “{event.value}”")
 
     def copy(self, text: str, what: str = "") -> None:
-        """Copia pelo terminal (OSC 52) e pelos programas locais disponíveis, como o terminal fazia ao selecionar."""
+        """Copies through the terminal (OSC 52) and the available local programs, as the terminal did when selecting."""
         self.copy_to_clipboard(text)
         for command in clipboard_commands():
             try:
-                # wl-copy e xclip ficam em segundo plano servindo o texto: a saída não pode ser capturada
+                # wl-copy and xclip stay in the background serving the text: the output cannot be captured
                 subprocess.run(command, input=text.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                timeout=3, check=True)
             except (OSError, subprocess.SubprocessError) as e:
@@ -523,9 +523,9 @@ class ChatApp(App):
     def action_copy_reply(self) -> None:
         replies = [e for e in self.query(Entry) if e.role == "assistant" and e.raw.strip()]
         if not replies:
-            self.notify("Ainda não há resposta para copiar.")
+            self.notify("There is no answer to copy yet.")
             return
-        self.copy(replies[-1].raw, "Resposta copiada.")
+        self.copy(replies[-1].raw, "Answer copied.")
 
     def on_unmount(self) -> None:
         self.closing = True
@@ -539,6 +539,6 @@ def run(root: Path, cfg: dict, first: str | None = None) -> None:
     finally:
         app.closing = True
         app.jobs.put(None)
-        if app.worker:  # dá tempo de encerrar o que o comando abriu
+        if app.worker:  # gives time to close what the command opened
             app.worker.join(timeout=5)
-    print("até logo.")
+    print("bye.")

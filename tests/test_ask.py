@@ -49,12 +49,12 @@ def test_responde_com_citacao_conferida_e_marca_a_inventada(world):
     said: list[str] = []
     text = ask.ask(con, root, cfg, "What is the latency of softmax?", say=said.append)
     assert "1. Há um resultado. [A1]" in text and f"“{SENT}”" in text
-    assert "2. Inventado. [NÃO CONFERIDO]" in text and "this sentence is not in any paper" not in text
-    assert "Os trechos não respondem: energia" in text and "https://doi.org/10." in text
+    assert "2. Inventado. [NOT CHECKED]" in text and "this sentence is not in any paper" not in text
+    assert "The excerpts do not answer: energia" in text and "https://doi.org/10." in text
     assert sent["Guidance"][0] == "ADV" and sent["Reply"][0] == "CAND" and "Verdicts" not in sent
     assert SENT not in sent["Guidance"][1]  # o Advisor não vê o texto dos artigos
-    assert "CUIDADOS: compare same node" in sent["Reply"][1]
-    assert any("indexando o texto de 2 artigos" in s for s in said)
+    assert "CAUTIONS: compare same node" in sent["Reply"][1]
+    assert any("indexing the text of 2 articles" in s for s in said)
     assert con.execute("SELECT count(*) FROM chat").fetchone()[0] == 0  # fora do histórico do Advisor
     assert con.execute("SELECT count(*) FROM asks").fetchone()[0] == 1
 
@@ -64,12 +64,12 @@ def test_segunda_pergunta_usa_o_indice_e_a_anterior_so_o_candidate_ve_a_resposta
     ask.ask(con, root, cfg, "softmax?", say=lambda s: None)
     said: list[str] = []
     text = ask.ask(con, root, cfg, "and the latency?", check=True, say=said.append)
-    assert not any("indexando" in s for s in said)
+    assert not any("indexing" in s for s in said)
     assert "Há um resultado" in sent["Reply"][1] and "Há um resultado" not in sent["Guidance"][1]
     assert "softmax?" in sent["Guidance"][1]
-    assert sent["Verdicts"][0] == "REV" and "NÃO SUSTENTA (fala de outra coisa)" in text
+    assert sent["Verdicts"][0] == "REV" and "DOES NOT SUPPORT (fala de outra coisa)" in text
     ask.ask(con, root, cfg, "new topic", new=True, say=lambda s: None)
-    assert "CONVERSA ANTERIOR" not in sent["Reply"][1]
+    assert "PREVIOUS CONVERSATION" not in sent["Reply"][1]
 
 
 def test_resumos_so_apontam_artigos_fora_da_resposta(world):
@@ -78,14 +78,14 @@ def test_resumos_so_apontam_artigos_fora_da_resposta(world):
     excluded = [r for r in screen.eligible(con, "main", "title", p) if r["title"] == "Unrelated application"]
     assert excluded
     text = ask.ask(con, root, cfg, "unrelated application", say=lambda s: None)
-    assert "Também parecem tratar disso" in text and "Unrelated application. https://doi.org/10.1/3 [excluído" in text
+    assert "These also seem to deal with it" in text and "Unrelated application. https://doi.org/10.1/3 [excluded" in text
     assert "abstract of Unrelated" not in sent["Reply"][1]
 
 
 def test_sem_texto_completo_avisa(world):
     root, con, cfg, _ = world
     con.execute("DELETE FROM pdfs")
-    with pytest.raises(SystemExit, match="texto completo"):
+    with pytest.raises(SystemExit, match="full text"):
         ask.ask(con, root, cfg, "x?", say=lambda s: None)
 
 
