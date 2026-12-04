@@ -43,7 +43,7 @@ def test_page_builds_publisher_urls_and_returns_next_position(monkeypatch):
     assert "startPage=0" in asked[0][1] and "pageSize=50" in asked[0][1]
     assert "AfterYear=2020" in asked[0][1] and "BeforeYear=2025" in asked[0][1]
     publisher.page("ieee", "systems")
-    assert throttles == [("ieee-acm-publishers", 120.0)] * 2
+    assert throttles == [("publisher-acm", 120.0), ("publisher-ieee", 120.0)]
 
 
 def test_denial_is_not_retried_or_bypassed(monkeypatch):
