@@ -311,6 +311,14 @@ def limitations(con, study: str, queries: list) -> list[str]:
     """Declared in every report: limits of publisher API, HTML-scraped and manually imported searches."""
     out = []
     for q in queries:
+        if q.source == "semanticscholar":
+            r = con.execute("SELECT ts, retrieved FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 "
+                            "ORDER BY id DESC LIMIT 1", (study, q.source, q.query)).fetchone()
+            if r:
+                out.append(f"- Semantic Scholar was searched through its bulk search ({r['ts'][:10]}; {r['retrieved']} records): it matches "
+                           "title and abstract with English stemming, reports only an approximate total (every page was followed to the "
+                           "end) and lacks the abstract of part of the records.")
+            continue
         if q.source not in NAMES:
             continue
         r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 ORDER BY id DESC LIMIT 1",

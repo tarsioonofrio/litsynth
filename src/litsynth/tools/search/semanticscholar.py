@@ -1,11 +1,11 @@
-"""Semantic Scholar Graph API: lookup of an article by DOI, arXiv ID or title (reference verification)."""
+"""Semantic Scholar Graph API: boolean database search (bulk endpoint) and lookup of an article by DOI, arXiv ID or title."""
 import os
 import time
 import urllib.parse
 
 import httpx
 
-from ... import record
+from ... import obs, record
 from .common import cache_get, cache_put, http, throttle
 
 BASE = "https://api.semanticscholar.org/graph/v1"
@@ -24,6 +24,36 @@ def _request(method: str, path: str, **kw) -> httpx.Response:
             break
         time.sleep(wait)
     return r
+
+
+SEARCH_FIELDS = "title,year,venue,authors,externalIds,abstract"
+
+
+def item(p: dict) -> dict:
+    ids = p.get("externalIds") or {}
+    return {"title": " ".join((p.get("title") or "").split()), "doi": ids.get("DOI"), "year": p.get("year"), "venue": p.get("venue") or "",
+            "abstract": p.get("abstract") or "", "arxiv_id": ids.get("ArXiv"), "source": "semanticscholar",
+            "authors": "; ".join(a.get("name", "") for a in (p.get("authors") or [])[:30])}
+
+
+def search_page(query: str, token: str | None = None) -> tuple[list[dict], int, str | None]:
+    """One page (up to 1000) of the bulk search: (records, approximate total, continuation token)."""
+    params = {"query": query, "fields": SEARCH_FIELDS} | ({"token": token} if token else {})
+    r = _request("GET", "/paper/search/bulk", params=params)
+    if r.status_code in (401, 403):
+        raise RuntimeError(f"Semantic Scholar: no access ({r.status_code}); check SEMANTIC_SCHOLAR_API_KEY")
+    if r.status_code == 429:
+        raise RuntimeError("Semantic Scholar: persistent rate limit (429); " + (
+            "try again later" if os.environ.get("SEMANTIC_SCHOLAR_API_KEY") else "configure SEMANTIC_SCHOLAR_API_KEY or try later"))
+    r.raise_for_status()
+    try:
+        data = r.json()
+        total, found = int(data["total"]), [item(p) for p in data.get("data") or [] if p.get("title")]
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        art = obs.capture("semanticscholar-search-response", {"response.txt": r.text[:200_000]})
+        obs.error("semanticscholar.parse", e, query=query, status=r.status_code, artifact=art)
+        raise RuntimeError(f"Semantic Scholar returned an unrecognized search response [artifacts: {art}]") from e
+    return found, total, data.get("token")
 
 
 def _get(path: str, params: dict, cache_dir, ttl_days: float = 30) -> dict | None:

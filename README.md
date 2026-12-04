@@ -6,7 +6,7 @@ You say what you want to research; litsynth proposes a plan (questions, criteria
 then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
 can be traced to its articles and the study can be checked again later.
 
-The databases are Scopus, OpenAlex and arXiv. On request it also searches DBLP through its publication API, Crossref and MDPI,
+The databases are Scopus, OpenAlex and arXiv. On request it also searches Semantic Scholar, DBLP through its publication API, Crossref and MDPI,
 searches IEEE Xplore with an API key, and looks for IEEE and ACM works in OpenAlex and Scopus. Results that you export from
 IEEE Xplore, the ACM Digital Library or Google Scholar can be imported too.
 
@@ -475,7 +475,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref, MDPI and IEEE Xplore with a key)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Semantic Scholar, Crossref, MDPI and IEEE Xplore with a key)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -634,6 +634,14 @@ exhaustive search**, and the reports say so, with the numbers.
 
 In one test (04/12/2026, softmax on FPGAs) this kept 18 records from Crossref and 4 from MDPI; sending all the terms in a single
 search had kept none from Crossref.
+
+### Semantic Scholar
+
+Available when requested in the research description ("search Semantic Scholar too") or added to an approved plan with
+`/study set queries.+ semanticscholar` (the same boolean search, converted; or `queries.+ semanticscholar: STRING`). It uses the
+bulk search of the Academic Graph API: `+` is AND, `|` is OR, `-` is NOT and quotes make a phrase, matched against title and
+abstract with English stemming. The total it reports is approximate, so litsynth follows every page to the end; part of the
+records come without abstract (litsynth looks for it by DOI). The [key](#semantic-scholar) is optional but avoids rate limits.
 
 ### DBLP and Google Scholar
 

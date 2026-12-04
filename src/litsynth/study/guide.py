@@ -26,7 +26,7 @@ from .protocol import POST_HOC
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # pilot mode: results per query and sample minimum
 IEEE_HTML_EXPORT_MIN_RESULTS = 51  # more than two 25-result HTML pages
 # does the user's text mention each choice? (only to say "you asked" or "my suggestion")
-_ASKED = {"databases": r"scopus|openalex|arxiv|dblp|ieee|\bacm\b|google scholar|crossref|mdpi|\bbases?\b|database|string de busca",
+_ASKED = {"databases": r"scopus|openalex|arxiv|semantic ?scholar|dblp|ieee|\bacm\b|google scholar|crossref|mdpi|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
           "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
           "review": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}

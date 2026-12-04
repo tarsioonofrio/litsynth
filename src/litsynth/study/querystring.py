@@ -51,6 +51,61 @@ def _join(tokens: list[str]) -> str:
     return " ".join(tokens).replace("( ", "(").replace(" )", ")")
 
 
+def _semantic_scholar(tokens: list[str]) -> str | None:
+    """Plain boolean to the bulk search syntax (+ | -). Its documentation states no precedence: every mixed group is
+    parenthesized with the usual one (NOT before AND before OR)."""
+    at = 0
+
+    def peek():
+        return tokens[at] if at < len(tokens) else None
+
+    def take():
+        nonlocal at
+        at += 1
+        return tokens[at - 1]
+
+    def either():
+        parts = [both()]
+        while peek() == "OR":
+            take()
+            parts.append(both())
+        return parts[0] if len(parts) == 1 else "(" + " | ".join(parts) + ")"
+
+    def both():
+        parts = [atom()]
+        while peek() in ("AND", "NOT", "ANDNOT", "AND NOT"):
+            if take() == "AND":
+                parts.append(atom())
+            else:
+                parts.append("-" + atom())
+        return parts[0] if len(parts) == 1 else "(" + " + ".join(parts) + ")"
+
+    def atom():
+        token = peek()
+        if token is None or token in _OPERATORS or token == ")":
+            if token == "NOT":
+                take()
+                return "-" + atom()
+            raise ValueError
+        take()
+        if token == "(":
+            inside = either()
+            if peek() != ")":
+                raise ValueError
+            take()
+            return inside
+        word = token[1:-1] if token.startswith('"') else token
+        if not word.strip() or any(c in word for c in '"()|+~'):
+            raise ValueError
+        return word if re.fullmatch(r"\w+", word) else f'"{word}"'
+
+    try:
+        out = either()
+    except ValueError:
+        return None
+    return out if at == len(tokens) else None
+
+
 def convert(query: str, source: str) -> str | None:
     if source == "scopus":
         q = flat(query)
@@ -66,6 +121,8 @@ def convert(query: str, source: str) -> str | None:
     tokens = None if core is None else _tokens(core)
     if tokens is None or any("*" in t or "?" in t for t in tokens):  # wildcards do not work outside Scopus
         return None
+    if source == "semanticscholar":
+        return _semantic_scholar(tokens)
     if source == "dblp":
         if any(t in ("NOT", "ANDNOT", "AND NOT") for t in tokens):
             return None  # DBLP's search syntax has no negation operator.

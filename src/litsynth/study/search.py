@@ -66,6 +66,17 @@ def _dblp(query: str, pos):
     return dblp.page(query, pos)
 
 
+def _semanticscholar(query: str, pos):
+    token, got = pos or (None, 0)
+    items, estimate, token = semanticscholar.search_page(query, token)
+    got += len(items)
+    if not token:  # the total of this search is approximate: the end of the pages says how many there are
+        if estimate != got:
+            obs.event("semanticscholar_total", estimate=estimate, retrieved=got)
+        return items, got, None
+    return items, max(estimate, got + 1), (token, got)
+
+
 def _publisher_elsewhere(source: str, query: str, pos, databases: tuple[str, ...] | None = None):
     """Works of one publisher found in other databases, restricted to its DOI prefixes: one stream per database and prefix."""
     if pos is None:
@@ -108,7 +119,7 @@ def _acm(query: str, pos):
     return _publisher_elsewhere("acm", query, pos)
 
 
-PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "dblp": _dblp, "ieee": _ieee, "acm": _acm}
+PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "dblp": _dblp, "semanticscholar": _semanticscholar, "ieee": _ieee, "acm": _acm}
 
 
 def count(q: Query, top: int = 1000) -> int:

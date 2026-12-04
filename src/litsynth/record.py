@@ -133,15 +133,17 @@ def read_calls(root: Path) -> list[dict]:
 
 # ---------------------------------------------------------------- database responses
 
-def clean_params(params) -> dict | None:
+def clean_params(params, url: str = "") -> dict | None:
     """Request parameters without keys or e-mail: it is what is recorded and what identifies the request in replay."""
     if params is None:
         return None
-    return obs.redact_data({k: v for k, v in dict(params).items() if k.lower() not in SECRET_PARAMS})
+    # in the Semantic Scholar bulk search, "token" is the page to continue from, not a credential: without it pages get confused
+    secret = SECRET_PARAMS - {"token"} if url.endswith("/paper/search/bulk") else SECRET_PARAMS
+    return obs.redact_data({k: v for k, v in dict(params).items() if k.lower() not in secret})
 
 
 def request_key(method: str, url: str, params, body) -> str:
-    data = [method.upper(), obs.redact_data(url), clean_params(params), obs.redact_data(body)]
+    data = [method.upper(), obs.redact_data(url), clean_params(params, url), obs.redact_data(body)]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -152,7 +154,7 @@ def response(source: str, method: str, url: str, params, body, r=None, error: st
         return
     rec = {"id": uuid.uuid4().hex[:16], "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "run": obs.RUN_ID, "command": obs.command(),
            "tool": tool_version(), "source": source, "method": method.upper(), "url": obs.redact_data(url),
-           "params": clean_params(params), "body": obs.redact_data(body), "key": request_key(method, url, params, body)}
+           "params": clean_params(params, url), "body": obs.redact_data(body), "key": request_key(method, url, params, body)}
     try:
         if r is None:
             rec["error"] = obs.redact(error)  # error text, not data: broad masking

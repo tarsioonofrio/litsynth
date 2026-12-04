@@ -139,6 +139,8 @@
 - IEEE/ACM websites for download (`tools/fetch.fetch(publishers=...)`): opened only with a configured proxy and for the databases
   the person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default,
   including the old `/run` flow.
+- Semantic Scholar as a database (user request, 04/12/2026; `semanticscholar.search_page`, `querystring._semantic_scholar`): only on
+  request. Bulk search; stored queries are in its syntax; `total` is approximate (completeness = no continuation token).
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise HTML search is used.
   Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)
