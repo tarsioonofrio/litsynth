@@ -660,6 +660,10 @@ declared);
 - **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
   those files.
 
+**PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan, which
+happens only when you ask for it. Otherwise their articles are not downloaded from the publisher (an arXiv preprint with the same
+title is still tried) and go to `missing_pdfs.csv`, to download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.
+
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
 **As an automatic research:** you say what you want to research and what to consider, confirm the plan and receive the report.

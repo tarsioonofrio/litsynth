@@ -79,6 +79,7 @@ def _main() -> None:
     i.add_argument("--default-models", action="store_true", help="does not detect the installed programs: uses the three default roles")
     sub.add_parser("status", help="project summary")
     f = sub.add_parser("fetch", help="downloads the PDF of a DOI/arXiv/URL")
+    f.add_argument("--publishers", default="", help="publisher websites you ask to open: ieee, acm (closed by default)")
     f.add_argument("ref", nargs="?", help="DOI, arXiv ID or URL")
     f.add_argument("--all", action="store_true", help="downloads the PDFs of all include/maybe without a PDF")
     f.add_argument("--status", default="include,maybe")
@@ -280,12 +281,13 @@ def _main() -> None:
         from .tools.fetch.browser import BrowserAgent
         b = cfg["browser"]
         agent = BrowserAgent(b["max_steps"], b["min_interval_s"])
+        publishers = tuple(x.strip().lower() for x in a.publishers.split(",") if x.strip())
         if not a.all:
             if not a.ref:
                 sys.exit("litsynth: give a DOI/arXiv/URL or use --all")
             ref = {"arxiv_id": a.ref} if a.ref.replace(".", "").replace("v", "").isdigit() else (
                 {"doi": a.ref} if a.ref.startswith("10.") else {"url": a.ref})
-            print(fetch(ref, root / "pdfs", agent))
+            print(fetch(ref, root / "pdfs", agent, publishers))
             return
         con = connect(names.database(root))
         sts = a.status.split(",")
@@ -293,7 +295,7 @@ def _main() -> None:
                            f"WHERE c.status IN ({','.join('?'*len(sts))}) AND (p.status IS NULL OR p.status!='ok') ORDER BY c.id", sts).fetchall()
         pend = root / "pending.txt"
         for r in rows:
-            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent)
+            res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent, publishers)
             con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,source,sha256,status,error) VALUES(?,?,?,?,?,?)",
                         (r["id"], res.get("path"), res.get("source"), res.get("sha256"), res["status"], res.get("error")))
             con.commit()

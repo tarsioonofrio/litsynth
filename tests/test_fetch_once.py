@@ -19,7 +19,7 @@ def world(tmp_path, monkeypatch):
         con.execute("INSERT INTO candidates(id,title,year,doi,source) VALUES(?,?,?,?,?)", (i, f"Paper {i}", 2025, doi, "x"))
         rows.append({"id": i, "title": f"Paper {i}", "doi": doi, "arxiv_id": None})
     con.commit()
-    p = types.SimpleNamespace(criteria_hash=lambda: "c")
+    p = types.SimpleNamespace(criteria_hash=lambda: "c", queries=[])
     final = {r["id"]: {"final": {"decision": "include"}} for r in rows}
     monkeypatch.setattr(screen, "decisions", lambda *a, **k: final)
     monkeypatch.setattr(screen, "eligible", lambda *a, **k: rows)
@@ -28,7 +28,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(browser, "BrowserAgent", lambda *a, **k: object())
     calls = []
 
-    def fake(ref, out, agent=None):
+    def fake(ref, out, agent=None, publishers=()):
         calls.append(ref["doi"])
         return {"status": "ok", "path": "p", "source": "x"} if ref["doi"].startswith("10.1109") else {"status": "pending", "source": "none", "error": "bloqueado"}
 
@@ -55,3 +55,42 @@ def test_failure_not_repeated_and_failing_publisher_set_aside(world):
     # --force repeats the ones that failed
     commands.fetch_included(con, root, cfg, "main", p, lambda s: None, retry=True)
     assert len(calls) == commands.SKIP_AFTER
+
+
+def test_publisher_websites_only_when_asked_for_as_a_source(tmp_path, monkeypatch):
+    opened = []
+
+    class Agent:
+        def fetch(self, ref, out):
+            opened.append(ref.get("doi") or ref.get("url"))
+            return {"status": "ok", "source": "x", "path": "p"}
+
+    monkeypatch.setattr(fetch_mod, "find_by_title", lambda t: None)
+    for ref in ({"doi": "10.1109/a"}, {"doi": "10.23919/b"}, {"doi": "10.1145/c"}, {"url": "https://dl.acm.org/doi/10.1145/d"},
+                {"url": "https://ieeexplore.ieee.org/document/1"}):
+        res = fetch_mod.fetch(ref | {"title": "t"}, tmp_path, Agent())
+        assert res["status"] == "pending" and res["error"].startswith(fetch_mod.NOT_ASKED)
+    assert opened == []
+    assert fetch_mod.fetch({"doi": "10.1109/a"}, tmp_path, Agent(), ("ieee",))["status"] == "ok"
+    assert fetch_mod.fetch({"doi": "10.1145/c"}, tmp_path, Agent(), ("ieee",))["status"] == "pending"
+    assert fetch_mod.fetch({"doi": "10.1016/e"}, tmp_path, Agent())["status"] == "ok"
+    assert opened == ["10.1109/a", "10.1016/e"]
+
+
+def test_left_out_publisher_is_tried_once_it_becomes_a_source(world, monkeypatch):
+    root, con, p, calls = world
+    cfg = {"browser": {"max_steps": 1, "min_interval_s": 0}}
+    (root / "outputs" / "main").mkdir(parents=True)
+
+    def fake(ref, out, agent=None, publishers=()):
+        calls.append(ref["doi"])
+        if ref["doi"].startswith("10.1109") and "ieee" in publishers:
+            return {"status": "ok", "path": "p", "source": "x"}
+        return {"status": "pending", "source": "none", "error": fetch_mod.NOT_ASKED + ": left out"}
+
+    monkeypatch.setattr(fetch_mod, "fetch", fake)
+    commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
+    assert len(calls) == 8  # being left out does not count as a failure of the publisher
+    calls.clear()
+    p.queries = [types.SimpleNamespace(source="ieee")]
+    assert commands.fetch_included(con, root, cfg, "main", p, lambda s: None)["downloaded_now"] == 1 and calls == ["10.1109/y.8"]

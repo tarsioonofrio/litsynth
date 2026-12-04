@@ -131,6 +131,9 @@
   or restrict automated search/collection with robots; the user explicitly requested this despite the previously discussed risk.
   These sites can change their HTML; if the page cannot be parsed or access is denied, stop and offer the existing manual export/import flow.
   IEEE and ACM enter the plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
+- IEEE/ACM websites for download (user request, 04/12/2026; `tools/fetch.fetch(publishers=...)`): opened only for the databases the
+  person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default, including
+  the old `/run` flow. Everything else uses the APIs.
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise HTML search is used.
   Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)
