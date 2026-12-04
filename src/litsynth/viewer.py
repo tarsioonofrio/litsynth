@@ -45,6 +45,20 @@ def _command() -> list[str] | None:
     return ["xdg-open"] if display and not remote and shutil.which("xdg-open") else None
 
 
+def open_url(url: str) -> bool:
+    """Opens a page in the person's own browser, if this session has one."""
+    opener = _command()
+    if not opener:
+        return False
+    try:
+        subprocess.Popen([*opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as e:
+        obs.error("viewer.open_url", e, url=url)
+        return False
+    return True
+
+
 def show(root: Path, study: str, name: str | None = None, say=print) -> Path:
     folder = root / "outputs" / study
     found = _sources(folder)

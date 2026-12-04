@@ -7,6 +7,7 @@ import httpx
 from .. import obs, record
 from ..tools.search import arxiv, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
+from . import manual
 from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
@@ -99,6 +100,12 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=?",
                        (study, q.source, q.query, p.pilot)).fetchone():
             done += 1
+            continue
+        if q.source in manual.SOURCES:
+            failed += 1
+            say(f"  {q.source}: searched by you on {manual.NAMES[q.source]}, not imported yet (/auto guides you; or study import "
+                f"{q.source} FILES --total N): {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
+            failures.append({"source": q.source, "query": q.query, "kind": "manual", "message": "waiting for the export"})
             continue
         try:
             with record.collect_responses() as got:

@@ -3,10 +3,10 @@ import argparse
 from pathlib import Path
 
 from .. import backends, obs, record, report_html
-from . import (answers, citations, edit, estimate, flow, landscape, mapping, overview, package, preprints, protocol, replay, screen, search, slr,
+from . import (answers, citations, edit, estimate, flow, landscape, manual, mapping, overview, package, preprints, protocol, replay, screen, search, slr,
                snowball, stability)
 
-ACTIONS = ("new", "show", "approve", "count", "search", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
+ACTIONS = ("new", "show", "approve", "count", "search", "import", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
            "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
@@ -21,6 +21,9 @@ study set [FIELD [VALUE]]          shows or changes any field of protocol.json a
 study quota [N ...]                estimates the Claude quota still needed, for N studies (default: 30, 100, 200 and all)
 study count                        total results of each query (pilot, nothing is downloaded into the database)
 study search                       downloads all results of the approved queries
+study import ieee|acm FILES --total N
+                                   imports the results you exported from IEEE Xplore or ACM (BibTeX, RIS or CSV; files or a
+                                   folder); N = results the website showed (--force: imports even if the numbers differ)
 study abstracts                    fills in missing abstracts (Scopus, Semantic Scholar, OpenAlex)
 study screen title|fulltext        two models + tie-break (--force ignores the pending sample)
 study select                       keep only the most important articles (the next /auto opens the choice)
@@ -71,6 +74,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--study", default="main")
     ap.add_argument("--methods")
     ap.add_argument("--reason", default="")
+    ap.add_argument("--total", type=int, default=0)
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--merge", action="store_true")
     ap.add_argument("--from-title", action="store_true")
@@ -151,6 +155,26 @@ def missing_list(con, root: Path, study: str, missing: list) -> Path:
     return path
 
 
+def import_export(con, study: str, p, args: list[str], total: int, force: bool) -> str:
+    """`study import`: the same as the guided step of /auto, for one pending query of the database."""
+    if len(args) < 2 or args[0] not in manual.SOURCES:
+        raise SystemExit("litsynth: use study import ieee|acm FILES... --total N")
+    source, queries = args[0], [q for q in p.queries if q.source == args[0]]
+    if not queries:
+        raise SystemExit(f"litsynth: the approved protocol has no {source} query; add it to the plan first "
+                         f"(write in /auto: also search {manual.NAMES[source]}).")
+    done = {r["query"] for r in search.runs(con, study, p) if r["source"] == source}
+    q = next((q for q in queries if q.query not in done), queries[-1])
+    items, files, problems = manual.read([Path(x).expanduser() for x in args[1:]], source)
+    if problems or not items:
+        raise SystemExit("litsynth: nothing imported; fix these files:\n  - " + "\n  - ".join(problems or ["no file to read"]))
+    if total <= 0 or (total != len(items) and not force and not p.pilot):
+        raise SystemExit(f"litsynth: nothing imported: {len(items)} records read from {len(files)} files; give --total with the number "
+                         "the website showed. If it differs, export what is missing, or repeat with --force (the report declares it).")
+    new = manual.save(con, study, p, q, items, files, total)
+    return f"{manual.NAMES[source]}: {len(items)} records imported, {new} new. Query: {q.query}"
+
+
 def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=print) -> None:
     try:
         _run(con, root, cfg, argv, request, say)
@@ -207,6 +231,9 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         draft = protocol.folder(root, a.study) / "protocol.json"
         p = protocol.Protocol.model_validate_json(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
         for q in p.queries:
+            if q.source in manual.SOURCES:
+                say(f"   manual  {q.source}: {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
+                continue
             try:
                 total = search.count(q)
                 say(f"  {total:>7}{'  ACIMA DO LIMITE' if total > p.max_per_query else ''}  {q.source}: {q.query}")
@@ -254,12 +281,15 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
     if stage and not (a.action == "facets" and a.args):  # the command is already the decision to run: here the estimate only informs
         try:
-            count = sum(search.count(q) for q in p.queries) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
+            count = sum(search.count(q) for q in p.queries if q.source not in manual.SOURCES) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
                 else None
             say("\n".join(estimate.stage(con, root, a.study, p, models, stage, count)))
         except (Exception, SystemExit) as e:  # noqa: BLE001
             obs.error("study.estimate.stage", e, study=a.study, stage=stage)
             say(f"Could not estimate the consumption ({type(e).__name__}).")
+    if a.action == "import":
+        say(import_export(con, a.study, p, a.args, a.total, a.force))
+        return
     if a.action == "search":
         say(f"  {search.run_queries(con, cache, a.study, p, say)}")
         if p.known_papers:

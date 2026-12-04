@@ -4,6 +4,7 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- **IEEE Xplore and ACM Digital Library as databases, without an API:** the program gives the search link, you export the results (BibTeX, RIS or CSV) and it imports, deduplicates and records them (`/auto` or `study import`). Ask for them in the research description, or `/study set queries.+ ieee`. The program does not access these sites.
 - **The whole program is now in English** (screen, reports, prompts, files and result messages). The Portuguese words you already
   typed (`anos`, `alcance`, `leitura`, `refazer`, `s`/`n`...) are still accepted, and the Advisor answers in the language you write
   in. Some names changed: `missing_pdfs.csv`, `WARN`/`FAIL` in `doctor`, `weight 0.8` in the priority selection. `study replay` of

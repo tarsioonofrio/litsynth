@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .. import obs
 from ..llm import chat_model
 from ..tools.search.common import norm_doi, norm_title
-from . import querystring
+from . import manual, querystring
 
 METHODS = {"review": "review", "revisao": "review", "revisão": "review", "slr": "review", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
@@ -27,12 +27,22 @@ def available() -> tuple[str, ...]:
     return tuple(d for d in DATABASES if d != "scopus" or os.environ.get("ELSEVIER_API_KEY"))
 
 
+_MANUAL = {"ieee": r"\bieee\b", "acm": r"\bacm\b"}
+_SEARCHING = r"data ?bases?|\bbases?\b|\bsearch\w*|\bbusc\w*|\bpesquis\w*|xplore|digital library"
+
+
+def asked_manual(text: str) -> tuple[str, ...]:
+    """IEEE Xplore and ACM are searched by hand, so they only enter a plan when the person asks for them as a place to search."""
+    near = [s for s in re.split(r"(?<=[.;!?])\s+|\n", text) if re.search(_SEARCHING, s, re.I)]
+    return tuple(name for name, word in _MANUAL.items() if any(re.search(word, s, re.I) for s in near))
+
+
 def missing_key(p: "Protocol") -> bool:
     return "scopus" not in available() and any(q.source == "scopus" for q in p.queries)
 
 
 class Query(BaseModel):
-    source: Literal["scopus", "openalex", "arxiv"]
+    source: Literal["scopus", "openalex", "arxiv", "ieee", "acm"]
     query: str
     origin: str = ""  # "string": your string converted by rule; "adapted": adapted by the Advisor; "": proposed
 
@@ -136,10 +146,11 @@ class Protocol(BaseModel):
 SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
 - Write question, research_questions, picoc, inclusion and exclusion in English; each criterion is one testable sentence.
 - mapping asks broad questions (what exists, how it is distributed, how it evolved); review asks focused, answerable questions.
-- queries: for EACH database (scopus, openalex, arxiv) write boolean queries expressing the same logic, in its own syntax:
+- queries: for EACH database listed as available write boolean queries expressing the same logic, in its own syntax:
   scopus: TITLE-ABS-KEY(("a" OR "b") AND "c")
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
+  ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names; searched by the person on the website)
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.
 - methods: infer from the user's text how the papers are obtained and how they are analysed. Acquisition: database search
   (write `queries`) and/or snowballing (include "snowballing" in methods; leave `queries` empty if the user wants ONLY
@@ -247,7 +258,8 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
             previous: "Protocol | None" = None) -> Path:
     """`methods` None: the Advisor infers them from the text. `previous`: the plan being adjusted (its items remain valid)."""
     """Advisor draft in outputs/<study>/protocol.json (approves nothing)."""
-    bases = available()
+    before_bases = tuple(q.source for q in previous.queries if q.source in manual.SOURCES) if previous else ()
+    bases = tuple(dict.fromkeys((*available(), *before_bases, *asked_manual(user_text(request)))))
     chosen = f"Methods chosen by the user: {methods}" if methods else "Methods: infer them from the user's text"
     p = chat_model(model, SYSTEM, f"{chosen}\nDatabases available (write queries ONLY for these): "
                    f"{', '.join(bases)}\n\nUser request and conversation:\n{request}", Protocol, log=log)
@@ -385,7 +397,9 @@ def amendments(con, study: str) -> list[str]:
         kind = "Post hoc amendment" if reason.startswith(POST_HOC) else "Protocol amendment"
         out.append(f"- {kind}, version {new['version']}: {'; '.join(changes) or 'protocol changed'}. Recorded reason: "
                    f"“{' '.join(reason.split())}”.")
-    return out + _model_changes(con) + _single_assessor(con, study)
+    cur = latest(con, study)
+    by_hand = manual.limitations(con, study, cur[1].queries) if cur else []
+    return out + by_hand + _model_changes(con) + _single_assessor(con, study)
 
 
 def render(con, study: str) -> str:

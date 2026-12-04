@@ -13,13 +13,16 @@ from . import answers, charts
 from .evidence import esc, link
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import included
+from . import manual
 from .select import rule_text
 from .search import runs
 from .snowball import served
 
 AUTHORS = "**Authors:** not recorded by the tool."
 PLATFORM = {"scopus": "Scopus, searched through the Elsevier Scopus Search API", "openalex": "OpenAlex, searched through the OpenAlex API",
-            "arxiv": "arXiv, searched through the arXiv API", "semanticscholar": "Semantic Scholar Academic Graph API"}
+            "arxiv": "arXiv, searched through the arXiv API", "semanticscholar": "Semantic Scholar Academic Graph API",
+            "ieee": "IEEE Xplore, searched by a person on the website; the exported results were imported into the tool",
+            "acm": "ACM Digital Library, searched by a person on the website; the exported results were imported into the tool"}
 
 ITEMS_2020 = [
     ("1", "Title", "Identify the report as a systematic review."),
@@ -116,7 +119,9 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
         "6": f"The tool contacts nobody. {AUTHORS}",
         "7": (f"Start set given in the protocol ({len(p.known_papers)}): " + _join(esc(k) for k in p.known_papers)
               if p.known_papers else "No start set or other method recorded."),
-        "8": "Copied exactly as sent, in the table below." if p.queries else "No database query.",
+        "8": ("Copied exactly as sent, in the table below." + (" For the databases searched by hand, this is the string given to the "
+              "person; the tool cannot check what was typed on the website." if set(dbs) & set(manual.SOURCES) else "")
+              if p.queries else "No database query."),
         "9": "; ".join(limits) + f". Justification: {AUTHORS}",
         "10": f"The tool adds no search filter to the queries. State whether the queries include a published filter. {AUTHORS}",
         "11": AUTHORS,

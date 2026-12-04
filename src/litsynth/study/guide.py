@@ -18,14 +18,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from . import (advice, answers, edit, estimate, flow, landscape, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, landscape, manual, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # pilot mode: results per query and sample minimum
 # does the user's text mention each choice? (only to say "you asked" or "my suggestion")
-_ASKED = {"databases": r"scopus|openalex|arxiv|\bbases?\b|database|string de busca",
+_ASKED = {"databases": r"scopus|openalex|arxiv|ieee|\bacm\b|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
           "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
           "review": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
@@ -360,6 +360,8 @@ class Guide:
     def count(self, p) -> tuple[int, list[tuple]]:
         """(total results, [(query, total or error text)])."""
         total, rows = 0, []
+        for q in (q for q in p.queries if q.source in manual.SOURCES):
+            rows.append((q, "by hand on the website"))
         for q in (q for q in p.queries if q.source in protocol.available()):
             try:
                 n = search.count(q)
@@ -1014,6 +1016,8 @@ class Guide:
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records = self.count(p)[0]
+                if any(q.source in manual.SOURCES for q in p.queries):
+                    self.say("(The searches you run by hand, on IEEE Xplore or ACM, are not in this estimate.)")
         except Exception as e:  # noqa: BLE001
             obs.error("study.estimate.count", e, study=study)
         while True:
@@ -1228,8 +1232,63 @@ class Guide:
             self.wait(wait)  # only transient failures: retries by itself (complete queries are not redone)
         for k, ok in search.known_found(self.con, study, p):
             self.say(f"  known article {'found' if ok else 'NOT FOUND'}: {k}")
-        if failures:
-            self.fix_search(study, p, failures[0], len(failures))
+        others = [f for f in failures if f["kind"] != "manual"]
+        if others:
+            return self.fix_search(study, p, others[0], len(others))
+        for f in failures:
+            if not self.manual_search(study, p, protocol.Query(source=f["source"], query=f["query"])):
+                break  # the plan changed
+        return None
+
+    def manual_search(self, study: str, p, q) -> bool:
+        """A database without API access: the person searches and exports, the program reads and records. False if removed."""
+        name, where = manual.NAMES[q.source], manual.folder(self.root, study, q.source, q.query)
+        where.mkdir(parents=True, exist_ok=True)
+        url = manual.search_url(q.source, q.query, p.year_from, p.year_to)
+        self.say(f"\n--- {name}: you run this search (the program does not access the site) ---")
+        self.say(f"1. Open this link:\n   {url}")
+        self.say(f"   If the page does not show the search, paste the string in its search box:\n   {q.query}")
+        for n, line in enumerate(manual.HOW[q.source], 2):
+            self.say(textwrap.fill(line, 110, initial_indent=f"{n}. ", subsequent_indent="   "))
+        self.say(f"{len(manual.HOW[q.source]) + 2}. Save the exported files in:\n   {where}")
+        if viewer.open_url(url):
+            self.say("   (I opened the link in your browser.)")
+        while True:
+            got = self.ask("Press Enter when the files are there (or type the path of a file or folder)\n"
+                           "  [r] go on without this database  [p] pause\n> ").strip()
+            if got.lower() == "p":
+                raise Pause
+            if got.lower() == "r":
+                rest = [x for x in p.queries if x.source != q.source]
+                if not rest and "snowballing" not in p.methods:
+                    self.say("It is the only database of the plan: change the plan before removing it.")
+                    continue
+                self.change_protocol(study, p.model_copy(update={"queries": rest}),
+                                     f"the person went on without {name}; its queries were removed")
+                return False
+            items, files, problems = manual.read([Path(got.strip("'\"")).expanduser() if got else where], q.source)
+            for problem in problems:
+                self.say(f"  could not read {problem}")
+            if not items:
+                self.say("  No result read yet." + ("" if problems else f" Put .bib, .ris or .csv files in {where}."))
+                continue
+            bare = sum(not it["abstract"].strip() for it in items)
+            self.say(f"  Read {len(items)} records from {len(files)} file(s)" + (f"; {bare} without abstract (I look for them by DOI)." if bare else "."))
+            if problems:
+                self.say("  Fix or remove the files above and press Enter again.")
+                continue
+            total = self.ask(f"How many results did {name} show for this search? (Enter to add files first)\n> ").strip()
+            total = re.sub(r"[.,\s]", "", total)
+            if not total.isdigit() or not int(total):
+                continue
+            if int(total) != len(items) and not p.pilot:
+                self.say(f"  The website shows {total} and I read {len(items)}. Usually a page or a part was not exported.")
+                if self.ask("Type 'accept' to go on like this (the report declares the difference), or Enter to add files\n> "
+                            ).strip().lower() not in ("accept", "aceitar"):
+                    continue
+            new = manual.save(self.con, study, p, q, items, files, int(total))
+            self.say(f"  {name}: {len(items)} records imported, {new} new.")
+            return True
 
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
         """Shows the problem of a query and applies the chosen fix (the others come back in the next round)."""

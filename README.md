@@ -3,7 +3,8 @@
 **Traceable and replicable literature reviews with AI models.**
 
 You say what you want to research; litsynth proposes a plan (questions, criteria, database queries), you approve it, and it
-searches Scopus, OpenAlex and arXiv, screens, downloads, classifies and writes the reports. Every step is recorded, so that each
+searches Scopus, OpenAlex and arXiv (and IEEE Xplore and ACM, with you running those two searches), screens, downloads,
+classifies and writes the reports. Every step is recorded, so that each
 number can be traced to its articles and the study can be checked again later.
 
 ![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
@@ -406,7 +407,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; IEEE Xplore and ACM by hand)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -550,6 +551,25 @@ It takes hours with dozens of articles and, with hosted models, uses a lot of th
 database: if interrupted, run `/run synthesize` again and it continues.
 
 ## Studies with a method (review, mapping, snowballing)
+
+### IEEE Xplore and ACM Digital Library (no API)
+
+Both can be databases of a study. Their terms do not allow robots, so **the program never accesses these sites**: you run the
+search and export the results, and the program reads and records the files. No key is needed.
+
+- **To include them:** ask in the research description ("search Scopus, IEEE Xplore and ACM"). In a study already approved, type
+  `/study set queries.+ ieee` (or `acm`; the same boolean search, or `queries.+ acm: STRING`) and then `/auto`: only the new
+  records are screened and read, and the reports are written again.
+- **At the search stage** `/auto` shows the link with the query (and opens it in your browser, when there is one), you export the
+  results into the folder it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
+- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX;
+  it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
+  the ACM link searches all fields, and the site does not show more than the first 2000 results.
+- **Without the guide:** `study import ieee|acm FILES-or-FOLDER --total N`.
+- **What is recorded:** the query, the date, the two counts, and the files with their SHA-256; `study replay` reads them again.
+  The reports say that these searches were made by hand, that the program cannot check the query and filters used on the site,
+  and any difference between the count shown and the records imported.
+
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
 **As an automatic research:** you say what you want to research and what to consider, confirm the plan and receive the report.

@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from pydantic import ValidationError
 
-from . import mapping, protocol
+from . import mapping, protocol, querystring
 
 ALIASES = {"metodos": "methods", "métodos": "methods", "volume": "checkpoint", "detalhe": "deep_limit", "selecao": "selection_limit",
            "seleção": "selection_limit", "pergunta": "question", "perguntas": "research_questions", "inclusao": "inclusion",
@@ -228,6 +228,26 @@ def _plan_facets(con, root: Path, study: str, parts: list[str], value: str) -> C
     return Change(path, new, bool(row), field, before, after, what, warnings if new != draft else [])
 
 
+def _queries(base, value: str) -> list[dict]:
+    """`queries.+ ieee` (the same search in another database) or `queries.+ ieee: STRING`."""
+    m = re.fullmatch(r"(scopus|openalex|arxiv|ieee|acm)(?:\s*:\s*(.+))?", value, re.S)
+    if not m:
+        raise SystemExit("litsynth: use queries.+ DATABASE (ieee, acm, openalex...) or queries.+ DATABASE: SEARCH STRING")
+    source, text = m[1], (m[2] or "").strip()
+    if text:
+        return [{"source": source, "query": text, "origin": "string"}]
+    mine = [querystring.convert(q, source) for q in base.user_queries]
+    if not mine or not all(mine):  # the plain boolean queries of OpenAlex serve as they are
+        mine = [querystring.convert(q.query, source) for q in base.queries if q.source == "openalex"]
+    if not mine or not all(mine):
+        raise SystemExit(f"litsynth: I cannot derive the {source} search by rule; write it: queries.+ {source}: SEARCH STRING")
+    new = [{"source": source, "query": q, "origin": "adapted"} for q in mine
+           if (source, q) not in {(x.source, x.query) for x in base.queries}]
+    if not new:
+        raise SystemExit(f"litsynth: the plan already has these {source} searches.")
+    return new
+
+
 def plan(con, root: Path, study: str, field: str, value: str) -> Change:
     """Validates the change without writing anything."""
     if not STUDY.fullmatch(study):
@@ -249,6 +269,9 @@ def plan(con, root: Path, study: str, field: str, value: str) -> Change:
         protocol.require(con, study)
     base = cur[1] if cur else draft
     data = base.model_dump()
+    if parts == ["queries", "+"] and not value.startswith("{"):
+        field = "queries"
+        parts, value = ["queries"], json.dumps(data["queries"] + _queries(base, value))
     if years:
         first, last = _years(value)
         before = f"{base.year_from or 'any'} to {base.year_to or 'any'}"

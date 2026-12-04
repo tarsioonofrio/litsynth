@@ -67,13 +67,13 @@ def convert(query: str, source: str) -> str | None:
     if tokens is None or any("*" in t or "?" in t for t in tokens):  # wildcards do not work outside Scopus
         return None
     negation = ("NOT", "ANDNOT", "AND NOT")
-    if source == "openalex":
+    if source in ("openalex", "ieee", "acm"):  # the same plain boolean syntax
         out = ["NOT" if t in negation else t for t in tokens]
         for i in range(len(out) - 1, 0, -1):
             if out[i] == "NOT" and out[i - 1] == "AND":
                 del out[i - 1]
         text = _join(out)
-        return None if "," in text else text
+        return None if "," in text and source == "openalex" else text
     out = []
     for t in tokens:
         if t in negation:
