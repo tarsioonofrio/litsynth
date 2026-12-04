@@ -2,11 +2,12 @@
 
 **Traceable and replicable literature reviews with AI models.**
 
-You say what you want to research; litsynth proposes a plan (questions, criteria, database queries), you approve it, and it
-searches Scopus, OpenAlex and arXiv (on request, also Crossref and MDPI, and IEEE Xplore and ACM with you running those
-two searches), screens, downloads,
-classifies and writes the reports. Every step is recorded, so that each
-number can be traced to its articles and the study can be checked again later.
+You say what you want to research; litsynth proposes a plan (questions, criteria, database queries) and you approve it. It
+then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
+can be traced to its articles and the study can be checked again later.
+
+The databases are Scopus, OpenAlex and arXiv. On request it also searches Crossref, MDPI and, with an API key, IEEE Xplore.
+Results that you export from IEEE Xplore or the ACM Digital Library can be imported too.
 
 ![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
 
@@ -188,9 +189,9 @@ message**. You type it only in `litsynth setup`, which hides what you type.
 | [OpenAlex](#openalex) | `OPENALEX_API_KEY` | **get it first** | free account; copy it in the settings | queries with more than 200 results fail |
 | [Scopus (Elsevier)](#scopus-elsevier) | `ELSEVIER_API_KEY` | recommended, if your institution subscribes | developer portal | no Scopus search or snowballing |
 | [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | more rate-limit refusals; abstracts and citations may be missing |
-| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | see [IEEE Xplore and ACM](#ieee-xplore-and-acm-digital-library-html-search) |
+| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | no API search; you can [import an export](#ieee-xplore-and-acm-digital-library) |
 
-arXiv, Crossref, MDPI (searched through Crossref) and the ACM Digital Library need no key.
+arXiv, Crossref and MDPI (searched through Crossref) need no key.
 
 Screens, forms and limits change. The steps below were checked on the official pages in November and on 04/12/2026; when they
 differ from what you see, follow the official page.
@@ -473,7 +474,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref, MDPI, IEEE Xplore and ACM)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref, MDPI and IEEE Xplore with a key)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -633,10 +634,10 @@ exhaustive search**, and the reports say so, with the numbers.
 In one test (04/12/2026, softmax on FPGAs) this kept 18 records from Crossref and 4 from MDPI; sending all the terms in a single
 search had kept none from Crossref.
 
-### IEEE Xplore through its API (optional)
+### IEEE Xplore and ACM Digital Library
 
-With `IEEE_API_KEY` (key requested at <https://developer.ieee.org>; `litsynth setup` asks for it), IEEE queries use the Metadata API.
-Without a key, litsynth collects bibliographic records from the IEEE HTML search pages. ACM results are collected the same way.
+**IEEE Xplore through its API (optional).** With `IEEE_API_KEY` ([how to get it](#ieee-xplore)), IEEE queries use the Metadata API.
+If the API refuses the search (inactive key, quota), `/auto` offers the manual route below.
 
 **Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) before setting the key.** Among other things they limit use
 to non-commercial research, restrict storing and distributing the content, and forbid using it to train or contribute to AI
@@ -646,30 +647,18 @@ replay from a package cannot check that search), but the database and the model 
 
 The connector was written from the documentation and has not yet been run against the live API (04/12/2026).
 
-### IEEE Xplore and ACM Digital Library (HTML search)
+**Importing results you exported.** You search on the website, export, and litsynth reads the files:
 
-When either database is in the approved protocol, `/auto` fetches its search pages and collects bibliographic metadata. IEEE uses
-its Metadata API when `IEEE_API_KEY` is set; otherwise it uses HTML, as ACM does. The HTML format can change, and either publisher
-may deny automated access. The tool stops on access denials and does not bypass login, CAPTCHA, or rate limits. These sites' terms
-prohibit or restrict automated search/collection with robots. This scraper is included at the user's request; its use can conflict
-with publisher terms or an institutional agreement and can lead to access restrictions. The report identifies HTML collection
-separately from API searches and from manual imports. Raw search-page responses stay out of study packages.
-
-- **To include them:** ask in the research description ("search Scopus, IEEE Xplore and ACM"). In a study already approved, type
-  `/study set queries.+ ieee` (or `acm`; the same boolean search, or `queries.+ acm: STRING`) and then `/auto`: only the new
-  records are screened and read, and the reports are written again.
-- **If automatic access fails:** `/auto` offers the existing manual route. Open the query link, export the results into the folder
-  it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
-- **For large IEEE HTML searches:** when a query has at least 51 results (more than two 25-result pages), `/auto` also offers
-  the manual Export route before collecting the pages. This imports bibliographic records; it does not download PDFs. The choice
-  is available only when no IEEE API key is configured.
+- **Add the database to the plan:** ask in the research description ("search Scopus and ACM"), or type
+  `/study set queries.+ acm` (or `ieee`; the same boolean search, or `queries.+ acm: STRING`).
+- **Import before the search stage runs:** `study import ieee|acm FILES-or-FOLDER --total N`, where `N` is the number of results
+  the site showed. A query already imported is not searched again; `/auto` screens only the new records.
 - **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and
 declared);
   it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
   the ACM link searches all fields, and the site does not show more than the first 2000 results.
-- **Without the guide:** `study import ieee|acm FILES-or-FOLDER --total N`.
-- **What is recorded:** the query, method, date and result counts. Manual exports also keep the files and their SHA-256; `study replay`
-  can replay those files. HTML/API response bodies are omitted from study packages, so package replay cannot re-run those searches.
+- **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
+  those files.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
