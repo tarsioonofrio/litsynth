@@ -14,7 +14,7 @@ def test_saida_do_doctor_entra_na_conversa_sem_segredos(tmp_path, monkeypatch, c
     chat._handle(c, "/doctor")
     assert "FALHA" in capsys.readouterr().out  # a tela continua igual
     last = c.history()[-1]["content"]
-    assert last.startswith("[Saída de /doctor") and "FALHA openalex" in last
+    assert last.startswith("[Output of /doctor") and "FALHA openalex" in last
     assert "segredo-super-longo-123" not in last and "\x1b" not in last
 
 

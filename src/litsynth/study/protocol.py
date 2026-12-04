@@ -1,4 +1,4 @@
-"""Protocolo de um estudo: o Advisor propõe, o usuário edita e aprova; aprovado, só muda com versão nova e motivo."""
+"""Protocol of a study: the Advisor proposes, the user edits and approves; once approved, it only changes with a new version and a reason."""
 import hashlib
 import json
 import os
@@ -17,13 +17,13 @@ METHODS = {"review": "review", "revisao": "review", "revisão": "review", "slr":
 DATABASES = ("scopus", "openalex", "arxiv")
 NO_HUMAN = ("No human verification: study selection and data were produced by language models and were not checked by a person. "
             "The result is an automated, AI-assisted review, not a systematic review in the methodological sense.")
-POST_HOC = "Post hoc amendment"  # começo do motivo de uma mudança feita depois de ver os resultados
-NO_SCOPUS = ("há consultas ao Scopus, mas ELSEVIER_API_KEY não está definida: configure a chave em ~/.config/litsynth/env "
-             "ou retire essas consultas")
+POST_HOC = "Post hoc amendment"  # start of the reason of a change made after seeing the results
+NO_SCOPUS = ("there are Scopus queries, but ELSEVIER_API_KEY is not set: configure the key in ~/.config/litsynth/env "
+             "or remove those queries")
 
 
 def available() -> tuple[str, ...]:
-    """Bases utilizáveis nesta máquina (o Scopus exige chave)."""
+    """Databases usable on this machine (Scopus requires a key)."""
     return tuple(d for d in DATABASES if d != "scopus" or os.environ.get("ELSEVIER_API_KEY"))
 
 
@@ -34,7 +34,7 @@ def missing_key(p: "Protocol") -> bool:
 class Query(BaseModel):
     source: Literal["scopus", "openalex", "arxiv"]
     query: str
-    origin: str = ""  # "string": sua string convertida por regra; "adapted": adaptada pelo Advisor; "": proposta
+    origin: str = ""  # "string": your string converted by rule; "adapted": adapted by the Advisor; "": proposed
 
 
 class Picoc(BaseModel):
@@ -55,27 +55,27 @@ class Protocol(BaseModel):
     queries: list[Query] = Field(default_factory=list)
     year_from: int | None = None
     year_to: int | None = None
-    known_papers: list[str] = Field(default_factory=list)  # DOI ou título que a busca deveria achar (informados pelo usuário)
+    known_papers: list[str] = Field(default_factory=list)  # DOI or title the search should find (informed by the user)
     max_per_query: int = 2000
-    user_queries: list[str] = Field(default_factory=list)  # strings de busca escritas pelo usuário, literais
-    summary: str = ""  # resumo em português, escrito pelo Advisor para a aprovação
-    summary_of: str = ""  # a que conteúdo o resumo se refere (não é mostrado se o protocolo mudar por fora)
-    human_check: bool = False  # True: a pessoa confere amostras (exigido para chamar o resultado de revisão sistemática)
-    pilot: int = 0  # >0: ensaio com só os primeiros N resultados de cada consulta (não vale como revisão)
-    checkpoint: int = 200  # /auto para e pergunta quando mais artigos que isto iriam para as etapas caras (0: nunca)
-    deep_limit: int = 60  # revisão: estudos discutidos em detalhe na redação; os demais ficam nas tabelas (0: todos)
-    selection_limit: int = 0  # >0: só os N mais prioritários seguem para a leitura completa (study/select.py)
-    selection_weight: float = 0.7  # peso da aderência (notas do modelo); o resto são metadados
-    priorities: list[str] = Field(default_factory=list)  # o que a pessoa considera mais importante
-    force_in: list[int] = Field(default_factory=list)  # ids que a pessoa manda entrar na seleção
+    user_queries: list[str] = Field(default_factory=list)  # search strings written by the user, literal
+    summary: str = ""  # plain-language summary, written by the Advisor for the approval
+    summary_of: str = ""  # which content the summary refers to (not shown if the protocol changes outside)
+    human_check: bool = False  # True: the person checks samples (required to call the result a systematic review)
+    pilot: int = 0  # >0: trial run with only the first N results of each query (does not count as a review)
+    checkpoint: int = 200  # /auto stops and asks when more articles than this would go to the expensive stages (0: never)
+    deep_limit: int = 60  # review: studies discussed in detail in the writing; the others stay in the tables (0: all)
+    selection_limit: int = 0  # >0: only the N highest priority ones go to full reading (study/select.py)
+    selection_weight: float = 0.7  # weight of the fit (model scores); the rest is metadata
+    priorities: list[str] = Field(default_factory=list)  # what the person considers most important
+    force_in: list[int] = Field(default_factory=list)  # ids the person forces into the selection
     force_out: list[int] = Field(default_factory=list)
-    # mapeamento: "all" cobre todos os elegíveis (sem o corte da seleção, e os aceitos pelo resumo que não foram lidos)
+    # mapping: "all" covers all eligible ones (without the selection cut, and those accepted by abstract that were not read)
     mapping_scope: Literal["selected", "all"] = "selected"
-    mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "fulltext"  # texto completo quando houver (senão o resumo); só
-    # os trechos escolhidos por embeddings (mais título e resumo); ou só título e resumo
-    max_per_paper: int = 2000  # snowballing: referências ou citações de um artigo
-    quality: list[str] = Field(default_factory=list)  # revisão: perguntas de qualidade (yes/partial/no)
-    extraction: list[str] = Field(default_factory=list)  # revisão: campos do formulário de extração
+    mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "fulltext"  # full text when there is one (otherwise the abstract); only
+    # the excerpts chosen by embeddings (plus title and abstract); or only title and abstract
+    max_per_paper: int = 2000  # snowballing: references or citations of one article
+    quality: list[str] = Field(default_factory=list)  # review: quality questions (yes/partial/no)
+    extraction: list[str] = Field(default_factory=list)  # review: fields of the extraction form
     sample_fraction: float = 0.10
     sample_min: int = 30
     max_error: float = 0.05
@@ -88,51 +88,52 @@ class Protocol(BaseModel):
 
     @field_validator("mapping_scope", "mapping_reading", mode="before")
     @classmethod
-    def _in_portuguese(cls, value):
+    def _aliases(cls, value):
         words = {"todos": "all", "selecionados": "selected", "selecao": "selected", "seleção": "selected", "resumo": "abstract", "trechos": "excerpts", "trecho": "excerpts", "embeddings": "excerpts",
                  "embedding": "excerpts",
                  "titulo e resumo": "abstract", "texto": "fulltext", "texto completo": "fulltext", "completo": "fulltext",
-                 "completa": "fulltext", "tudo": "all", "todo": "all"}
+                 "completa": "fulltext", "tudo": "all", "todo": "all", "full text": "fulltext", "full": "fulltext",
+                 "title and abstract": "abstract", "excerpt": "excerpts"}
         return words.get(value.strip().lower(), value.strip().lower()) if isinstance(value, str) else value
 
     def criteria_hash(self) -> str:
-        """Muda quando muda o que a triagem julga; decisões antigas deixam de valer."""
+        """Changes when what the screening judges changes; old decisions stop being valid."""
         data = [self.question, self.research_questions, self.inclusion, self.exclusion]
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def summary_key(self) -> str:
         data = [self.criteria_hash(), [q.model_dump(exclude={"origin"}) for q in self.queries], self.year_from, self.year_to,
-                ["slr" if m == "review" else m for m in self.methods]]  # a chave não muda com o nome novo
+                ["slr" if m == "review" else m for m in self.methods]]  # the key does not change with the new name
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
     def problems(self) -> list[str]:
         out = []
         if not self.methods:
-            out.append("nenhum método escolhido")
+            out.append("no method chosen")
         if not self.inclusion or not self.exclusion:
-            out.append("faltam critérios de inclusão ou de exclusão")
+            out.append("inclusion or exclusion criteria are missing")
         if set(self.methods) & {"review", "mapping"} and not self.research_questions:
-            out.append("faltam perguntas de pesquisa (research_questions)")
+            out.append("research questions are missing (research_questions)")
         if "review" in self.methods and not all((self.picoc.population, self.picoc.intervention, self.picoc.outcome)):
-            out.append("revisão: preencha ao menos população, intervenção e resultado (picoc)")
+            out.append("review: fill in at least population, intervention and outcome (picoc)")
         if "review" in self.methods and (not self.quality or not self.extraction):
-            out.append("revisão: preencha quality (perguntas de qualidade) e extraction (campos a extrair)")
+            out.append("review: fill in quality (quality questions) and extraction (fields to extract)")
         if not self.queries and not ("snowballing" in self.methods and self.known_papers):
-            out.append("sem consultas às bases (só o snowballing dispensa, com o conjunto inicial em known_papers)")
+            out.append("no database queries (only snowballing may go without them, with the start set in known_papers)")
         for q in self.queries:
             text = q.query
             if text.count("(") != text.count(")") or text.count('"') % 2:
-                out.append(f"{q.source}: parênteses ou aspas sem par em {text!r}")
+                out.append(f"{q.source}: unmatched parentheses or quotes in {text!r}")
             if q.source == "openalex" and "," in text:
-                out.append(f"openalex: vírgula não é aceita na consulta {text!r}")
+                out.append(f"openalex: commas are not accepted in the query {text!r}")
             if q.source == "arxiv" and not any(p in text for p in ("all:", "ti:", "abs:", "cat:")):
-                out.append(f"arxiv: use prefixos de campo (all:, ti:, abs:) em {text!r}")
+                out.append(f"arxiv: use field prefixes (all:, ti:, abs:) in {text!r}")
         if not 0 < self.sample_fraction <= 1 or not 0 <= self.max_error < 1:
-            out.append("sample_fraction deve estar em (0, 1] e max_error em [0, 1)")
+            out.append("sample_fraction must be in (0, 1] and max_error in [0, 1)")
         return out
 
 
-SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (computer architecture / AI accelerators).
+SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
 - Write question, research_questions, picoc, inclusion and exclusion in English; each criterion is one testable sentence.
 - mapping asks broad questions (what exists, how it is distributed, how it evolved); review asks focused, answerable questions.
 - queries: for EACH database (scopus, openalex, arxiv) write boolean queries expressing the same logic, in its own syntax:
@@ -151,7 +152,7 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study (co
 - When review is chosen: `quality` = 5 to 8 questions answerable with yes/partial/no about the reliability of one study
   (comparison fairness, measurement method, reporting, reproducibility); `extraction` = the data fields needed to answer the
   research questions, each a short name with units and conditions to record. Otherwise leave both empty.
-- `summary`: in Brazilian Portuguese, plain language, 4 to 7 short lines starting with "- ": what will be researched, what
+- `summary`: in the language the user wrote in, plain language, 4 to 7 short lines starting with "- ": what will be researched, what
   enters the review, what stays out, years if any. No acronyms without explanation, no query syntax. It must say the same as the
   English fields, adding nothing. Leave `summary_of` empty.
 - Do not prefix items with numbers or labels (the tool numbers them).
@@ -163,28 +164,28 @@ _ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 
 
 def arxiv_ref(ref: str) -> str | None:
-    """Identificador arXiv, se a referência for um (arXiv:..., link ou DOI do arXiv)."""
+    """arXiv identifier, if the reference is one (arXiv:..., link or arXiv DOI)."""
     m = _ARXIV.search(ref) if re.search(r"(?i)arxiv", ref) or _ARXIV.fullmatch(ref.strip()) else None
     return m.group(1) if m else None
 
 
 def cited(ref: str, text: str) -> bool:
-    """A referência está mesmo no texto do usuário? Compara arXiv ID, DOI ou título (ignorando pontuação e quebras)."""
+    """Is the reference really in the user's text? Compares arXiv ID, DOI or title (ignoring punctuation and breaks)."""
     if aid := arxiv_ref(ref):
         return aid in text
     doi = norm_doi(ref)
     if doi and doi.startswith("10."):
         return doi in text.lower()
     title = norm_title(ref)
-    flat = norm_title(re.sub(r"-\s*\n\s*", "", text))  # título quebrado com hífen num texto colado
-    # uma palavra solta apareceria em quase qualquer texto: não é um título
+    flat = norm_title(re.sub(r"-\s*\n\s*", "", text))  # title broken with a hyphen in pasted text
+    # a single word would appear in almost any text: it is not a title
     return len(title.split()) >= 2 and len(title) >= 8 and (title in flat or title.replace(" ", "") in flat.replace(" ", ""))
 
 
 def parse_methods(text: str) -> list[str]:
     bad = [m for m in text.lower().replace(" ", "").split(",") if m and m not in METHODS]
     if bad:
-        raise SystemExit(f"litsynth: método desconhecido: {', '.join(bad)} (use review, mapeamento, snowballing)")
+        raise SystemExit(f"litsynth: unknown method: {', '.join(bad)} (use review, mapping, snowballing)")
     return list(dict.fromkeys(METHODS[m] for m in text.lower().replace(" ", "").split(",") if m))
 
 
@@ -200,10 +201,10 @@ def latest(con, study: str) -> tuple[int, Protocol] | None:
 
 
 def revert(con, root: Path, study: str) -> int:
-    """Desfaz as edições não aprovadas: protocol.json volta a ser a última versão aprovada. Guarda o rascunho em protocol.json.bak."""
+    """Undoes unapproved edits: protocol.json goes back to the last approved version. Keeps the draft in protocol.json.bak."""
     cur = latest(con, study)
     if not cur:
-        raise SystemExit(f"litsynth: o estudo '{study}' não tem protocolo aprovado para restaurar.")
+        raise SystemExit(f"litsynth: the study '{study}' has no approved protocol to restore.")
     path = folder(root, study) / "protocol.json"
     if path.exists():
         path.with_name("protocol.json.bak").write_text(path.read_text())
@@ -214,17 +215,17 @@ def revert(con, root: Path, study: str) -> int:
 def require(con, study: str) -> Protocol:
     cur = latest(con, study)
     if not cur:
-        raise SystemExit(f"litsynth: o estudo '{study}' não tem protocolo aprovado (study new, depois study approve).")
+        raise SystemExit(f"litsynth: the study '{study}' has no approved protocol (study new, then study approve).")
     return cur[1]
 
 
 def user_text(request: str) -> str:
-    """Só o que o usuário escreveu: na conversa, as falas do Advisor não contam."""
+    """Only what the user wrote: in the conversation, the Advisor's lines do not count."""
     return re.sub(r"(?ms)^ASSISTANT:.*?(?=^USER:|\Z)", "", request)
 
 
 def apply_user_queries(p: "Protocol", bases: tuple[str, ...]) -> None:
-    """Troca as consultas pela string do usuário convertida por regra; onde não dá, fica a do Advisor, marcada."""
+    """Replaces the queries with the user's string converted by rule; where it cannot, the Advisor's one stays, marked."""
     if not p.user_queries:
         return
     sources = [s for s in bases if any(q.source == s for q in p.queries)] or list(bases)
@@ -239,13 +240,13 @@ def apply_user_queries(p: "Protocol", bases: tuple[str, ...]) -> None:
     p.queries = out
 
 
-SELECTION = ("selection_limit", "selection_weight", "priorities", "force_in", "force_out")  # só a pessoa define
+SELECTION = ("selection_limit", "selection_weight", "priorities", "force_in", "force_out")  # only the person sets
 
 
 def propose(root: Path, study: str, methods: list[str] | None, request: str, model: str, log=None,
             previous: "Protocol | None" = None) -> Path:
-    """`methods` None: o Advisor infere do texto. `previous`: o plano que está sendo ajustado (seus itens continuam válidos)."""
-    """Rascunho do Advisor em outputs/<estudo>/protocol.json (não aprova nada)."""
+    """`methods` None: the Advisor infers them from the text. `previous`: the plan being adjusted (its items remain valid)."""
+    """Advisor draft in outputs/<study>/protocol.json (approves nothing)."""
     bases = available()
     chosen = f"Methods chosen by the user: {methods}" if methods else "Methods: infer them from the user's text"
     p = chat_model(model, SYSTEM, f"{chosen}\nDatabases available (write queries ONLY for these): "
@@ -259,7 +260,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     p.year_from, p.year_to = p.year_from or None, p.year_to or None
     for name in ("research_questions", "inclusion", "exclusion", "quality", "extraction"):
         setattr(p, name, [re.sub(r"^\s*(?:[MR]Q|QA|[IEQF])\d+\s*[:.)-]\s*", "", t) for t in getattr(p, name)])
-    # na conversa, o que o Advisor escreveu não conta como informado pelo usuário
+    # in the conversation, what the Advisor wrote does not count as informed by the user
     said = user_text(request)
     asked = p.known_papers
     before = previous.known_papers if previous else []
@@ -272,7 +273,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
     if old and not mine and [(q.source, q.query) for q in p.queries] == [(q.source, q.query) for q in previous.queries]:
-        mine = old  # o ajuste não mexeu na busca
+        mine = old  # the adjustment did not touch the search
     p.user_queries = mine
     p.queries = [q.model_copy(update={"origin": ""}) for q in p.queries]
     apply_user_queries(p, bases)
@@ -285,16 +286,16 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
 
 
 def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[str]]:
-    """Congela outputs/<estudo>/protocol.json como nova versão. Devolve (versão, campos alterados)."""
+    """Freezes outputs/<study>/protocol.json as a new version. Returns (version, changed fields)."""
     path = folder(root, study) / "protocol.json"
     if not path.exists():
-        raise SystemExit(f"litsynth: {path} não existe; rode study new.")
+        raise SystemExit(f"litsynth: {path} does not exist; run study new.")
     try:
         p = Protocol.model_validate_json(path.read_text())
     except ValidationError as e:
-        raise SystemExit(f"litsynth: {path} inválido: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
     if p.problems():
-        raise SystemExit("litsynth: protocolo incompleto:\n  - " + "\n  - ".join(p.problems()))
+        raise SystemExit("litsynth: incomplete protocol:\n  - " + "\n  - ".join(p.problems()))
     cur = latest(con, study)
     changed = []
     if cur:
@@ -303,10 +304,10 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[st
         if not changed:
             return cur[0], []
         if not reason.strip():
-            raise SystemExit(f"litsynth: o protocolo já foi aprovado e mudou ({', '.join(changed)}); informe o motivo com --reason.")
+            raise SystemExit(f"litsynth: the protocol was already approved and changed ({', '.join(changed)}); give the reason with --reason.")
     version = cur[0] + 1 if cur else 1
     con.execute("INSERT INTO protocols(study,version,json,reason) VALUES(?,?,?,?)",
-                (study, version, p.model_dump_json(), reason.strip() or "versão inicial"))
+                (study, version, p.model_dump_json(), reason.strip() or "initial version"))
     con.commit()
     (folder(root, study) / "protocol.md").write_text(render(con, study))
     return version, changed
@@ -316,7 +317,7 @@ ROLES = ("candidate", "reviewer", "advisor")
 
 
 def pending_models(con, models: dict) -> list[tuple[str, str | None, str]]:
-    """[(papel, modelo registrado, modelo atual)] do que ainda não está no histórico."""
+    """[(role, recorded model, current model)] of what is not in the history yet."""
     out = []
     for role in ROLES:
         row = con.execute("SELECT new FROM model_changes WHERE role=? ORDER BY id DESC LIMIT 1", (role,)).fetchone()
@@ -341,7 +342,7 @@ def _model_changes(con) -> list[str]:
 
 
 def _single_assessor(con, study: str) -> list[str]:
-    """Quantas avaliações vigentes saíram de um modelo só (projeto sem revisor)."""
+    """How many current assessments came from a single model (project without a reviewer)."""
     out = []
     cur = latest(con, study)
     for phase, label in (("title", "Title and abstract"), ("fulltext", "Full-text")):
@@ -358,7 +359,7 @@ def _single_assessor(con, study: str) -> list[str]:
 
 
 def amendments(con, study: str) -> list[str]:
-    """O que mudou depois da primeira versão e afeta o conjunto de artigos, para as limitações dos relatórios."""
+    """What changed after the first version and affects the set of articles, for the limitations of the reports."""
     rows = con.execute("SELECT version, reason, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
     out = []
     for old, new in zip(rows, rows[1:]):
@@ -390,7 +391,7 @@ def amendments(con, study: str) -> list[str]:
 def render(con, study: str) -> str:
     rows = con.execute("SELECT version, reason, ts, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
     if not rows:
-        return "Nenhuma versão aprovada."
+        return "No approved version."
     p = Protocol.model_validate_json(rows[-1]["json"])
     L = [f"# Protocol: {study} (version {rows[-1]['version']})", "",
          *([f"> **PILOT RUN:** only the first {p.pilot} results of each query. Not a valid review.", ""] if p.pilot else []),

@@ -54,7 +54,7 @@ def test_resumo_desatualizado_nao_e_mostrado(tmp_path):
 def test_ajuda_mostra_so_o_principal(tmp_path, capsys):
     chat._help(None, [])
     short = capsys.readouterr().out
-    assert "/auto" in short and "/approve" not in short and "/help tudo" in short
+    assert "/auto" in short and "/approve" not in short and "/help all" in short
     chat._help(None, ["tudo"])
     assert "/approve" in capsys.readouterr().out
     assert [s[0] for s in chat.suggestions("/")][0] == "auto"

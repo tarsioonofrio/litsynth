@@ -197,7 +197,7 @@ def test_comandos_saida_pergunta_e_tab(tmp_path):
             box.text = "/clear"
             await pilot.press("enter")
             await until(pilot, lambda: app.asking)
-            assert "Apagar o histórico" in texts(app)
+            assert "Erase the conversation history" in texts(app)
             await pilot.press("enter")  # padrão: não
             await until(pilot, lambda: not app.busy)
             assert "antiga" in texts(app)

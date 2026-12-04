@@ -306,5 +306,5 @@ def test_amostra_cobre_artigos_novos(tmp_path):
 def test_protocolo_por_metodo(tmp_path):
     assert "quality" in " ".join(make(quality=[]).problems())
     assert not make(methods=["snowballing"], queries=[], research_questions=[]).problems()
-    assert "consultas" in " ".join(make(queries=[], known_papers=[]).problems())
+    assert "database queries" in " ".join(make(queries=[], known_papers=[]).problems())
     assert ET.fromstring(charts.bubbles("a & b", ["<x>"], ["y"], {("<x>", "y"): 3})) is not None

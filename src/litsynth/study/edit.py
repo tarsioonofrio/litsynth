@@ -1,7 +1,7 @@
-"""`study set`: muda qualquer campo do protocol.json e do facets.json de um estudo, com validação, versão e motivo.
+"""`study set`: changes any field of a study's protocol.json and facets.json, with validation, version and reason.
 
-É a única porta de edição pelo chat: a pessoa digita, ou confirma uma proposta do Advisor depois de ver o antes e depois.
-`litsynth.toml` e `.env` (credenciais, endereços, modelos) ficam de fora.
+It is the only editing door through the chat: the person types, or confirms an Advisor proposal after seeing before and after.
+`litsynth.toml` and `.env` (credentials, addresses, models) are left out.
 """
 import json
 import re
@@ -17,24 +17,24 @@ ALIASES = {"metodos": "methods", "métodos": "methods", "volume": "checkpoint", 
            "inclusão": "inclusion", "exclusao": "exclusion", "exclusão": "exclusion", "consultas": "queries",
            "conhecidos": "known_papers", "qualidade": "quality", "extracao": "extraction", "extração": "extraction",
            "prioridades": "priorities", "facetas": "facets", "cruzamentos": "crosses", "alcance": "mapping_scope",
-           "leitura": "mapping_reading"}
-FACET_FILE = ("facets", "crosses")  # campos do facets.json; os demais são do protocol.json
-HIDDEN = ("summary", "summary_of")  # escritos pelo programa
-INTS, DICTS = ("force_in", "force_out"), ("queries", "facets")  # tipo dos itens destas listas (as outras são de texto)
+           "leitura": "mapping_reading", "scope": "mapping_scope", "reading": "mapping_reading"}
+FACET_FILE = ("facets", "crosses")  # fields of facets.json; the others are from protocol.json
+HIDDEN = ("summary", "summary_of")  # written by the program
+INTS, DICTS = ("force_in", "force_out"), ("queries", "facets")  # item type of these lists (the others are text)
 YEARS = ("year_from", "year_to")
 STUDY = re.compile(r"[\w-]+")
-USAGE = ("use study set CAMPO VALOR (ex.: set anos 2024; set metodos review,mapping; set inclusao.2 texto; set exclusao.+ texto; "
-         "set exclusao.3 -). study set mostra os campos.")
+USAGE = ("use study set FIELD VALUE (e.g. set years 2024; set methods review,mapping; set inclusion.2 text; set exclusion.+ text; "
+         "set exclusion.3 -). study set shows the fields.")
 
 
 class Change(NamedTuple):
     path: Path
-    new: object  # Protocol ou Scheme já validado
-    approved: bool  # já há versão aprovada: a mudança vira outra versão
+    new: object  # Protocol or Scheme already validated
+    approved: bool  # there is an approved version: the change becomes another version
     field: str
     before: str
     after: str
-    what: str  # entra no motivo da versão
+    what: str  # goes into the version reason
     warnings: list[str]
 
 
@@ -45,7 +45,7 @@ def _unquote(s: str) -> str:
 
 
 def words(line: str) -> list[str]:
-    """Argumentos de `/study set ...` no chat, com o valor literal (as aspas das consultas não se perdem)."""
+    """Arguments of `/study set ...` in the chat, with the literal value (the quotes of queries are not lost)."""
     rest = re.sub(r"^/study\s+set\b", "", line).strip()
     option = r"--(study|reason)(?:\s+|=)(\"[^\"]*\"|'[^']*'|[^\s\"']+)"
     options: list[str] = []
@@ -61,7 +61,7 @@ def _where(field: str) -> list[str]:
     head = ALIASES.get(parts[0].lower(), parts[0].lower())
     known = [k for k in protocol.Protocol.model_fields if k not in HIDDEN]
     if head not in (*known, *FACET_FILE):
-        raise SystemExit(f"litsynth: campo desconhecido: {parts[0]}. Campos: anos, {', '.join([*known, *FACET_FILE])}.")
+        raise SystemExit(f"litsynth: unknown field: {parts[0]}. Fields: years, {', '.join([*known, *FACET_FILE])}.")
     return [head, *parts[1:]]
 
 
@@ -75,27 +75,27 @@ def _index(node, seg: str, where: str):
         named = [i for i, x in enumerate(node) if isinstance(x, dict) and str(x.get("name", "")).lower() == seg.lower()]
         if named:
             return named[0]
-    raise SystemExit(f"litsynth: {where}.{seg} não existe" + (f" (itens de 1 a {len(node)})" if isinstance(node, list) else "") + ".")
+    raise SystemExit(f"litsynth: {where}.{seg} does not exist" + (f" (items 1 to {len(node)})" if isinstance(node, list) else "") + ".")
 
 
 def _json(value: str, where: str):
     try:
         return json.loads(value)
     except json.JSONDecodeError as e:
-        raise SystemExit(f"litsynth: {where} pede JSON válido ({e.msg}, posição {e.pos}).") from e
+        raise SystemExit(f"litsynth: {where} needs valid JSON ({e.msg}, position {e.pos}).") from e
 
 
 def _item(name: str, value: str):
     if name == "methods":
         got = protocol.parse_methods(value)
         if len(got) != 1:
-            raise SystemExit("litsynth: acrescente um método por vez (review, mapping ou snowballing).")
+            raise SystemExit("litsynth: add one method at a time (review, mapping or snowballing).")
         return got[0]
     if name in DICTS:
         return _json(value, name)
     if name in INTS:
         if not value.isdigit():
-            raise SystemExit(f"litsynth: {name} recebe números de artigos.")
+            raise SystemExit(f"litsynth: {name} takes article numbers.")
         return int(value)
     return value
 
@@ -110,30 +110,31 @@ def _convert(name: str, current, value: str):
             return protocol.parse_methods(value)
         if name in INTS:
             return [_item(name, x) for x in value.replace(" ", "").split(",") if x]
-        raise SystemExit(f"litsynth: {name} é uma lista: use {name}.+ TEXTO, {name}.2 TEXTO, {name}.2 - ou uma lista JSON.")
+        raise SystemExit(f"litsynth: {name} is a list: use {name}.+ TEXT, {name}.2 TEXT, {name}.2 - or a JSON list.")
     if isinstance(current, dict):
         return _json(value, name)
     if isinstance(current, bool):
-        got = {"sim": True, "s": True, "true": True, "nao": False, "não": False, "n": False, "false": False}.get(value.lower())
+        got = {"yes": True, "y": True, "sim": True, "s": True, "true": True,
+               "no": False, "n": False, "nao": False, "não": False, "false": False}.get(value.lower())
         if got is None:
-            raise SystemExit(f"litsynth: {name} recebe sim ou nao.")
+            raise SystemExit(f"litsynth: {name} takes yes or no.")
         return got
     if isinstance(current, str):
         return value
-    if name in YEARS and value.lower() in ("todos", "-"):
+    if name in YEARS and value.lower() in ("all", "todos", "-"):
         return None
     try:
         return int(value) if current is None or isinstance(current, int) else float(value)
     except ValueError as e:
-        raise SystemExit(f"litsynth: {name} recebe um número.") from e
+        raise SystemExit(f"litsynth: {name} takes a number.") from e
 
 
 def _years(value: str) -> tuple[int | None, int | None]:
     value = value.lower()
     m = re.fullmatch(r"(\d{4})(?:-(\d{4})?)?", value)
     first, last = (int(x) if x else None for x in m.groups()) if m else (None, None)
-    if (value != "todos" and not m) or (first and first < 1900) or (first and last and last < first):
-        raise SystemExit("litsynth: use um ano (2024 = de 2024 em diante), um intervalo (2024-2026) ou todos")
+    if (value not in ("all", "todos") and not m) or (first and first < 1900) or (first and last and last < first):
+        raise SystemExit("litsynth: use a year (2024 = from 2024 on), a range (2024-2026) or all")
     return first, last
 
 
@@ -141,10 +142,10 @@ def _show(v) -> str:
     if isinstance(v, list):
         if all(isinstance(x, str) and len(x) < 20 for x in v) and v:
             return ", ".join(v)
-        return "".join(f"\n  {i}. {_show(x)}" for i, x in enumerate(v, 1)) or "(vazio)"
+        return "".join(f"\n  {i}. {_show(x)}" for i, x in enumerate(v, 1)) or "(empty)"
     if isinstance(v, dict):
         return json.dumps(v, ensure_ascii=False)
-    return "(vazio)" if v in (None, "") else str(v)
+    return "(empty)" if v in (None, "") else str(v)
 
 
 def _short(v) -> str:
@@ -153,26 +154,26 @@ def _short(v) -> str:
 
 
 def _edit(data: dict, parts: list[str], value: str) -> tuple[str, str, str, str]:
-    """Muda `data` no lugar. Devolve (campo, antes, depois, o que mudou)."""
+    """Changes `data` in place. Returns (field, before, after, what changed)."""
     shown = ".".join(parts)
     node = data
     for n, seg in enumerate(parts[:-1]):
-        node = node[_index(node, seg, ".".join(parts[:n]) or "arquivo")]
+        node = node[_index(node, seg, ".".join(parts[:n]) or "file")]
     last = parts[-1]
     if last == "+":
         if not isinstance(node, list):
-            raise SystemExit(f"litsynth: {'.'.join(parts[:-1])} não é uma lista.")
+            raise SystemExit(f"litsynth: {'.'.join(parts[:-1])} is not a list.")
         item = _item(parts[-2], value)
         before = _show(node)
         node.append(item)
         field = ".".join(parts[:-1])
         return field, before, _show(node), f"added to {field}: {_short(item)}"
-    key = _index(node, last, ".".join(parts[:-1]) or "arquivo")
+    key = _index(node, last, ".".join(parts[:-1]) or "file")
     old = node[key]
     if isinstance(node, list):
         if value == "-":
             del node[key]
-            return shown, _show(old), "(removido)", f"removed from {'.'.join(parts[:-1])}: {_short(old)}"
+            return shown, _show(old), "(removed)", f"removed from {'.'.join(parts[:-1])}: {_short(old)}"
         new = _item(parts[-2], value)
     else:
         new = _convert(key, old, value)
@@ -181,7 +182,7 @@ def _edit(data: dict, parts: list[str], value: str) -> tuple[str, str, str, str]
 
 
 def lost_decisions(con, study: str, base, new) -> int:
-    """Quantas decisões de triagem deixam de valer: mudar a pergunta, as perguntas de pesquisa, a inclusão ou a exclusão refaz a triagem."""
+    """How many screening decisions stop being valid: changing the question, research questions, inclusion or exclusion redoes screening."""
     if new.criteria_hash() == base.criteria_hash():
         return 0
     return _has(con, "SELECT count(*) FROM decisions WHERE study=? AND phase IN ('title','fulltext')", study) or \
@@ -194,7 +195,7 @@ def changed_fields(base, new) -> list[str]:
 
 
 def criteria_changes(base, new) -> list[str]:
-    """Quais campos de critério mudaram, para a pessoa ver o que refaz a triagem."""
+    """Which criteria fields changed, so the person sees what redoes the screening."""
     return [f for f in ("question", "research_questions", "inclusion", "exclusion") if getattr(base, f) != getattr(new, f)]
 
 
@@ -205,35 +206,35 @@ def _has(con, sql: str, *args) -> int:
 def _plan_facets(con, root: Path, study: str, parts: list[str], value: str) -> Change:
     path = root / "outputs" / study / "facets.json"
     if not path.exists():
-        raise SystemExit(f"litsynth: {path} não existe; rode study facets.")
+        raise SystemExit(f"litsynth: {path} does not exist; run study facets.")
     try:
         draft = mapping.Scheme.model_validate_json(path.read_text())
     except ValidationError as e:
-        raise SystemExit(f"litsynth: {path} inválido: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
     row = con.execute("SELECT json FROM schemes WHERE study=? ORDER BY version DESC LIMIT 1", (study,)).fetchone()
     if row and mapping.Scheme.model_validate_json(row[0]) != draft:
-        raise SystemExit(f"litsynth: {path} tem edições não aprovadas; aprove-as (study facets approve --reason) ou desfaça antes")
+        raise SystemExit(f"litsynth: {path} has unapproved edits; approve them (study facets approve --reason) or undo them first")
     data = draft.model_dump()
     field, before, after, what = _edit(data, parts, value)
     try:
         new = mapping.Scheme.model_validate(data)
     except ValidationError as e:
-        raise SystemExit(f"litsynth: valor inválido para {field}: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid value for {field}: {str(e)[:400]}") from e
     if new.problems():
-        raise SystemExit("litsynth: a mudança deixaria o esquema com problemas:\n  - " + "\n  - ".join(new.problems()))
+        raise SystemExit("litsynth: the change would leave the scheme with problems:\n  - " + "\n  - ".join(new.problems()))
     warnings = []
     if row and new.version() != draft.version() and _has(con, "SELECT count(*) FROM answers WHERE study=? AND kind='classification'", study):
-        warnings.append("com outras categorias, a classificação dos artigos teria de ser refeita.")
+        warnings.append("with other categories, the classification of the articles would have to be redone.")
     return Change(path, new, bool(row), field, before, after, what, warnings if new != draft else [])
 
 
 def plan(con, root: Path, study: str, field: str, value: str) -> Change:
-    """Valida a mudança sem gravar nada."""
+    """Validates the change without writing anything."""
     if not STUDY.fullmatch(study):
-        raise SystemExit(f"litsynth: nome de estudo inválido: {study!r}")
+        raise SystemExit(f"litsynth: invalid study name: {study!r}")
     value = value.strip()
-    years = field.lower() == "anos"
-    parts = ["anos"] if years else _where(field)
+    years = field.lower() in ("years", "anos")
+    parts = ["years"] if years else _where(field)
     if parts[0] in FACET_FILE:
         return _plan_facets(con, root, study, parts, value)
     path = root / "outputs" / study / "protocol.json"
@@ -242,7 +243,7 @@ def plan(con, root: Path, study: str, field: str, value: str) -> Change:
         draft = protocol.Protocol.model_validate_json(path.read_text()) if path.exists() else None
     except ValidationError as e:
         if not cur:
-            raise SystemExit(f"litsynth: {path} inválido: {str(e)[:400]}") from e
+            raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
         draft = False
     if not cur and not draft:
         protocol.require(con, study)
@@ -250,67 +251,67 @@ def plan(con, root: Path, study: str, field: str, value: str) -> Change:
     data = base.model_dump()
     if years:
         first, last = _years(value)
-        before = f"{base.year_from or 'qualquer'} a {base.year_to or 'qualquer'}"
+        before = f"{base.year_from or 'any'} to {base.year_to or 'any'}"
         data |= {"year_from": first, "year_to": last}
-        field, after = "anos", f"{first or 'qualquer'} a {last or 'qualquer'}"
+        field, after = "years", f"{first or 'any'} to {last or 'any'}"
         what = f"publication years set to {first or 'any'} to {last or 'any'}"
     else:
         field, before, after, what = _edit(data, parts, value)
     try:
         new = protocol.Protocol.model_validate(data)
     except ValidationError as e:
-        raise SystemExit(f"litsynth: valor inválido para {field}: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid value for {field}: {str(e)[:400]}") from e
     if cur and draft is not None and draft not in (base, new):
-        raise SystemExit(f"litsynth: {path} tem edições não aprovadas; aprove-as (study approve --reason) ou desfaça antes")
+        raise SystemExit(f"litsynth: {path} has unapproved edits; approve them (study approve --reason) or undo them first")
     if cur and new.problems():
-        raise SystemExit("litsynth: a mudança deixaria o protocolo incompleto:\n  - " + "\n  - ".join(new.problems()))
+        raise SystemExit("litsynth: the change would leave the protocol incomplete:\n  - " + "\n  - ".join(new.problems()))
     if new.queries != base.queries and protocol.missing_key(new):
         raise SystemExit(f"litsynth: {protocol.NO_SCOPUS}.")
     warnings = []
     if cur and new != base:
         if decided := lost_decisions(con, study, base, new):
-            warnings.append(f"as {decided} decisões de triagem registradas deixam de valer para os novos critérios: a triagem seria "
-                            "refeita (voltar ao valor anterior as recupera).")
+            warnings.append(f"the {decided} recorded screening decisions stop being valid for the new criteria: screening would be "
+                            "redone (going back to the previous value recovers them).")
         if (new.quality, new.extraction) != (base.quality, base.extraction) and _has(
                 con, "SELECT count(*) FROM answers WHERE study=? AND kind IN ('quality','extraction')", study):
-            warnings.append("a avaliação de qualidade ou a extração alterada teria de ser refeita.")
+            warnings.append("the changed quality assessment or extraction would have to be redone.")
         if _has(con, "SELECT count(*) FROM meta WHERE key IN (?,?)", f"report:{study}:slr", f"report:{study}:mapping"):
-            warnings.append("os relatórios já escritos passam a contar como desatualizados: o /auto vai querer refazê-los.")
+            warnings.append("the reports already written now count as outdated: /auto will want to redo them.")
     return Change(path, new, bool(cur), field, before, after, what, warnings)
 
 
 def preview(change: Change) -> str:
-    return "\n".join([f"  {change.field}", f"    antes:  {change.before}".replace("\n  ", "\n      "),
-                      f"    depois: {change.after}".replace("\n  ", "\n      "), *(f"  Atenção: {w}" for w in change.warnings)])
+    return "\n".join([f"  {change.field}", f"    before: {change.before}".replace("\n  ", "\n      "),
+                      f"    after:  {change.after}".replace("\n  ", "\n      "), *(f"  Warning: {w}" for w in change.warnings)])
 
 
 def apply(con, root: Path, study: str, field: str, value: str, reason: str = "") -> str:
-    """Grava a mudança; com versão já aprovada, cria a próxima com o motivo no histórico."""
+    """Writes the change; with an already approved version, creates the next one with the reason in the history."""
     c = plan(con, root, study, field, value)
     facets = isinstance(c.new, mapping.Scheme)
     if c.approved:
         old = mapping.scheme(con, study) if facets else protocol.require(con, study)
         if c.new == old:
-            return "Já está assim; nada mudou."
+            return "It is already like this; nothing changed."
     c.path.write_text(c.new.model_dump_json(indent=2))
-    warned = "".join(f"\n  Atenção: {w}" for w in c.warnings)
+    warned = "".join(f"\n  Warning: {w}" for w in c.warnings)
     if not c.approved:
-        return f"Rascunho alterado ({c.what}). " + ("Revise e rode study facets approve." if facets else
-                                                    "Ainda não foi aprovado: o /auto pede a aprovação.") + warned
+        return f"Draft changed ({c.what}). " + ("Review it and run study facets approve." if facets else
+                                                    "It is not approved yet: /auto asks for approval.") + warned
     screened = not facets and _has(con, "SELECT count(*) FROM decisions WHERE study=?", study)
     why = f"{protocol.POST_HOC + ' (after screening)' if screened else 'Changed'} by the author: {c.what}"
     why += f" ({reason.strip()})" if reason.strip() else ""
     if facets:
         number, _ = mapping.approve(con, root, study, why)
-        return f"Facetas v{number}: {c.what}.{warned}"
+        return f"Facets v{number}: {c.what}.{warned}"
     number, _ = protocol.approve(con, root, study, why)
-    return f"Protocolo v{number}: {c.what}.{warned}"
+    return f"Protocol v{number}: {c.what}.{warned}"
 
 
 def show(con, root: Path, study: str, field: str | None = None) -> str:
-    """Os campos e valores atuais (listas numeradas a partir de 1)."""
+    """The current fields and values (lists numbered from 1)."""
     if not STUDY.fullmatch(study):
-        raise SystemExit(f"litsynth: nome de estudo inválido: {study!r}")
+        raise SystemExit(f"litsynth: invalid study name: {study!r}")
     data: dict = {}
     cur = protocol.latest(con, study)
     path = root / "outputs" / study / "protocol.json"
@@ -321,14 +322,14 @@ def show(con, root: Path, study: str, field: str | None = None) -> str:
         if facets.exists():
             data |= mapping.Scheme.model_validate_json(facets.read_text()).model_dump()
     except ValidationError as e:
-        raise SystemExit(f"litsynth: arquivo do estudo inválido: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid study file: {str(e)[:400]}") from e
     if not data:
         protocol.require(con, study)
     if field:
-        parts = ["year_from"] if field.lower() == "anos" else _where(field)
+        parts = ["year_from"] if field.lower() in ("years", "anos") else _where(field)
         node = data
         for n, seg in enumerate(parts):
-            node = node[_index(node, seg, ".".join(parts[:n]) or "arquivo")]
+            node = node[_index(node, seg, ".".join(parts[:n]) or "file")]
         return f"{'.'.join(parts)}: {_show(node)}"
-    return "\n".join([f"Campos do estudo '{study}' (mude com study set CAMPO VALOR):",
+    return "\n".join([f"Fields of the study '{study}' (change with study set FIELD VALUE):",
                       *(f"{k}: {_show(v)}" for k, v in data.items()), "", USAGE])

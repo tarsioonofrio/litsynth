@@ -26,7 +26,7 @@ def test_muda_qualquer_campo_e_grava_versao_com_motivo(tmp_path, monkeypatch):
     assert len(do("exclusion.+", "Another one").exclusion) == n + 1
     assert len(do(f"exclusao.{n + 1}", "-").exclusion) == n
     assert do("picoc.context", "edge").picoc.context == "edge"
-    assert edit.apply(con, tmp_path, "main", "volume", "7").startswith("Já está assim")
+    assert edit.apply(con, tmp_path, "main", "volume", "7").startswith("It is already like this")
     saved = protocol.Protocol.model_validate_json((tmp_path / "outputs" / "main" / "protocol.json").read_text())
     assert saved == protocol.require(con, "main")
 
@@ -45,7 +45,7 @@ def test_recusa_sem_gravar_nada(tmp_path, monkeypatch):
     assert not (tmp_path / "fora").exists()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(p.model_copy(update={"question": "edited by hand"}).model_dump_json())
-    with pytest.raises(SystemExit, match="não aprovadas"):
+    with pytest.raises(SystemExit, match="unapproved edits"):
         edit.apply(con, tmp_path, "main", "volume", "9")
 
 
@@ -60,7 +60,7 @@ def test_no_chat_as_aspas_sao_literais_e_a_proposta_mostra_antes_e_depois(tmp_pa
     capsys.readouterr()
     chat.offer(c, "Feito assim.\n\n**PROPOSTA: /study set volume 11**")
     out = capsys.readouterr().out
-    assert "antes:" in out and "depois: 11" in out and protocol.require(con, "main").checkpoint == 11
+    assert "before:" in out and "after:  11" in out and protocol.require(con, "main").checkpoint == 11
     assert "checkpoint: 11" in chat._system(con, {"name": "x"}, tmp_path)
 
 
@@ -68,10 +68,10 @@ def test_facetas_viram_versao_nova_quando_ja_aprovadas(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     path = mapping.draft_path(tmp_path, "main")
     path.write_text(mapping.Scheme(facets=[mapping.Facet(name="Platform", categories=["FPGA", "ASIC"])]).model_dump_json())
-    assert "Rascunho" in edit.apply(con, tmp_path, "main", "facetas.1.categories.+", "PIM")
+    assert "Draft changed" in edit.apply(con, tmp_path, "main", "facetas.1.categories.+", "PIM")
     assert not con.execute("SELECT 1 FROM schemes").fetchone()
     mapping.approve(con, tmp_path, "main")
-    assert edit.apply(con, tmp_path, "main", "facetas.platform.categories.1", "FPGA board").startswith("Facetas v2")
+    assert edit.apply(con, tmp_path, "main", "facetas.platform.categories.1", "FPGA board").startswith("Facets v2")
     assert mapping.scheme(con, "main").facets[0].categories == ["FPGA board", "ASIC", "PIM"]
     with pytest.raises(SystemExit):
         edit.apply(con, tmp_path, "main", "facetas.1.categories", '["only"]')
@@ -86,8 +86,8 @@ def test_comandos_colados_rodam_um_por_linha_e_param_no_erro(tmp_path, monkeypat
     assert got.checkpoint == 5 and got.deep_limit == 3
     capsys.readouterr()
     chat._handle(c, "/study set volume errado\n/study set detalhe 9")
-    assert protocol.require(con, "main").deep_limit == 3 and "Não executei os seguintes" in capsys.readouterr().out
+    assert protocol.require(con, "main").deep_limit == 3 and "The following were not executed" in capsys.readouterr().out
     ran: list[list[str]] = []
     monkeypatch.setattr(commands, "run", lambda con, root, cfg, args, *a: ran.append(args))
     chat._handle(c, "/study facets\n/study facets approve\n/study classify")
-    assert ran == [["facets"]] and "Parei antes de aprovar" in capsys.readouterr().out
+    assert ran == [["facets"]] and "I stopped before approving" in capsys.readouterr().out

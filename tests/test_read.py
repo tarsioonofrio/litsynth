@@ -50,6 +50,6 @@ def test_comando_no_chat(tmp_path, monkeypatch, capsys):
     chat._handle(c, "/read notas.md resuma em uma frase")
     assert asked[0].endswith("resuma em uma frase") and "conteúdo das notas" in asked[0]
     chat._handle(c, "/read .env")
-    assert "Não li" in capsys.readouterr().out and len(c.history()) == 1
+    assert "Not read" in capsys.readouterr().out and len(c.history()) == 1
     monkeypatch.chdir(root)
-    assert ("notas.md", 3, "arquivo") in chat.suggestions("/read not")
+    assert ("notas.md", 3, "file") in chat.suggestions("/read not")

@@ -37,13 +37,13 @@ def fake_pages(monkeypatch, totals):
 
 def test_protocolo_congela_e_exige_motivo(tmp_path):
     con = connect(tmp_path / "x.db")
-    with pytest.raises(SystemExit, match="incompleto"):
+    with pytest.raises(SystemExit, match="incomplete"):
         approve(con, tmp_path, make(inclusion=[], queries=[{"source": "arxiv", "query": "(softmax"}]))
     with pytest.raises(SystemExit, match="PICOC|picoc"):
         approve(con, tmp_path, make(methods=["review"]))
     assert approve(con, tmp_path, make()) == (1, [])
     assert approve(con, tmp_path, make()) == (1, [])
-    with pytest.raises(SystemExit, match="motivo"):
+    with pytest.raises(SystemExit, match="reason"):
         approve(con, tmp_path, make(exclusion=["Other."]))
     assert approve(con, tmp_path, make(exclusion=["Other."]), "piloto mostrou ruído") == (2, ["exclusion"])
     assert "piloto mostrou ruído" in protocol.render(con, "main")
@@ -147,7 +147,7 @@ def test_comando_com_argumento_errado_nao_derruba(tmp_path):
     con = connect(tmp_path / "x.db")
     with pytest.raises(SystemExit, match="invalid choice"):
         commands.run(con, tmp_path, {}, ["bogus"])
-    with pytest.raises(SystemExit, match="protocolo aprovado"):
+    with pytest.raises(SystemExit, match="approved protocol"):
         commands.run(con, tmp_path, {}, ["search"])
 
 
