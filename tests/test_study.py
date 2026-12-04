@@ -67,7 +67,7 @@ def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
     res = search.run_queries(con, tmp_path / "cache", "main", p, said.append)
     assert res == {"consultas_completas": 2, "com_problema": 1} and any("50 results > 20" in s for s in said)
     assert len(search.records(con, "main", p)) == 10
-    with pytest.raises(SystemExit, match="incompleta"):
+    with pytest.raises(SystemExit, match="incomplete"):
         screen.screen(con, "main", p, "title", {})
     assert search.known_found(con, "main", p) == [("Paper 1", True), ("10.1/nowhere", False)]
     fake_pages(monkeypatch, {"scopus": 10, "openalex": 6, "arxiv": 5})
@@ -116,12 +116,12 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
     assert len(calls) == n and not con.execute("SELECT 1 FROM decisions WHERE candidate_id=999").fetchone()
     assert 0 < screen.kappa([("include", "include"), ("exclude", "exclude"), ("exclude", "include")]) < 1
 
-    with pytest.raises(SystemExit, match="amostra"):
+    with pytest.raises(SystemExit, match="sample"):
         screen.screen(con, "main", p, "fulltext", models, lambda *a: None)
     path = screen.draw_sample(con, tmp_path, "main", "title", p)
     table = list(csv.reader(path.open()))
     assert len(table) - 1 >= 4 and "desempate" not in path.read_text() and 1 in [int(r[0]) for r in table[1:]]
-    with pytest.raises(SystemExit, match="faltam respostas"):
+    with pytest.raises(SystemExit, match="missing valid answers"):
         screen.check_sample(con, "main", "title", p, path)
     truth = {c: screen.decisions(con, "main", "title", p.criteria_hash())[c]["final"]["decision"] for c in ids}
     with path.open("w", newline="") as fh:  # como uma planilha em pt-BR salvaria

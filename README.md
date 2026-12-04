@@ -583,7 +583,7 @@ PDF download there are no questions: `Ctrl+C` pauses and the state stays saved p
 
 **PDF download.** Each failure costs minutes (anti-robot pages, timeouts), so what already has a row in `pdfs` is not retried
 without `study fetch --force`; 5 failures in a row from the same DOI prefix (publisher) close that publisher for the round; the
-ones that are missing go to `pdfs_faltando.csv` so you can download them by hand into `inbox/` as `<id>.pdf`.
+ones that are missing go to `missing_pdfs.csv` so you can download them by hand into `inbox/` as `<id>.pdf`.
 
 To redo or control a specific step there is `litsynth study` (or `/study`), described next.
 

@@ -82,7 +82,7 @@ def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
 
     monkeypatch.setattr(snowball, "SOURCES", {"a": source("a"), "b": source("b")})
     quiet = lambda *a: None  # noqa: E731
-    with pytest.raises(SystemExit, match="sem triagem"):
+    with pytest.raises(SystemExit, match="without .* screening"):
         snowball.iterate(con, "main", p, say=quiet)  # o conjunto inicial também é triado
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, quiet)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
@@ -98,7 +98,7 @@ def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
     assert fill(con, tmp_path, p, "title").name == "sample_title_it1.csv" and not screen.unchecked(con, "main", "title", p)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
     assert res["iteracao"] == 2 and res["expandidos"] == 2 and res["artigos_novos"] == 0
-    assert "saturado" in snowball.iterate(con, "main", p, from_title=True, say=quiet)["situacao"]
+    assert "saturated" in snowball.iterate(con, "main", p, from_title=True, say=quiet)["situacao"]
     rows = snowball.table(con, "main", p)
     assert [r["new"] for r in rows] == [1, 3, 0] and rows[1]["included"] == 2 and rows[2]["expanded"] == 2
     text = flow.write_flow(con, tmp_path, "main", p).read_text()
@@ -117,7 +117,7 @@ def test_falha_aceita_vira_lacuna(tmp_path, monkeypatch):
     snowball.start_set(con, "main", p, lambda *a: None)
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, lambda *a: None)
     res = snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None, accept_failures=True)
-    assert "falhas" not in res and "saturado" in snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None)["situacao"]
+    assert "falhas" not in res and "saturated" in snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None)["situacao"]
     assert con.execute("SELECT count(*) FROM snow_runs WHERE note='falha aceita pelo usuário'").fetchone()[0] == 2
 
 
@@ -150,7 +150,7 @@ def test_analise_exige_triagem_completa(tmp_path, monkeypatch):
     con.execute("INSERT INTO candidates(id,title,year,source) VALUES(9,'Late snowball paper',2024,'x')")
     con.execute("INSERT INTO snow_links VALUES((SELECT max(id) FROM snow_runs),9)")
     for fn in (lambda: slr.studies(con, "main", p), lambda: mapping.propose(con, tmp_path, "main", p, models)):
-        with pytest.raises(SystemExit, match="sem decisão na fase 'title'"):
+        with pytest.raises(SystemExit, match="without a decision in the phase 'title'"):
             fn()
 
 
@@ -176,7 +176,7 @@ def test_mapeamento(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mapping, "chat_model", model)
     quiet = lambda *a: None  # noqa: E731
-    with pytest.raises(SystemExit, match="facetas"):
+    with pytest.raises(SystemExit, match="facets"):
         mapping.classify(con, "main", p, models, quiet)
     mapping.propose(con, tmp_path, "main", p, models, quiet)
     assert mapping.approve(con, tmp_path, "main")[0] == 1
@@ -195,7 +195,7 @@ def test_mapeamento(tmp_path, monkeypatch):
         [table[0]] + [[r[0], r[1], "não" if n == 0 else "sim", *r[3:]] for n, r in enumerate(table[1:])])
     r = answers.check(con, tmp_path, "main", "classification", scheme.version(), p)
     assert r["errors"] == 1 and r["n"] == 4 and not r["passed"]
-    with pytest.raises(SystemExit, match="motivo"):
+    with pytest.raises(SystemExit, match="reason"):
         (path.parent / "facets.json").write_text(scheme.model_copy(update={"facets": scheme.facets[:1], "crosses": []}).model_dump_json())
         mapping.approve(con, tmp_path, "main")
 

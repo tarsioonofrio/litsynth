@@ -1,4 +1,4 @@
-"""Triagem em duas fases (título/resumo e texto completo): dois modelos independentes, o Advisor desempata; amostra humana."""
+"""Two-phase screening (title/abstract and full text): two independent models, the Advisor breaks ties; human sample."""
 import csv
 import json
 import math
@@ -18,7 +18,7 @@ from .search import records, runs
 
 PHASES = ("title", "fulltext")
 BATCH, WORKERS = 10, 4
-SINGLE = "único"  # decisão final de um só avaliador (projeto sem revisor): regra do código
+SINGLE = "único"  # final decision of a single assessor (project without reviewer): rule of the code
 
 
 class Vote(BaseModel):
@@ -77,13 +77,13 @@ def decisions(con, study: str, phase: str, crit: str) -> dict[int, dict[str, dic
 
 
 def eligible(con, study: str, phase: str, p: Protocol) -> list:
-    """Título: registros da busca no intervalo de anos. Texto completo: os incluídos no título que têm PDF."""
+    """Title: search records within the year range. Full text: those included by title that have a PDF."""
     rows = [r for r in records(con, study, p) if in_years(p, r["year"])]
     if phase == "title":
         return rows
     from .select import deferred
     title = decisions(con, study, "title", p.criteria_hash())
-    # não priorizado e ainda sem leitura: não é lido (quem já foi julgado continua no registro)
+    # not prioritized and not read yet: it is not read (whoever was already judged stays in the record)
     skip = deferred(con, study, p) - {c for c, v in decisions(con, study, "fulltext", p.criteria_hash()).items() if "final" in v}
     with_pdf = {r[0]: r[1] for r in con.execute("SELECT candidate_id, path FROM pdfs WHERE status='ok'")}
     return [dict(r) | {"pdf_path": with_pdf[r["id"]]} for r in rows
@@ -91,7 +91,7 @@ def eligible(con, study: str, phase: str, p: Protocol) -> list:
 
 
 def _save(con, study, phase, crit, cid, role, model, v, quote_ok=None) -> None:
-    calls = None if model in ("acordo", SINGLE) else record.attached()  # regras do código, não respostas de um modelo
+    calls = None if model in ("acordo", SINGLE) else record.attached()  # rules of the code, not answers of a model
     con.execute("INSERT OR REPLACE INTO decisions(study,phase,crit,candidate_id,role,model,decision,criterion,reason,quote,quote_ok,calls) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (study, phase, crit, cid, role, model, v.decision, v.criterion, v.reason,
                                                     getattr(v, "quote", None), quote_ok, calls))
@@ -111,7 +111,7 @@ def _paper(r) -> tuple[str, list[str], str | None]:
 
 
 def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
-    """Roda `work(job)` em paralelo; grava no processo principal. Devolve quantos falharam."""
+    """Runs `work(job)` in parallel; records in the main process. Returns how many failed."""
     errors = 0
 
     def tracked(job):
@@ -128,25 +128,25 @@ def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
             except backends.QuotaExhausted as e:
                 obs.error("study.screen", e, label=label)
                 raise SystemExit(f"litsynth: {e}") from e
-            except Exception as e:  # noqa: BLE001  (um lote com falha não derruba os outros; fica pendente)
+            except Exception as e:  # noqa: BLE001  (one failed batch does not bring down the others; it stays pending)
                 errors += 1
                 obs.error("study.screen", e, label=label)
-                say(f"  {label}: ERRO {type(e).__name__}: {str(e)[:160]}")
-            step = max(1, len(jobs) // 10)  # cerca de dez avisos, qualquer que seja o tamanho
+                say(f"  {label}: ERROR {type(e).__name__}: {str(e)[:160]}")
+            step = max(1, len(jobs) // 10)  # about ten notices, whatever the size
             if n % step == 0 or n == len(jobs):
-                say(f"  {label}: {n} de {len(jobs)} ({n * 100 // len(jobs)}%)")
+                say(f"  {label}: {n} of {len(jobs)} ({n * 100 // len(jobs)}%)")
     return errors
 
 
 def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, workers: int = WORKERS, force: bool = False) -> dict:
-    """models: {"A": candidate, "B": reviewer, "C": advisor}. Retomável: só julga o que falta."""
+    """models: {"A": candidate, "B": reviewer, "C": advisor}. Resumable: only judges what is missing."""
     if len(runs(con, study, p)) < len(p.queries):
-        raise SystemExit("litsynth: a busca está incompleta; rode study search até todas as consultas terminarem.")
+        raise SystemExit("litsynth: the search is incomplete; run study search until all queries finish.")
     if phase == "fulltext" and p.human_check and not force:
         pending = unchecked(con, study, "title", p)
         if pending:
-            raise SystemExit("litsynth: confira a amostra de título/resumo antes (study sample title, study check title); "
-                             f"rodadas sem amostra aprovada: {pending}. --force ignora.")
+            raise SystemExit("litsynth: check the title/abstract sample (study sample title, study check title); "
+                             f"rounds without an approved sample: {pending}. --force ignores it.")
     crit, plan = p.criteria_hash(), plan_text(p)
     rows = {r["id"]: r for r in eligible(con, study, phase, p)}
     errors = 0
@@ -157,7 +157,7 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
         if not todo:
             continue
         model = models[role]
-        say(f"  revisor {role} ({model}): {len(todo)} artigos")
+        say(f"  reviewer {role} ({model}): {len(todo)} articles")
         if phase == "title":
             jobs = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
 
@@ -172,7 +172,7 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
                         _save(con, study, phase, crit, v.id, role, model, v)
                         wanted.discard(v.id)
                 if wanted:
-                    raise RuntimeError(f"o modelo não devolveu {len(wanted)} artigos do lote; rode a triagem de novo")
+                    raise RuntimeError(f"the model did not return {len(wanted)} articles of the batch; run the screening again")
         else:
             jobs = todo
 
@@ -189,9 +189,9 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
     disputed = []
     for cid, r in rows.items():
         d = have.get(cid, {})
-        if solo and "final" not in d and "A" in d and "B" not in d:  # quem já teve dois votos segue a regra dos dois
+        if solo and "final" not in d and "A" in d and "B" not in d:  # whoever already had two votes follows the rule of the two
             a = d["A"]
-            unsure = a["decision"] == "unsure"  # dúvida pelo resumo: segue para a leitura completa
+            unsure = a["decision"] == "unsure"  # doubt from the abstract: goes to full reading
             v = Ruling(decision="include" if unsure else a["decision"], criterion="" if unsure else a["criterion"] or "",
                        reason=(a["reason"] or "") + (" (unsure: carried forward)" if unsure else ""))
             _save(con, study, phase, crit, cid, "final", SINGLE, v)
@@ -206,7 +206,7 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
             disputed.append((r, a, b))
     if disputed:
         model = models["C"]
-        say(f"  desempate ({model}): {len(disputed)} artigos")
+        say(f"  tie-break ({model}): {len(disputed)} articles")
 
         def work(job):
             r, a, b = job
@@ -226,7 +226,7 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
 
 
 def kappa(pairs: list[tuple[str, str]]) -> float | None:
-    """Kappa de Cohen entre dois avaliadores."""
+    """Cohen's kappa between two assessors."""
     n = len(pairs)
     if not n:
         return None
@@ -236,10 +236,10 @@ def kappa(pairs: list[tuple[str, str]]) -> float | None:
     return None if pe == 1 else (po - pe) / (1 - pe)
 
 
-# ---------------------------------------------------------------- amostra conferida pelo usuário
+# ---------------------------------------------------------------- sample checked by the user
 
 def batches(con, study: str, phase: str, p: Protocol) -> dict[int, dict[int, dict]]:
-    """{rodada: {id: registro}} dos artigos elegíveis; a rodada 0 são as bases, as demais as iterações do snowballing."""
+    """{round: {id: record}} of the eligible articles; round 0 is the databases, the others the snowballing iterations."""
     out: dict[int, dict[int, dict]] = {}
     for r in eligible(con, study, phase, p):
         out.setdefault(r["batch"], {})[r["id"]] = dict(r)
@@ -247,7 +247,7 @@ def batches(con, study: str, phase: str, p: Protocol) -> dict[int, dict[int, dic
 
 
 def unchecked(con, study: str, phase: str, p: Protocol) -> list[int]:
-    """Rodadas com artigos elegíveis cuja amostra falta, está incompleta ou foi reprovada."""
+    """Rounds with eligible articles whose sample is missing, incomplete or failed."""
     return [b for b, rows in batches(con, study, phase, p).items()
             if not (r := sample_result(con, study, phase, p, b)) or not r["passed"]
             or set(rows) - _universe(con, _universe_key(study, phase, p.criteria_hash(), b))]
@@ -258,27 +258,27 @@ def sample_file(root: Path, study: str, phase: str, batch: int) -> Path:
 
 
 def next_batch(con, study: str, phase: str, p: Protocol) -> int:
-    """Primeira rodada ainda não conferida (ou a última, se todas já foram)."""
+    """First round not checked yet (or the last one, if all were)."""
     all_ = batches(con, study, phase, p)
     if not all_:
-        raise SystemExit(f"litsynth: nenhum artigo na fase '{phase}'.")
+        raise SystemExit(f"litsynth: no article in the phase '{phase}'.")
     crit = p.criteria_hash()
     return next((b for b, rows in all_.items() if sample_result(con, study, phase, p, b) is None
                  or set(rows) - _universe(con, _universe_key(study, phase, crit, b))), list(all_)[-1])
 
 
 def draw_sample(con, root: Path, study: str, phase: str, p: Protocol) -> Path:
-    """Sorteia (estratificado: incluídos, excluídos, divergências) e grava o CSV a preencher, sem mostrar a decisão dos modelos."""
+    """Draws (stratified: included, excluded, disagreements) and writes the CSV to fill in, without showing the models' decision."""
     crit = p.criteria_hash()
     batch = next_batch(con, study, phase, p)
     rows = batches(con, study, phase, p)[batch]
     d = decisions(con, study, phase, crit)
     if any("final" not in d.get(c, {}) for c in rows):
-        raise SystemExit(f"litsynth: a triagem '{phase}' ainda não terminou; rode study screen {phase}.")
+        raise SystemExit(f"litsynth: the screening '{phase}' is not finished yet; run study screen {phase}.")
     path = sample_file(root, study, phase, batch)
     key = _universe_key(study, phase, crit, batch)
     fresh = set(rows) - _universe(con, key)
-    if fresh:  # primeira vez, ou artigos que chegaram depois (ex.: PDF posto na inbox)
+    if fresh:  # first time, or articles that arrived later (e.g. PDF put in the inbox)
         strata: dict[str, list[int]] = {}
         for c in sorted(fresh):
             agreed = d[c]["final"]["model"] == "acordo"
@@ -288,9 +288,9 @@ def draw_sample(con, root: Path, study: str, phase: str, p: Protocol) -> Path:
                         (study, phase, crit, c, st, p.seed, batch))
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, json.dumps(sorted(rows))))
         con.commit()
-        path.unlink(missing_ok=True)  # CSV de um sorteio anterior
+        path.unlink(missing_ok=True)  # CSV from a previous draw
     if path.exists():
-        return path  # não apaga respostas já preenchidas
+        return path  # does not erase answers already filled in
     chosen = [r[0] for r in con.execute("SELECT candidate_id FROM samples WHERE study=? AND phase=? AND crit=? AND batch=? "
                                         "AND human IS NULL ORDER BY candidate_id", (study, phase, crit, batch)) if r[0] in rows]
     order = random.Random(p.seed).sample(chosen, len(chosen))
@@ -308,13 +308,13 @@ def _universe_key(study: str, phase: str, crit: str, batch: int) -> str:
 
 
 def _universe(con, key: str) -> set[int]:
-    """Artigos que já tinham decisão quando a amostra da rodada foi sorteada."""
+    """Articles that already had a decision when the round's sample was drawn."""
     r = con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
     return set(json.loads(r[0])) if r else set()
 
 
 def pick(strata: dict, p: Protocol, seed: int) -> list[tuple]:
-    """Amostra estratificada de tamanho max(sample_min, fração): [(chave, estrato)]."""
+    """Stratified sample of size max(sample_min, fraction): [(key, stratum)]."""
     total = sum(map(len, strata.values()))
     size = min(total, max(p.sample_min, math.ceil(p.sample_fraction * total)))
     rng = random.Random(seed)
@@ -332,11 +332,11 @@ _ANSWERS = {"include": "include", "i": "include", "incluir": "include", "s": "in
 def read_csv(path: Path) -> list[list[str]]:
     try:
         with path.open(newline="", encoding="utf-8-sig") as fh:
-            sep = ";" if fh.readline().count(";") > 2 else ","  # planilhas em pt-BR salvam com ';'
+            sep = ";" if fh.readline().count(";") > 2 else ","  # spreadsheets in some locales save with ';'
             fh.seek(0)
             return [r for r in list(csv.reader(fh, delimiter=sep))[1:] if r]
     except (OSError, UnicodeDecodeError, csv.Error) as e:
-        raise SystemExit(f"litsynth: não consegui ler {path}: {type(e).__name__}: {e}") from e
+        raise SystemExit(f"litsynth: could not read {path}: {type(e).__name__}: {e}") from e
 
 
 def check_sample(con, study: str, phase: str, p: Protocol, path: Path, batch: int = 0) -> dict:
@@ -344,15 +344,15 @@ def check_sample(con, study: str, phase: str, p: Protocol, path: Path, batch: in
     sampled = con.execute("SELECT candidate_id, human FROM samples WHERE study=? AND phase=? AND crit=? AND batch=?",
                           (study, phase, crit, batch)).fetchall()
     if not sampled:
-        raise SystemExit(f"litsynth: não há amostra para os critérios atuais; rode study sample {phase}.")
+        raise SystemExit(f"litsynth: there is no sample for the current criteria; run study sample {phase}.")
     wanted = {r["candidate_id"] for r in sampled if r["human"] is None} or {r["candidate_id"] for r in sampled}
     try:
         answers = {int(r[0]): _ANSWERS.get(r[1].strip().lower()) for r in read_csv(path)}
     except (ValueError, IndexError) as e:
-        raise SystemExit(f"litsynth: {path} fora do formato: {type(e).__name__}: {e}") from e
+        raise SystemExit(f"litsynth: {path} is malformed: {type(e).__name__}: {e}") from e
     blank = sorted(c for c in wanted if not answers.get(c))
     if blank:
-        raise SystemExit(f"litsynth: faltam respostas válidas (include/exclude) para os ids {blank[:20]}")
+        raise SystemExit(f"litsynth: missing valid answers (include/exclude) for the ids {blank[:20]}")
     for c in wanted:
         con.execute("UPDATE samples SET human=? WHERE study=? AND phase=? AND crit=? AND candidate_id=?",
                     (answers[c], study, phase, crit, c))
@@ -361,7 +361,7 @@ def check_sample(con, study: str, phase: str, p: Protocol, path: Path, batch: in
 
 
 def sample_result(con, study: str, phase: str, p: Protocol, batch: int | None = None) -> dict | None:
-    """Resultado de uma rodada (ou de todas, com batch=None); None se não houver amostra completa."""
+    """Result of one round (or of all, with batch=None); None if there is no complete sample."""
     crit = p.criteria_hash()
     rows = con.execute("SELECT s.candidate_id, s.human, d.decision FROM samples s JOIN decisions d ON d.study=s.study AND "
                        "d.phase=s.phase AND d.crit=s.crit AND d.candidate_id=s.candidate_id AND d.role='final' "
@@ -377,18 +377,18 @@ def sample_result(con, study: str, phase: str, p: Protocol, batch: int | None = 
 
 
 def require_screened(con, study: str, p: Protocol) -> None:
-    """Analisar com artigos ainda sem decisão (ex.: novos do snowballing) daria um conjunto incompleto sem avisar."""
+    """Analyzing with articles still without a decision (e.g. new ones from snowballing) would give an incomplete set without warning."""
     for phase in PHASES:
         d = decisions(con, study, phase, p.criteria_hash())
         left = sum("final" not in d.get(r["id"], {}) for r in eligible(con, study, phase, p))
         if left and (phase == "title" or any("final" in v for v in d.values())):
-            raise SystemExit(f"litsynth: {left} artigos sem decisão na fase '{phase}'; rode study screen {phase} antes da análise.")
+            raise SystemExit(f"litsynth: {left} articles without a decision in the phase '{phase}'; run study screen {phase} before the analysis.")
 
 
 def included(con, study: str, p: Protocol) -> tuple[list[dict], str]:
-    """Artigos incluídos: pela leitura completa quando ela já começou; senão, pelo título/resumo. Devolve (registros, fase).
+    """Included articles: by full reading when it already started; otherwise, by title/abstract. Returns (records, phase).
 
-    Com seleção por prioridade, só os selecionados."""
+    With priority selection, only the selected ones."""
     from .select import deferred
     crit = p.criteria_hash()
     full = decisions(con, study, "fulltext", crit)

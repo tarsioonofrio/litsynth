@@ -1,6 +1,6 @@
-"""Mapeamento sistemático (Petersen): keywording, facetas aprovadas pelo usuário, classificação com citação e mapas.
+"""Systematic mapping (Petersen): keywording, facets approved by the user, classification with quotes and maps.
 
-O modelo só escolhe categorias de uma lista fechada; contagens, cruzamentos, gráficos e tabelas são do código.
+The model only chooses categories from a closed list; counts, crossings, charts and tables are the code's.
 """
 import csv
 import hashlib
@@ -32,7 +32,7 @@ class Facet(BaseModel):
 
 class Scheme(BaseModel):
     facets: list[Facet]
-    crosses: list[list[str]] = Field(default_factory=list)  # pares de facetas a cruzar nos gráficos de bolhas
+    crosses: list[list[str]] = Field(default_factory=list)  # pairs of facets to cross in the bubble charts
 
     def version(self) -> str:
         data = [[f.name, f.categories] for f in self.facets]
@@ -42,13 +42,13 @@ class Scheme(BaseModel):
         out = []
         names = [f.name for f in self.facets]
         if not names or len(set(names)) != len(names):
-            out.append("é preciso ao menos uma faceta, com nomes diferentes")
+            out.append("at least one facet is needed, with different names")
         if any(":" in n or "|" in n for n in names):
-            out.append("nomes de faceta não podem ter ':' nem '|'")
+            out.append("facet names cannot have ':' or '|'")
         for f in self.facets:
             if len({c.lower() for c in f.categories}) < 2:
-                out.append(f"faceta '{f.name}' precisa de ao menos duas categorias distintas")
-        out += [f"cruzamento inválido: {c}" for c in self.crosses if len(c) != 2 or not set(c) <= set(names)]
+                out.append(f"facet '{f.name}' needs at least two distinct categories")
+        out += [f"invalid crossing: {c}" for c in self.crosses if len(c) != 2 or not set(c) <= set(names)]
         return out
 
 
@@ -99,8 +99,8 @@ or sparse cells "possible gaps" that need investigation, never proven gaps. Do n
 
 
 def mapped(con, study: str, p: Protocol) -> list[dict]:
-    """Os artigos que o mapeamento cobre. "selected": os mesmos da análise. "all": todos os elegíveis, sem o corte da seleção
-    por prioridade, mais os aceitos por título e resumo que não têm decisão por texto completo (sem PDF ou não lidos)."""
+    """The articles the mapping covers. "selected": the same as the analysis. "all": all eligible ones, without the priority
+    selection cut, plus those accepted by title and abstract that have no full-text decision (no PDF or not read)."""
     if p.mapping_scope == "selected":
         return included(con, study, p)[0]
     rows = included(con, study, p.model_copy(update={"selection_limit": 0}))[0]
@@ -114,7 +114,7 @@ def mapped(con, study: str, p: Protocol) -> list[dict]:
 
 
 def answer_version(con, study: str, p: Protocol) -> str:
-    """Respostas lidas só do resumo ficam à parte das lidas no texto: trocar o modo não mistura nem apaga nenhuma."""
+    """Answers read from the abstract only are kept apart from those read in the text: switching the mode neither mixes nor erases any."""
     return scheme(con, study).version() + {"abstract": "-abs", "excerpts": "-exc"}.get(p.mapping_reading, "")
 
 
@@ -122,7 +122,7 @@ def _papers(con, study: str, p: Protocol) -> list[dict]:
     require_screened(con, study, p)
     rows = mapped(con, study, p)
     if not rows:
-        raise SystemExit("litsynth: nenhum artigo incluído; faça a triagem antes.")
+        raise SystemExit("litsynth: no article included; do the screening first.")
     return rows
 
 
@@ -132,12 +132,12 @@ def draft_path(root: Path, study: str) -> Path:
 
 def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print, change: str = "") -> Path:
     if "mapping" not in p.methods:
-        raise SystemExit("litsynth: o protocolo não inclui mapeamento.")
+        raise SystemExit("litsynth: the protocol does not include mapping.")
     papers = _papers(con, study, p)
     jobs = [papers[i:i + BATCH] for i in range(0, len(papers), BATCH)]
     found: dict[int, list[str]] = {}
     saved = folder(root, study) / "keywords.json"
-    if change and saved.exists():  # ajuste pedido pela pessoa: aproveita o keywording feito para os mesmos artigos
+    if change and saved.exists():  # adjustment asked by the person: reuses the keywording made for the same articles
         old = {int(k): v for k, v in json.loads(saved.read_text()).items()}
         if set(old) >= {r["id"] for r in papers}:
             found, jobs = {r["id"]: old[r["id"]] for r in papers}, []
@@ -150,9 +150,9 @@ def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print, c
         found.update({k.id: k.keywords for k in result if k.id in wanted})
 
     if jobs:
-        say(f"  lendo os resumos de {len(papers)} artigos ({models['A']})")
+        say(f"  reading the abstracts of {len(papers)} articles ({models['A']})")
     if jobs and _parallel(jobs, work, store, say, "keywording", WORKERS):
-        raise SystemExit("litsynth: o keywording teve falhas; rode study facets de novo.")
+        raise SystemExit("litsynth: the keywording had failures; run study facets again.")
     listing = "\n".join(f"{i}: {', '.join(k)}" for i, k in sorted(found.items()))
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
     scheme = chat_model(models["C"], SCHEME_SYS, f"Question: {p.question}\n{plan}\n\nKEYWORDS PER PAPER\n{listing}"
@@ -169,21 +169,21 @@ def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print, c
 def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, str]:
     path = draft_path(root, study)
     if not path.exists():
-        raise SystemExit(f"litsynth: {path} não existe; rode study facets.")
+        raise SystemExit(f"litsynth: {path} does not exist; run study facets.")
     try:
         s = Scheme.model_validate_json(path.read_text())
     except ValidationError as e:
-        raise SystemExit(f"litsynth: {path} inválido: {str(e)[:400]}") from e
+        raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
     if s.problems():
-        raise SystemExit("litsynth: esquema com problemas:\n  - " + "\n  - ".join(s.problems()))
+        raise SystemExit("litsynth: scheme with problems:\n  - " + "\n  - ".join(s.problems()))
     cur = con.execute("SELECT version, json FROM schemes WHERE study=? ORDER BY version DESC LIMIT 1", (study,)).fetchone()
     if cur and Scheme.model_validate_json(cur["json"]) == s:
         return cur["version"], s.version()
     if cur and not reason.strip():
-        raise SystemExit("litsynth: as facetas já foram aprovadas e mudaram; informe o motivo com --reason.")
+        raise SystemExit("litsynth: the facets were already approved and changed; give the reason with --reason.")
     n = cur["version"] + 1 if cur else 1
     con.execute("INSERT INTO schemes(study,version,json,reason) VALUES(?,?,?,?)",
-                (study, n, s.model_dump_json(), reason.strip() or "versão inicial"))
+                (study, n, s.model_dump_json(), reason.strip() or "initial version"))
     con.commit()
     return n, s.version()
 
@@ -191,7 +191,7 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, str]:
 def scheme(con, study: str) -> Scheme:
     r = con.execute("SELECT json FROM schemes WHERE study=? ORDER BY version DESC LIMIT 1", (study,)).fetchone()
     if not r:
-        raise SystemExit("litsynth: aprove as facetas antes (study facets, depois study facets approve).")
+        raise SystemExit("litsynth: approve the facets first (study facets, then study facets approve).")
     return Scheme.model_validate_json(r[0])
 
 
@@ -204,7 +204,7 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
     facets = "\n".join(f"- {f.name} ({f.description}): {' | '.join(f.categories)} | {NOT_REPORTED}" for f in s.facets)
     abstract = p.mapping_reading == "abstract"
     pick = excerpts.selector(con, todo, s, say) if todo and p.mapping_reading == "excerpts" else None
-    texts = {r["id"]: answers.source(con, r, 60_000, abstract, pick) for r in todo}  # banco lido só no processo principal
+    texts = {r["id"]: answers.source(con, r, 60_000, abstract, pick) for r in todo}  # database read only in the main process
 
     def work(r):
         return chat_model(models["A"], CLASSIFY_SYS, f"FACETS\n{facets}\n\n{texts[r['id']][0]}", Classification)
@@ -220,7 +220,7 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
                     continue
                 ok, page = answers.verify(ch.quote, r, pages, html)
                 rows[(f.name, category)] = {"item": f"{f.name}:{category}", "value": category, "quote": ch.quote, "page": page,
-                                            "verified": ok, "note": "" if ok else "citação não localizada"}
+                                            "verified": ok, "note": "" if ok else "quote not found"}
             if not any(k[0] == f.name for k in rows):
                 rows[(f.name, NOT_REPORTED)] = {"item": f"{f.name}:{NOT_REPORTED}", "value": NOT_REPORTED, "verified": True}
         invalid = [c.model_dump() for c in result.choices
@@ -230,16 +230,16 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
             obs.event("study_invalid_category", candidate_id=r["id"], choices=invalid)
         answers.save(con, study, "classification", version, r["id"], "final", models["A"], list(rows.values()))
 
-    errors = _parallel(todo, work, store, say, "classificação", workers) if todo else 0
+    errors = _parallel(todo, work, store, say, "classification", workers) if todo else 0
     data = answers.load(con, study, "classification", version)
     return {"artigos": len(papers), "classificados": sum(r["id"] in data for r in papers), "erros": errors,
             "respostas_sem_citacao_verificada": sum(not a["verified"] for v in data.values() for a in v.values())}
 
 
-# ---------------------------------------------------------------- contagens e relatório
+# ---------------------------------------------------------------- counts and report
 
 def counts(data: dict, s: Scheme, papers: list[dict]) -> dict:
-    """Só respostas com citação conferida contam numa categoria; as demais viram "unverified"."""
+    """Only answers with a checked quote count in a category; the others become "unverified"."""
     per: dict[int, dict[str, set]] = {}
     for r in papers:
         rows = data.get(r["id"])
@@ -268,23 +268,23 @@ def counts(data: dict, s: Scheme, papers: list[dict]) -> dict:
 
 
 def compare(con, root: Path, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, sample: int = 0) -> Path:
-    """Classifica pelo resumo artigos já classificados pelo texto completo e mede, por faceta, quanto as respostas concordam."""
+    """Classifies by abstract articles already classified by full text and measures, per facet, how much the answers agree."""
     s = scheme(con, study)
     full = answers.load(con, study, "classification", s.version())
     short = p.model_copy(update={"mapping_reading": "abstract"})
     usable = [r for r in mapped(con, study, p) if r["id"] in full and answers.pdf_path(con, r["id"])]
     if not usable:
-        raise SystemExit("litsynth: ainda não há artigos classificados pelo texto completo para comparar (study classify com a "
-                         "leitura em texto completo).")
+        raise SystemExit("litsynth: there are no articles classified by full text to compare yet (study classify with "
+                         "full-text reading).")
     if sample and sample < len(usable):
         usable = sorted(random.Random(p.seed).sample(usable, sample), key=lambda r: r["id"])
     ids = {r["id"] for r in usable}
-    say(f"  classificando {len(ids)} artigos só por título e resumo ({models['A']}); o que já foi feito é reaproveitado")
+    say(f"  classifying {len(ids)} articles by title and abstract only ({models['A']}); what was already done is reused")
     classify(con, study, short, models, say, workers, ids)
     brief = answers.load(con, study, "classification", answer_version(con, study, short))
     both = [r for r in usable if r["id"] in brief]
     if not both:
-        raise SystemExit("litsynth: nenhuma classificação por resumo ficou pronta (veja as falhas acima).")
+        raise SystemExit("litsynth: no classification by abstract got ready (see the failures above).")
     a, b = counts(full, s, both)["per_paper"], counts(brief, s, both)["per_paper"]
     empty = {NOT_REPORTED, "unverified"}
     rows = []
@@ -315,7 +315,7 @@ def compare(con, root: Path, study: str, p: Protocol, models: dict, say=print, w
         "“Same categories”: share of studies with exactly the same set of verified categories in the facet. “Full-text categories "
         "also found”: of the categories assigned from the full text, how many the abstract reading also assigned.", ""]) + "\n")
     report_html.write(path)
-    say("  faceta: iguais | categorias do texto achadas no resumo | sem categoria (texto → resumo)")
+    say("  facet: equal | text categories found in the abstract | without category (text → abstract)")
     for r in rows:
         say(f"  {r[0]}: {r[1]} | {r[2]} | {r[4]} → {r[5]}")
     obs.event("study_mapping_compare", study=study, n=len(both), rows=rows)
@@ -323,7 +323,7 @@ def compare(con, root: Path, study: str, p: Protocol, models: dict, say=print, w
 
 
 def _wide_citations(con, root: Path, study: str, p: Protocol, papers: list[dict], say) -> list[str]:
-    """Grafo de citações de um mapeamento que cobre mais estudos que a seleção: listas em lote, sem gastar cota do Scopus."""
+    """Citation graph of a mapping that covers more studies than the selection: lists in batches, without spending Scopus quota."""
     from . import landscape, refs
     problems = refs.collect(con, papers, say)
     g = refs.network(con, study, papers)
@@ -361,7 +361,7 @@ def slug(text: str) -> str:
 
 
 def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fresh: bool = False) -> Path:
-    """`fresh`: pede ao modelo novas respostas às perguntas, mesmo com os mesmos dados."""
+    """`fresh`: asks the model for new answers to the questions, even with the same data."""
     from .flow import write_flow
     s = scheme(con, study)
     papers = _papers(con, study, p)
@@ -369,10 +369,10 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
     data = answers.load(con, study, "classification", version)
     missing = [r for r in papers if r["id"] not in data]
     if missing:
-        raise SystemExit(f"litsynth: {len(missing)} artigos sem classificação; rode study classify.")
+        raise SystemExit(f"litsynth: {len(missing)} articles without classification; run study classify.")
     c = counts(data, s, papers)
     out = folder(root, study)
-    record.snapshot(out)  # o relatório anterior fica em versions/
+    record.snapshot(out)  # the previous report is kept in versions/
     figs = out / "figures"
     figs.mkdir(exist_ok=True)
     L = [f"# {'Systematic' if p.human_check else 'Automated'} mapping: {p.question}", "",
@@ -428,8 +428,8 @@ def report(con, root: Path, study: str, p: Protocol, models: dict, say=print, fr
     graph = _wide_citations(con, root, study, p, papers, say) if wide else citations.build(con, root, study, p, say)
     text = "\n".join(data_lines)
     con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"report_models:{study}:mapping", json.dumps(models)))
-    con.commit()  # o replay refaz o relatório com os modelos de quando foi escrito
-    say(f"  respostas às perguntas ({models['C']})")
+    con.commit()  # replay redoes the report with the models from when it was written
+    say(f"  answers to the questions ({models['C']})")
     plan = "\n".join(f"RQ{i}: {q}" for i, q in enumerate(p.research_questions, 1))
     ask = f"{plan}\n\nDATA\n{text}"
     got = Answers.model_validate(record.cached(con, "mapping-answers", [models["C"], ANSWER_SYS, ask],

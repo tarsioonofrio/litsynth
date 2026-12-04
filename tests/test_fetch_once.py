@@ -44,9 +44,9 @@ def test_falha_nao_e_repetida_e_editora_que_so_falha_fica_de_lado(world):
     # 5 falhas seguidas da 10.1016 fecham a editora: os outros 2 não são tentados; o da outra editora baixa
     assert calls.count("10.1109/y.8") == 1 and sum(c.startswith("10.1016") for c in calls) == commands.SKIP_AFTER
     assert res["baixados_agora"] == 1 and res["faltam"] == 7 and res["incluidos_no_titulo"] == 8
-    skipped = con.execute("SELECT error FROM pdfs WHERE error LIKE 'pulado%'").fetchall()
+    skipped = con.execute("SELECT error FROM pdfs WHERE error LIKE 'skipped%'").fetchall()
     assert len(skipped) == 2
-    lista = (root / "outputs" / "main" / "pdfs_faltando.csv").read_text()
+    lista = (root / "outputs" / "main" / "missing_pdfs.csv").read_text()
     assert "Paper 1" in lista and "https://doi.org/10.1016/x.1" in lista and "1.pdf" in lista and "Paper 8" not in lista
     # segunda passada: nada novo para tentar
     calls.clear()

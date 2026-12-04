@@ -1,8 +1,8 @@
-"""Snowballing (Wohlin): conjunto inicial, referências (backward) e citações (forward) dos incluídos, até saturar.
+"""Snowballing (Wohlin): start set, references (backward) and citations (forward) of the included ones, until saturation.
 
-Fonte primária: Scopus (se houver chave). Semantic Scholar e OpenAlex entram só quando o artigo não está no Scopus, a lista
-não vem, a assinatura não dá acesso, ou uma falha é aceita explicitamente. Falha passageira é repetida, não substituída.
-Cada consulta fica em `snow_runs` (fonte, quantos achou, completa ou não e por quê), para o relato.
+Primary source: Scopus (if there is a key). Semantic Scholar and OpenAlex come in only when the article is not in Scopus, the list
+does not come, the subscription gives no access, or a failure is explicitly accepted. A transient failure is retried, not replaced.
+Each query is kept in `snow_runs` (source, how many found, complete or not and why), for the report.
 """
 import json
 import time
@@ -21,10 +21,11 @@ from .search import _openalex_get, records
 DIRECTIONS = ("backward", "forward")
 FIELDS = "title,abstract,year,venue,authors,externalIds"
 ERRORS = (httpx.HTTPError, RuntimeError, KeyError, ValueError)
+# stored in snow_runs.note and compared by flow and replay: the values do not change with the interface language
 UNAVAILABLE = "artigo ou lista indisponível"
 NO_ACCESS = "sem acesso (chave ou assinatura)"
 ACCEPTED = "falha aceita pelo usuário"
-RETRY_WAITS = (5, 30)  # Scopus: novas tentativas antes de registrar a falha
+RETRY_WAITS = (5, 30)  # Scopus: new attempts before recording the failure
 
 
 class TooMany(RuntimeError):
@@ -43,7 +44,7 @@ def _same(a: str, b: str) -> bool:
 
 def _checked(r) -> dict:
     if r.status_code in (401, 403):
-        raise NoAccess(f"Scopus: HTTP {r.status_code}; confira a chave, a assinatura e o proxy institucional")
+        raise NoAccess(f"Scopus: HTTP {r.status_code}; check the key, the subscription and the institution proxy")
     r.raise_for_status()
     return r.json()
 
@@ -56,7 +57,7 @@ def _scopus_search(query: str, view: str = "STANDARD", cursor: str | None = None
 
 
 def _scopus_find(c: dict, view: str = "STANDARD") -> dict | None:
-    """Registro do artigo no Scopus, por EID, DOI ou título."""
+    """Record of the article in Scopus, by EID, DOI or title."""
     if c.get("eid") and view == "STANDARD":
         return {"eid": c["eid"]}
     for field, value in (("EID", c.get("eid")), ("DOI", c.get("doi"))):
@@ -70,7 +71,7 @@ def _scopus_find(c: dict, view: str = "STANDARD") -> dict | None:
 
 
 def _scopus_reference(x: dict) -> dict:
-    """Item a partir da própria lista; nas referências não resolvidas o título vem no campo do veículo."""
+    """Item from the list itself; in unresolved references the title comes in the venue field."""
     authors = ((x.get("author-list") or {}).get("author")) or []
     date = x.get("prism:coverDate") or ""
     return {"title": x.get("title") or x.get("sourcetitle") or "", "abstract": "", "year": int(date[:4]) if date[:4].isdigit() else None,
@@ -89,13 +90,13 @@ def _scopus_backward(eid: str, limit: int) -> list[dict] | None:
         page = [page] if isinstance(page, dict) else page
         total = int(got.get("@total-references") or 0)
         if total > limit:
-            raise TooMany(f"{total} referências")
+            raise TooMany(f"{total} references")
         if not total:
             return None
         if not page:
-            raise RuntimeError(f"Scopus: lista de referências incompleta ({len(refs)} de {total})")
+            raise RuntimeError(f"Scopus: incomplete reference list ({len(refs)} of {total})")
         refs += page
-    # metadados e resumo vêm da busca por EID; só as referências resolvidas têm registro próprio
+    # metadata and abstract come from the search by EID; only resolved references have their own record
     eids = [x["scopus-eid"] for x in refs if x.get("title") and x.get("scopus-eid")]
     full = {}
     for i in range(0, len(eids), 25):
@@ -109,17 +110,17 @@ def _scopus_forward(eid: str, limit: int) -> list[dict]:
     while cursor:
         entries, total, cursor = _scopus_search(f"REF({eid})", "COMPLETE", cursor)
         if total > limit:
-            raise TooMany(f"{total} citações")
+            raise TooMany(f"{total} citations")
         out += [scopus.item(e) for e in entries]
         if len(out) >= total:
             break
     if len(out) < total:
-        raise RuntimeError(f"Scopus: lista de citações incompleta ({len(out)} de {total})")
+        raise RuntimeError(f"Scopus: incomplete citation list ({len(out)} of {total})")
     return out
 
 
 def scopus_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
-    """None se o artigo não está no Scopus ou não há lista de referências."""
+    """None if the article is not in Scopus or there is no reference list."""
     found = _scopus_find(c)
     if not found or not found.get("eid"):
         return None
@@ -127,7 +128,7 @@ def scopus_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
 
 
 def complete_records(items: list[dict], say=print) -> None:
-    """Referências que vieram só com o título: ano, DOI e resumo pelo OpenAlex, quando houver. A lista não muda."""
+    """References that came with the title only: year, DOI and abstract from OpenAlex, when there are any. The list does not change."""
     for it in items:
         if it.get("abstract") or it.get("doi") or not it.get("title"):
             continue
@@ -135,7 +136,7 @@ def complete_records(items: list[dict], say=print) -> None:
             work = _oa_find({"title": it["title"]})
         except ERRORS as e:
             obs.error("study.snowball.complete", e, title=it["title"])
-            say("  OpenAlex indisponível: algumas referências ficam sem resumo")
+            say("  OpenAlex unavailable: some references stay without abstract")
             return
         if work:
             for key, value in openalex.item(work).items():
@@ -160,7 +161,7 @@ def _s2_json(path: str, params: dict) -> dict | None:
     return r.json()
 
 
-_found: dict[str, dict] = {}  # evita repetir a busca do mesmo artigo (limite de requisições apertado)
+_found: dict[str, dict] = {}  # avoids repeating the search for the same article (tight rate limit)
 
 
 def _s2_find(c: dict) -> dict | None:
@@ -186,7 +187,7 @@ def _s2_lookup(c: dict) -> dict | None:
 
 
 def s2_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
-    """None se o artigo não existe na base ou ela não libera a lista (comum para referências de algumas editoras)."""
+    """None if the article does not exist in the database or it does not release the list (common for references of some publishers)."""
     found = _s2_find(c)
     if not found:
         return None
@@ -198,8 +199,8 @@ def s2_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
             return None
         out += [_s2_item(x[key]) for x in d["data"] if (x.get(key) or {}).get("title")]
         offset = d.get("next")
-        if len(out) > limit or (offset or 0) >= 9000:  # a API não pagina além disso: não cortar em silêncio
-            raise TooMany(f"mais de {min(limit, 9000)} artigos")
+        if len(out) > limit or (offset or 0) >= 9000:  # the API does not paginate beyond this: do not cut silently
+            raise TooMany(f"more than {min(limit, 9000)} articles")
     return out
 
 
@@ -229,7 +230,7 @@ def oa_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
         if not ids:
             return None
         if len(ids) > limit:
-            raise TooMany(f"{len(ids)} referências")
+            raise TooMany(f"{len(ids)} references")
         out = []
         for i in range(0, len(ids), 50):
             d = _openalex_get({"filter": "openalex:" + "|".join(ids[i:i + 50]), "per-page": 50})
@@ -239,17 +240,17 @@ def oa_neighbours(c: dict, direction: str, limit: int) -> list[dict] | None:
     while cursor:
         d = _openalex_get({"filter": f"cites:{wid}", "per-page": 200, "cursor": cursor})
         if d["meta"]["count"] > limit:
-            raise TooMany(f"{d['meta']['count']} citações")
+            raise TooMany(f"{d['meta']['count']} citations")
         out += [openalex.item(w) for w in d.get("results", [])]
         cursor = d["meta"].get("next_cursor") if d.get("results") else None
     return out
 
 
 PRIMARY = {"scopus": scopus_neighbours}
-SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # alternativas (as duas são consultadas)
+SOURCES = {"semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # alternatives (both are queried)
 
 
-NEIGHBOURS = {"scopus": scopus_neighbours, "semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # para a repetição
+NEIGHBOURS = {"scopus": scopus_neighbours, "semanticscholar": s2_neighbours, "openalex": oa_neighbours}  # for the retry
 
 
 def primary() -> dict:
@@ -272,7 +273,7 @@ def _retrying(fn, *args):
 # ---------------------------------------------------------------- conjunto inicial
 
 def resolve(con, ref: str) -> int | None:
-    """Candidato para um DOI ou título do conjunto inicial: o do banco, ou o registrado numa base."""
+    """Candidate for a DOI or title of the start set: the one in the database, or the one recorded in a source."""
     aid = arxiv_ref(ref)
     doi, nt = norm_doi(ref), norm_title(ref)
     for r in con.execute("SELECT id, doi, arxiv_id, title FROM candidates"):
@@ -294,7 +295,7 @@ def resolve(con, ref: str) -> int | None:
     return None
 
 
-LOOKUP = ("id", "doi", "arxiv_id", "eid", "title")  # o que as fontes usam para achar o artigo
+LOOKUP = ("id", "doi", "arxiv_id", "eid", "title")  # what the sources use to find the article
 
 
 def lookup_input(c: dict) -> str:
@@ -314,7 +315,7 @@ def _record(con, study: str, iteration: int, parent, direction: str, source: str
 
 
 def start_set(con, study: str, p: Protocol, say=print) -> int:
-    """Registra como rodada 0 os known_papers do protocolo (também passam pela triagem). Devolve quantos faltam."""
+    """Records the protocol's known_papers as round 0 (they also go through screening). Returns how many are missing."""
     done = {r[0] for r in con.execute("SELECT note FROM snow_runs WHERE study=? AND direction='start' AND complete=1", (study,))}
     missing = 0
     for ref in p.known_papers:
@@ -323,7 +324,7 @@ def start_set(con, study: str, p: Protocol, say=print) -> int:
         cid = resolve(con, ref)
         if cid is None:
             missing += 1
-            say(f"  conjunto inicial: NÃO ACHEI {ref}")
+            say(f"  start set: NOT FOUND {ref}")
             continue
         run = con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) "
                           "VALUES(?,0,NULL,'start','protocol',1,1,?)", (study, ref)).lastrowid
@@ -333,10 +334,10 @@ def start_set(con, study: str, p: Protocol, say=print) -> int:
     return missing
 
 
-# ---------------------------------------------------------------- iteração
+# ---------------------------------------------------------------- iteration
 
 def expanded(con, study: str) -> set[tuple[int, str]]:
-    """(artigo, direção) respondidos pelo Scopus ou por todas as alternativas (falha de rede fica pendente e é repetida)."""
+    """(article, direction) answered by Scopus or by all the alternatives (a network failure stays pending and is retried)."""
     marks = ",".join("?" * len(SOURCES))
     return {(r[0], r[1]) for r in con.execute(
         "SELECT parent_id, direction FROM snow_runs WHERE study=? AND complete=1 AND parent_id IS NOT NULL "
@@ -345,22 +346,22 @@ def expanded(con, study: str) -> set[tuple[int, str]]:
 
 
 def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dict]:
-    """Incluídos ainda não expandidos. Exige a triagem em dia."""
+    """Included ones not expanded yet. Requires the screening up to date."""
     phase = "title" if from_title else "fulltext"
     crit = p.criteria_hash()
     title = decisions(con, study, "title", crit)
     pending = [r["id"] for r in eligible(con, study, "title", p) if "final" not in title.get(r["id"], {})]
     if pending:
-        raise SystemExit(f"litsynth: {len(pending)} artigos sem triagem por título; rode study screen title.")
+        raise SystemExit(f"litsynth: {len(pending)} articles without title screening; run study screen title.")
     if phase == "fulltext":
         full = decisions(con, study, "fulltext", crit)
         pending = [r["id"] for r in eligible(con, study, "fulltext", p) if "final" not in full.get(r["id"], {})]
         if pending:
-            raise SystemExit(f"litsynth: {len(pending)} artigos sem triagem por texto completo; rode study screen fulltext "
-                             "(ou use study snowball --from title).")
+            raise SystemExit(f"litsynth: {len(pending)} articles without full-text screening; run study screen fulltext "
+                             "(or use study snowball --from title).")
     d = decisions(con, study, phase, crit)
     from .select import deferred
-    skip = deferred(con, study, p)  # não priorizado não é expandido
+    skip = deferred(con, study, p)  # a non-prioritized one is not expanded
     rows = [r for r in eligible(con, study, phase, p)
             if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     done = expanded(con, study)
@@ -368,31 +369,31 @@ def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dic
 
 
 def next_iteration(con, study: str) -> int:
-    """A rodada que o próximo `iterate` faz: a interrompida ou uma nova."""
+    """The round the next `iterate` does: the interrupted one or a new one."""
     open_ = con.execute("SELECT value FROM meta WHERE key=?", (f"snow_open:{study}",)).fetchone()
     return json.loads(open_[0])["iteration"] if open_ else _last(con, study) + 1
 
 
 def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, accept_failures: bool = False) -> dict:
-    """Uma iteração. Interrompida ou com falha de fonte, o comando seguinte termina a mesma antes de abrir outra."""
+    """One iteration. Interrupted or with a source failure, the next command finishes the same one before opening another."""
     if "snowballing" not in p.methods:
-        raise SystemExit("litsynth: o protocolo não inclui snowballing.")
+        raise SystemExit("litsynth: the protocol does not include snowballing.")
     missing = start_set(con, study, p, say)
     if missing:
-        raise SystemExit(f"litsynth: {missing} artigos do conjunto inicial não foram achados; corrija known_papers.")
+        raise SystemExit(f"litsynth: {missing} articles of the start set were not found; fix known_papers.")
     if not records(con, study, p):
-        raise SystemExit("litsynth: sem conjunto inicial (known_papers) nem resultados de busca.")
+        raise SystemExit("litsynth: no start set (known_papers) and no search results.")
     key = f"snow_open:{study}"
     open_ = con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
     if open_:
         state = json.loads(open_[0])
         wanted = set(state["ids"])
         todo = [r for r in records(con, study, p) if r["id"] in wanted]
-        say(f"  retomando a iteração {state['iteration']}")
+        say(f"  resuming iteration {state['iteration']}")
     else:
         todo = frontier(con, study, p, from_title)
         if not todo:
-            return {"situacao": "saturado: nenhum incluído por expandir", "iteracoes": _last(con, study),
+            return {"situacao": "saturated: no included article left to expand", "iteracoes": _last(con, study),
                     "fase": "title" if from_title else "fulltext"}
         state = {"iteration": _last(con, study) + 1, "ids": [r["id"] for r in todo], "from_title": from_title}
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, json.dumps(state)))
@@ -400,14 +401,14 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
     iteration = state["iteration"]
     before = {r["id"] for r in records(con, study, p) if r["batch"] < iteration}
     unavailable, failed, warned = [], [], False
-    scopus_failed = 0  # falhas passageiras do Scopus (repetidas sem sucesso): quem chama decide se usa as alternativas
+    scopus_failed = 0  # transient Scopus failures (retried without success): the caller decides whether to use the alternatives
     for n, c in enumerate(todo, 1):
         for direction in DIRECTIONS:
             answered = dict(con.execute("SELECT source, note FROM snow_runs WHERE study=? AND parent_id=? AND direction=? "
                                         "AND complete=1", (study, c["id"], direction)).fetchall())
 
             def ask(name, fn):
-                """True se a fonte deu a lista. Registra o resultado; falha deixa a consulta pendente."""
+                """True if the source gave the list. Records the result; a failure leaves the query pending."""
                 asked = lookup_input(c)
                 with record.collect_responses() as got:
                     return consult(name, fn, asked, got)
@@ -420,13 +421,13 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                     obs.error("study.snowball", e, source=name, direction=direction, candidate_id=c["id"])
                     _record(con, study, iteration, c["id"], direction, name, [], True, NO_ACCESS)
                     if not warned:
-                        say(f"  {e}; sigo com Semantic Scholar e OpenAlex (fica registrado)")
+                        say(f"  {e}; going on with Semantic Scholar and OpenAlex (recorded)")
                         warned = True
                     return False
                 except TooMany as e:
                     _record(con, study, iteration, c["id"], direction, name, [], False, str(e))
                     failed.append((c["id"], direction, name))
-                    say(f"  #{c['id']} {direction} {name}: {e}; aumente max_per_paper (study approve --reason) para expandir")
+                    say(f"  #{c['id']} {direction} {name}: {e}; increase max_per_paper (study approve --reason) to expand")
                     return None
                 except ERRORS as e:
                     nonlocal scopus_failed
@@ -434,7 +435,7 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                     _record(con, study, iteration, c["id"], direction, name, [], False, f"{type(e).__name__}: {str(e)[:200]}")
                     failed.append((c["id"], direction, name))
                     scopus_failed += name == "scopus"
-                    say(f"  #{c['id']} {direction} {name}: ERRO {type(e).__name__}: {str(e)[:120]}")
+                    say(f"  #{c['id']} {direction} {name}: ERROR {type(e).__name__}: {str(e)[:120]}")
                     return None
                 if name == "scopus" and items:
                     complete_records(items, say)
@@ -447,7 +448,7 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                 for name, fn in primary().items():
                     if name not in answered:
                         got = ask(name, fn)
-                        # com lista, não consulta as alternativas; com falha, só depois de aceita
+                        # with a list, does not query the alternatives; with a failure, only after it is accepted
                         skip = got is True or (got is None and not accept_failures)
                 if not skip:
                     for name, fn in SOURCES.items():
@@ -457,21 +458,21 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                               (study, c["id"], direction)).fetchone()
             if not got:
                 unavailable.append((c["id"], direction))
-        say(f"  iteração {iteration}: {n}/{len(todo)} artigos expandidos")
+        say(f"  iteration {iteration}: {n}/{len(todo)} articles expanded")
     new = len({r["id"] for r in records(con, study, p)} - before)
     out = {"iteracao": iteration, "expandidos": len(todo), "artigos_novos": new, "sem_lista_em_nenhuma_fonte": unavailable}
     if failed and not accept_failures:
-        return out | {"falhas": failed, "scopus_falhou": scopus_failed, "proximo": "rode study snowball de novo para completar esta iteração "
+        return out | {"falhas": failed, "scopus_falhou": scopus_failed, "proximo": "run study snowball again to complete this iteration "
                                                    "(--force aceita a falha e a registra como lacuna)"}
-    for cid, direction, name in failed:  # lacuna aceita pelo usuário: deixa de bloquear e continua no registro
+    for cid, direction, name in failed:  # gap accepted by the user: stops blocking and stays in the record
         _record(con, study, iteration, cid, direction, name, [], True, ACCEPTED)
     con.execute("DELETE FROM meta WHERE key=?", (key,))
     con.commit()
-    return out | {"proximo": "study screen title" if new else "nenhum artigo novo: a busca por citações saturou"}
+    return out | {"proximo": "study screen title" if new else "no new article: the citation search saturated"}
 
 
 def served(con, study: str) -> list[dict]:
-    """Por expansão (artigo e direção): quais fontes deram a lista, quantos registros e por que o Scopus não atendeu."""
+    """Per expansion (article and direction): which sources gave the list, how many records and why Scopus did not serve."""
     out: dict[tuple, dict] = {}
     for r in con.execute("SELECT * FROM snow_runs WHERE study=? AND parent_id IS NOT NULL AND complete=1 ORDER BY iteration, "
                          "parent_id, direction, id", (study,)):
@@ -489,7 +490,7 @@ def _last(con, study: str) -> int:
 
 
 def table(con, study: str, p: Protocol) -> list[dict]:
-    """Por iteração: expandidos, retornados, novos únicos, incluídos e listas indisponíveis."""
+    """Per iteration: expanded, returned, new unique ones, included and unavailable lists."""
     rows = records(con, study, p)
     inc = {r["id"] for r in included(con, study, p)[0]}
     out = []

@@ -1,4 +1,4 @@
-"""Revisão sistemática (Kitchenham): qualidade por dois avaliadores, extração com citação conferida e síntese longa."""
+"""Systematic review (Kitchenham): quality by two assessors, extraction with a checked quote and long synthesis."""
 import csv
 import hashlib
 import json
@@ -66,7 +66,7 @@ def _hash(items: list[str]) -> str:
 
 
 def document(out: Path) -> str:
-    """Nome do relatório da revisão na pasta do estudo: review.md, ou slr.md nos estudos escritos antes da troca de nome."""
+    """Name of the review report in the study folder: review.md, or slr.md in studies written before the name change."""
     return "slr.md" if not (out / "review.md").exists() and (out / "slr.md").exists() else "review.md"
 
 
@@ -75,22 +75,22 @@ def versions(p: Protocol) -> dict:
 
 
 def studies(con, study: str, p: Protocol, force: bool = False) -> list[dict]:
-    """Estudos primários: incluídos pela leitura completa, com a triagem terminada e conferida."""
+    """Primary studies: included by full reading, with the screening finished and checked."""
     if "review" not in p.methods:
-        raise SystemExit("litsynth: o protocolo não inclui a revisão (review).")
+        raise SystemExit("litsynth: the protocol does not include the review.")
     require_screened(con, study, p)
     rows, phase = included(con, study, p)
     if phase != "fulltext" or not rows:
-        raise SystemExit("litsynth: a revisão exige a triagem por texto completo (study fetch, study screen fulltext).")
+        raise SystemExit("litsynth: the review requires the full-text screening (study fetch, study screen fulltext).")
     pending = unchecked(con, study, "fulltext", p)
     if pending and p.human_check and not force:
-        raise SystemExit(f"litsynth: confira a amostra do texto completo (study sample fulltext); rodadas pendentes: {pending}. "
+        raise SystemExit(f"litsynth: check the full-text sample (study sample fulltext); pending rounds: {pending}. "
                          "--force ignora.")
     return rows
 
 
 def ask_all(model: str, system: str, user: str, schema, field: str, wanted: list[int]) -> dict:
-    """{n: item} com todos os números pedidos; repete uma vez cobrando os que faltaram e guarda a resposta incompleta."""
+    """{n: item} with all the requested numbers; repeats once asking for the missing ones and keeps the incomplete answer."""
     ask = user
     for _ in range(2):
         items = getattr(chat_model(model, system, ask, schema), field)
@@ -102,7 +102,7 @@ def ask_all(model: str, system: str, user: str, schema, field: str, wanted: list
         obs.event("slr_incomplete", model=model, missing=missing, artifacts=str(art))
         ask = (f"{user}\n\nYour previous answer missed item(s) {missing}. Return ONE entry for EACH of these numbers: {wanted}, "
                "with `n` equal to the number.")
-    raise RuntimeError(f"o modelo não respondeu os itens {missing} [artefatos: {art}]")
+    raise RuntimeError(f"the model did not answer the items {missing} [artifacts: {art}]")
 
 
 # ---------------------------------------------------------------- qualidade
@@ -111,7 +111,7 @@ RULE, DIVERGENCE = "regra", "divergência"
 
 
 def _combine(x: dict, y: dict) -> dict:
-    """Iguais: a resposta com citação confirmada. Diferentes: conta a mais baixa, e as duas ficam anotadas."""
+    """Equal: the answer with a confirmed quote. Different: the lower one counts, and both are noted."""
     if x["value"] == y["value"]:
         return dict(x if x["verified"] else y)
     low = min(x, y, key=lambda r: SCORE[r["value"]])
@@ -119,7 +119,7 @@ def _combine(x: dict, y: dict) -> dict:
 
 
 def disagreement(con, study: str, p: Protocol, ids: set[int]) -> str:
-    """Frase para o resumo e as limitações: quanto os dois avaliadores divergiram."""
+    """Sentence for the summary and the limitations: how much the two assessors disagreed."""
     a, b = (answers.load(con, study, "quality", versions(p)["quality"], role) for role in ("A", "B"))
     pairs = [(c, a[c][i]["value"], b[c][i]["value"]) for c in sorted(ids) if c in a and c in b for i in a[c] if i in b[c]]
     alone = len(ids & (set(a) - set(b)))
@@ -157,7 +157,7 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
         if not todo:
             continue
         model = models[role]
-        say(f"  avaliador {role} ({model}): {len(todo)} estudos")
+        say(f"  assessor {role} ({model}): {len(todo)} studies")
 
         def work(r, model=model):
             return graded(r, model, QUALITY_SYS, f"QUESTIONS\n{questions}\n\n{texts[r['id']][0]}", all_n)
@@ -168,7 +168,7 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
         errors += _parallel(todo, work, store, say, f"qualidade {role}", workers)
     a, b = (answers.load(con, study, "quality", v, r) for r in ("A", "B"))
     final = answers.load(con, study, "quality", v)
-    # sem desempate (decisão do usuário): o código junta as duas respostas e a divergência vai para o relatório
+    # no tie-break (user decision): the code joins the two answers and the divergence goes to the report
     for r in papers:
         cid = r["id"]
         if cid not in a or (cid not in b and not solo):
@@ -183,15 +183,15 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
 
 
 def scores(con, study: str, p: Protocol) -> dict[int, float]:
-    """Soma por estudo; uma resposta positiva sem citação localizada não pontua."""
+    """Sum per study; a positive answer without a located quote does not score."""
     final = answers.load(con, study, "quality", versions(p)["quality"])
     return {c: sum(SCORE[a["value"]] if a["verified"] else 0 for a in rows.values()) for c, rows in final.items()}
 
 
-# ---------------------------------------------------------------- extração
+# ---------------------------------------------------------------- extraction
 
 def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int = WORKERS, force: bool = False) -> dict:
-    """O Candidate extrai; o Reviewer confere se a citação sustenta o valor."""
+    """The Candidate extracts; the Reviewer checks whether the quote supports the value."""
     papers = studies(con, study, p, force)
     v = versions(p)["extraction"]
     fields = "\n".join(f"{i}. {f}" for i, f in enumerate(p.extraction, 1))
@@ -209,7 +209,7 @@ def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int 
                 rows.append({"item": f"F{n}", "value": "not reported", "verified": True})
                 continue
             ok, page = answers.verify(d.quote, r, pages, html)
-            note = "" if ok else "citação não localizada no artigo"
+            note = "" if ok else "quote not found in the article"
             if ok:
                 verdict = chat_model(backends.checker(models), JUDGE_SYS, f"FIELD: {field}\nVALUE: {d.value}\nQUOTE: {d.quote}", Verdict)
                 if verdict.supported != "yes":
@@ -220,14 +220,14 @@ def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int 
     def store(r, rows):
         answers.save(con, study, "extraction", v, r["id"], "final", models["A"], rows)
 
-    say(f"  extração ({models['A']}, conferida por {backends.checker(models)}): {len(todo)} estudos")
-    errors = _parallel(todo, work, store, say, "extração", workers) if todo else 0
+    say(f"  extraction ({models['A']}, checked by {backends.checker(models)}): {len(todo)} studies")
+    errors = _parallel(todo, work, store, say, "extraction", workers) if todo else 0
     data = answers.load(con, study, "extraction", v)
     return {"estudos": len(papers), "extraidos": sum(r["id"] in data for r in papers), "erros": errors,
             "valores_nao_confirmados": sum(not a["verified"] for x in data.values() for a in x.values())}
 
 
-# ---------------------------------------------------------------- relatório
+# ---------------------------------------------------------------- report
 
 def _cell(s, limit: int = 0) -> str:
     s = " ".join(str(s or "").split()).replace("|", "/")
@@ -235,13 +235,13 @@ def _cell(s, limit: int = 0) -> str:
 
 
 def _shown(row: dict) -> str:
-    """Na divergência, "avaliador 1/avaliador 2"; senão, a resposta."""
+    """On disagreement, "assessor 1/assessor 2"; otherwise, the answer."""
     m = re.fullmatch(DIVERGENCE + r": A=(\w+), B=(\w+)", row["note"] or "")
     return f"{m.group(1)}/{m.group(2)}" if m else row["value"]
 
 
 def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str, str, str]:
-    """(metodologia, tabelas, ameaças à validade, resumo das notas), tudo calculado do banco."""
+    """(methodology, tables, threats to validity, summary of scores), all computed from the database."""
     from .flow import numbers
     v = versions(p)
     q = answers.load(con, study, "quality", v["quality"])
@@ -323,7 +323,7 @@ def sections(con, study: str, p: Protocol, papers: list[dict]) -> tuple[str, str
 
 
 def deep_set(papers: list, total: dict[int, float], limit: int) -> list[int] | None:
-    """Os estudos discutidos em detalhe: maior nota de qualidade; empate, o mais recente. None: todos."""
+    """The studies discussed in detail: highest quality score; on a tie, the most recent. None: all."""
     if not limit or len(papers) <= limit:
         return None
     ranked = sorted(papers, key=lambda r: (-total.get(r["id"], 0), -(r["year"] or 0), r["id"]))
@@ -343,7 +343,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
         done = answers.load(con, study, kind, v[kind])
         missing = [r["id"] for r in papers if r["id"] not in done]
         if missing:
-            raise SystemExit(f"litsynth: {len(missing)} estudos sem {kind}; rode study {command}.")
+            raise SystemExit(f"litsynth: {len(missing)} studies without {kind}; run study {command}.")
         r = answers.result(con, study, kind, v[kind], p)
         if p.human_check and not force and (not r or not r["passed"]):
             raise SystemExit(f"litsynth: confira a amostra (study sample {kind}, study check {kind}); --force ignora.")
@@ -351,11 +351,11 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     deep = deep_set(papers, scores(con, study, p), p.deep_limit)
     if deep:
         text = selection_text(len(papers), len(deep))
-        say(f"  redação: {len(deep)} de {len(papers)} estudos em detalhe (maior nota de qualidade); os demais nas tabelas")
+        say(f"  writing: {len(deep)} of {len(papers)} studies in detail (highest quality score); the others in the tables")
         method = f"{method}\n\n**Synthesis set**\n\n{text}"
         threats = f"{threats}\n- {text} Approaches reported mainly by lower-scored studies may be missing from the narrative."
     out = folder(root, study)
-    record.snapshot(out)  # antes de sobrescrever os CSVs
+    record.snapshot(out)  # before overwriting the CSVs
     for kind in ("quality", "extraction"):
         with (out / f"{kind}.csv").open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
@@ -369,7 +369,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
     question = p.question + " Research questions: " + " ".join(f"RQ{i}: {x}" for i, x in enumerate(p.research_questions, 1))
     task = Task(question=question, inclusion=p.inclusion, exclusion=p.exclusion, extract_fields=p.extraction)
     con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"report_models:{study}:slr", json.dumps(cfg["models"])))
-    con.commit()  # o replay refaz o relatório com os modelos de quando foi escrito
+    con.commit()  # replay redoes the report with the models from when it was written
     write_flow(con, root, study, p)
     graph = "\n".join(citations.build(con, root, study, p, say))
     result = write_survey(con, root, task, cfg["models"], say=say, study=StudyReport(

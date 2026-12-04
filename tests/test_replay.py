@@ -297,7 +297,7 @@ def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkey
     out = slr.report(con, root, "main", limited, {"models": CFG}, said.append)
     doc = (protocol.folder(root, "main") / "review.md").read_text()
     assert len(read) == 1 and out["references"] == total and f"discusses 1 of the {total} included studies" in doc
-    assert "Post hoc amendment" in doc and any("em detalhe" in x for x in said)
+    assert "Post hoc amendment" in doc and any("in detail" in x for x in said)
     quality = doc.split("### Study quality")[1].split("### F1")[0]
     assert quality.count("\n| [") == total
     mapping.classify(con, "main", limited, MODELS, quiet)
