@@ -124,16 +124,17 @@
   30/min; k up to 100; records the searched text; https://api.sciencemadereadable.com/llms.txt; would be the first to test); Asta
   from Ai2 (MCP; passages of ~500 words; limits not stated; https://allenai.org/asta/resources/mcp).
 
-- IEEE Xplore and ACM (user request, 04/12/2026: search them without an API; `study/manual.py`): searched by the person on the
-  website and imported from the exported files. Their terms forbid robots: never fetch, scrape or drive these sites for search.
-  They enter a plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`; reports declare the manual search.
-  Checked with the user's downloads on 04/12/2026: the IEEE link and its CSV export (4 records, all with DOI and abstract) and the
-  ACM link, years included. ACM BibTeX export (17 entries: 6 articles, all with authors, DOI and abstract, and 11
-  `@proceedings` volumes, which are left out). The RSS feed is refused (user decision on that date: not to use it).
+- IEEE Xplore and ACM (user request, 04/12/2026; revised 04/12/2026): when included in the approved protocol, search pages are
+  fetched and bibliographic results are collected from their HTML (`tools/search/publisher.py`). IEEE uses its Metadata API when
+  `IEEE_API_KEY` is set, otherwise HTML; ACM uses HTML. Do not bypass authentication, CAPTCHA, rate limits or access denials. Keep
+  requests at a slow pace, record the method and counts, and leave raw publisher responses out of study packages. Their terms prohibit
+  or restrict automated search/collection with robots; the user explicitly requested this despite the previously discussed risk.
+  These sites can change their HTML; if the page cannot be parsed or access is denied, stop and offer the existing manual export/import flow.
+  IEEE and ACM enter the plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
-  may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise by hand
-  (`manual.by_hand`). Keep the raw IEEE responses out of study packages, and the key out of URLs in messages. Not yet run against the
-  live API (the key was inactive); the response container (`articles`) and total field are assumptions until then.
+  may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise HTML search is used.
+  Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)
+  and total field remain assumptions until a live API response is available.
 - Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
   ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
   code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all

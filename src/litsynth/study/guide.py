@@ -1021,8 +1021,8 @@ class Guide:
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records = self.count(p)[0]
-                if any(manual.by_hand(q.source) for q in p.queries):
-                    self.say("(The searches you run by hand, on IEEE Xplore or ACM, are not in this estimate.)")
+                if any(q.source in manual.SOURCES for q in p.queries):
+                    self.say("(The estimate for IEEE Xplore and ACM is approximate; their search pages may change or deny automated access.)")
         except Exception as e:  # noqa: BLE001
             obs.error("study.estimate.count", e, study=study)
         while True:
@@ -1301,10 +1301,11 @@ class Guide:
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
         """Shows the problem of a query and applies the chosen fix (the others come back in the next round)."""
         source, query, kind = failure["source"], failure["query"], failure["kind"]
-        if source == "ieee" and kind in ("auth", "quota"):  # without the API the search can still be made on the website
+        html_scrape = source in manual.SOURCES and manual.method_note(source) == manual.SCRAPE_NOTE
+        if source in manual.SOURCES and (kind in ("auth", "quota") or (html_scrape and kind == "other")):
             self.say(f"\n{failure['message'][:300]}")
-            if self.choose("IEEE Xplore did not answer through the API.",
-                           {"m": "search it by hand on the website and import the results", "p": "pause and try the API later"}) == "m":
+            if self.choose(f"The automated search of {manual.NAMES[source]} did not complete.",
+                           {"m": "search it by hand on the website and import the results", "p": "pause and try again later"}) == "m":
                 self.manual_search(study, p, protocol.Query(source=source, query=query))
             return None
         self.say(f"\nProblem in the search ({pending} quer{'ies' if pending > 1 else 'y'}) — {source}: {recovery.LABELS[kind]}"

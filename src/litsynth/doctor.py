@@ -18,7 +18,7 @@ ENV_HELP = {
     "OPENALEX_API_KEY": "recommended: without it OpenAlex refuses queries with more than 200 results (litsynth setup asks for it)",
     "PROXY_USER": "only outside the institution's network", "PROXY_PASS": "only outside the institution's network",
     "PROXY_HOST": "only outside the institution's network (format host:port)",
-    "IEEE_API_KEY": "optional: without it IEEE Xplore is searched by hand on the website; key at https://developer.ieee.org",
+    "IEEE_API_KEY": "optional: without it litsynth collects IEEE Xplore bibliographic results from HTML search pages; key at https://developer.ieee.org",
     "OPENALEX_EMAIL": "optional",
 }
 EMBED_HELP = 'check base_url/model/key in [embedding], or use model = "builtin:bge-m3-int8"'

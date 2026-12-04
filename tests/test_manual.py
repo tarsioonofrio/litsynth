@@ -57,7 +57,10 @@ def _study(tmp_path, **kw):
 
 def test_guided_import_waits_checks_the_count_and_declares(tmp_path, monkeypatch):
     con, p = _study(tmp_path)
-    monkeypatch.setattr(search, "PAGES", {})  # no request is possible
+    monkeypatch.setattr(search, "PAGES", {})  # manual fallback must not request a publisher page
+    monkeypatch.setattr(guide.search, "run_queries", lambda con, cache, study, p, say, failures:
+                        failures.append({"source": "acm", "query": p.queries[0].query, "kind": "manual", "message": "fallback"})
+                        or {"complete_queries": 0, "with_problem": 0})
     monkeypatch.setattr(guide.viewer, "open_url", lambda url: False)
     where = manual.folder(tmp_path, "main", "acm", p.queries[0].query)
     said, step = [], iter(range(99))
@@ -117,6 +120,9 @@ def test_going_on_without_the_database(tmp_path, monkeypatch):
              queries=[{"source": "arxiv", "query": "abs:softmax"}, {"source": "ieee", "query": "softmax"}])
     con = setup(tmp_path, p)
     monkeypatch.setattr(search, "PAGES", {"arxiv": lambda q, pos: ([{"title": "One", "year": 2024, "source": "arxiv"}], 1, None)})
+    monkeypatch.setattr(guide.search, "run_queries", lambda con, cache, study, p, say, failures:
+                        failures.append({"source": "ieee", "query": p.queries[-1].query, "kind": "manual", "message": "fallback"})
+                        or {"complete_queries": 0, "with_problem": 0})
     monkeypatch.setattr(guide.viewer, "open_url", lambda url: False)
     guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "r", say=lambda s: None).search("main", protocol.require(con, "main"))
     assert [q.source for q in protocol.require(con, "main").queries] == ["arxiv"]
@@ -128,6 +134,7 @@ def test_auto_stops_for_the_person_and_goes_on(tmp_path, monkeypatch):
     con = setup(tmp_path, p)
     obs.init(tmp_path, "test")
     monkeypatch.setattr(guide.viewer, "open_url", lambda url: False)
+    monkeypatch.setattr(search, "PAGES", {"ieee": lambda query, pos: (_ for _ in ()).throw(RuntimeError("IEEE: no access (403)"))})
     export = tmp_path / "x.csv"
     export.write_text(CSV)
     said = []
@@ -139,12 +146,14 @@ def test_auto_stops_for_the_person_and_goes_on(tmp_path, monkeypatch):
             return "1"
         if "Where to go?" in prompt:
             return "p"
+        if "automated search of IEEE Xplore" in prompt:
+            return "m"
         assert "Enter to start" in prompt, prompt
         return ""
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert "not in this estimate" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
+    assert "estimate for IEEE Xplore and ACM is approximate" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
 
 
 def test_proceedings_volumes_count_for_the_total_and_are_left_out(tmp_path):

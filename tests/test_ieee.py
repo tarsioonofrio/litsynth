@@ -45,7 +45,7 @@ def test_pages_start_at_one_and_the_run_is_declared_packaged_and_replayed(tmp_pa
 
     asked = _api(monkeypatch, answer)
     con, p = _study(tmp_path)
-    assert not manual.by_hand("ieee") and manual.by_hand("acm")
+    assert not manual.by_hand("ieee") and not manual.by_hand("acm")
     assert search.run_queries(con, tmp_path / "cache", "main", p, lambda s: None)["complete_queries"] == 1
     assert [a["start_record"] for a in asked] == [1, 2]
     run, = search.runs(con, "main", p)
@@ -97,4 +97,4 @@ def test_an_unexpected_answer_is_not_read_as_empty(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="unexpected answer"):
         ieee.page("x")
     monkeypatch.delenv("IEEE_API_KEY")
-    assert manual.by_hand("ieee")
+    assert not manual.by_hand("ieee")

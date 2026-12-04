@@ -6,7 +6,7 @@ import time
 import httpx
 
 from .. import obs, record
-from ..tools.search import arxiv, crossref, ieee, openalex, scopus, semanticscholar
+from ..tools.search import arxiv, crossref, ieee, openalex, publisher, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
 from . import manual, ranked
 from .protocol import Protocol, Query, arxiv_ref
@@ -63,13 +63,20 @@ def _arxiv(query: str, pos):
 
 
 def _ieee(query: str, pos):
+    if not ieee.has_key():
+        items, total, nxt = publisher.page("ieee", query, pos)
+        return items, total, nxt
     start = pos or 1
     items, total = ieee.page(query, start)
     nxt = start + len(items)
     return items, total, nxt if items and nxt <= total else None
 
 
-PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "ieee": _ieee}
+def _acm(query: str, pos):
+    return publisher.page("acm", query, pos)
+
+
+PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "ieee": _ieee, "acm": _acm}
 
 
 def count(q: Query, top: int = 1000) -> int:
@@ -200,7 +207,7 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,top,note) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)", (study, q.source, q.query, total, len(items), int(complete), p.pilot,
                                                           record.dumped(got), top,
-                                                          json.dumps(note) if note else manual.API_NOTE if q.source in manual.SOURCES else None)).lastrowid
+                                                          json.dumps(note) if note else manual.method_note(q.source))).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete

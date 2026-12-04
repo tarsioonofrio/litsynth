@@ -1,8 +1,4 @@
-"""Databases searched by a person on their website: ACM Digital Library, and IEEE Xplore when there is no API key.
-
-Their terms do not allow robots, so the tool never requests these sites. It gives the link with the query, the person runs the
-search and exports the results, and the files are parsed, recorded (content and SHA-256) and enter the study like any search.
-"""
+"""IEEE Xplore and ACM Digital Library search helpers, plus import of user-exported citations."""
 import csv
 import gzip
 import hashlib
@@ -61,16 +57,30 @@ def files_in(paths: list[Path]) -> list[Path]:
 
 
 def by_hand(source: str) -> bool:
-    """Is a new search of this database made by the person? IEEE has an API when there is a key."""
-    return source in SOURCES and not (source == "ieee" and ieee.has_key())
+    """Is a new search of this database made by the person? Both publishers have automated search paths."""
+    return False
 
 
-API_NOTE = json.dumps({"api": True})
+API_NOTE = json.dumps({"api": True, "method": "api"})
+SCRAPE_NOTE = json.dumps({"method": "html_scrape"})
+
+
+def method_note(source: str) -> str | None:
+    """How an automated publisher search was performed; manual imports keep their own file metadata."""
+    if source == "ieee":
+        return API_NOTE if ieee.has_key() else SCRAPE_NOTE
+    return SCRAPE_NOTE if source == "acm" else None
+
+
+def method(run) -> str:
+    """Return api, html_scrape, or manual; supports older records that only marked API calls."""
+    note = json.loads(run["note"] or "{}")
+    return note.get("method") or ("api" if note.get("api") else "manual")
 
 
 def was_manual(run) -> bool:
     """Was this recorded run imported from files (and not fetched through an API)?"""
-    return run["source"] in SOURCES and not (run["note"] and json.loads(run["note"]).get("api"))
+    return run["source"] in SOURCES and method(run) == "manual"
 
 
 # ---------------------------------------------------------------- formats
@@ -262,7 +272,7 @@ def recorded(root: Path, source: str, ids: list[str], pilot: int = 0) -> list[di
 
 
 def limitations(con, study: str, queries: list) -> list[str]:
-    """Declared in every report: what the tool cannot vouch for in a search made by hand."""
+    """Declared in every report: limits of publisher API, HTML-scraped and manually imported searches."""
     out = []
     for q in queries:
         if q.source not in NAMES:
@@ -271,9 +281,14 @@ def limitations(con, study: str, queries: list) -> list[str]:
                         (study, q.source, q.query)).fetchone()
         if not r:
             continue
-        if not was_manual(r):
+        if method(r) == "api":
             out.append(f"- {NAMES[q.source]} was searched through its Metadata API ({r['ts'][:10]}). Study packages leave those "
                        "responses out (IEEE API terms), so a replay from a package cannot check this search.")
+            continue
+        if method(r) == "html_scrape":
+            out.append(f"- {NAMES[q.source]} search results were collected automatically from its HTML search pages ({r['ts'][:10]}; "
+                       f"{r['retrieved']} records). Publisher pages can change, and the search-page responses are left out of study packages; "
+                       "a replay from a package cannot check this search. Search cards may omit abstracts or author details.")
             continue
         volumes = json.loads(r["note"]).get("volumes", 0) if r["note"] else 0
         gap = (f" {volumes} entries for whole proceedings volumes (not studies) were left out." if volumes else "") + (

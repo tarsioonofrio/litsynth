@@ -408,7 +408,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref and MDPI, and IEEE Xplore and ACM by hand)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref, MDPI, IEEE Xplore and ACM)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -570,8 +570,8 @@ search had kept none from Crossref.
 
 ### IEEE Xplore through its API (optional)
 
-With `IEEE_API_KEY` (key requested at <https://developer.ieee.org>; `litsynth setup` asks for it), IEEE queries are searched
-automatically. A new key only works after IEEE activates it; until then `/auto` offers the search by hand (below).
+With `IEEE_API_KEY` (key requested at <https://developer.ieee.org>; `litsynth setup` asks for it), IEEE queries use the Metadata API.
+Without a key, litsynth collects bibliographic records from the IEEE HTML search pages. ACM results are collected the same way.
 
 **Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) before setting the key.** Among other things they limit use
 to non-commercial research, restrict storing and distributing the content, and forbid using it to train or contribute to AI
@@ -581,25 +581,27 @@ replay from a package cannot check that search), but the database and the model 
 
 The connector was written from the documentation and has not yet been run against the live API (04/12/2026).
 
-### IEEE Xplore and ACM Digital Library (on the website)
+### IEEE Xplore and ACM Digital Library (HTML search)
 
-Both can be databases of a study without any key (with an IEEE key, only ACM is searched this way). Their terms do not allow
-robots, so **the program never accesses these websites**: you run the search and export the results, and the program reads and
-records the files.
+When either database is in the approved protocol, `/auto` fetches its search pages and collects bibliographic metadata. IEEE uses
+its Metadata API when `IEEE_API_KEY` is set; otherwise it uses HTML, as ACM does. The HTML format can change, and either publisher
+may deny automated access. The tool stops on access denials and does not bypass login, CAPTCHA, or rate limits. These sites' terms
+prohibit or restrict automated search/collection with robots. This scraper is included at the user's request; its use can conflict
+with publisher terms or an institutional agreement and can lead to access restrictions. The report identifies HTML collection
+separately from API searches and from manual imports. Raw search-page responses stay out of study packages.
 
 - **To include them:** ask in the research description ("search Scopus, IEEE Xplore and ACM"). In a study already approved, type
   `/study set queries.+ ieee` (or `acm`; the same boolean search, or `queries.+ acm: STRING`) and then `/auto`: only the new
   records are screened and read, and the reports are written again.
-- **At the search stage** `/auto` shows the link with the query (and opens it in your browser, when there is one), you export the
-  results into the folder it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
+- **If automatic access fails:** `/auto` offers the existing manual route. Open the query link, export the results into the folder
+  it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
 - **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and
 declared);
   it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
   the ACM link searches all fields, and the site does not show more than the first 2000 results.
 - **Without the guide:** `study import ieee|acm FILES-or-FOLDER --total N`.
-- **What is recorded:** the query, the date, the two counts, and the files with their SHA-256; `study replay` reads them again.
-  The reports say that these searches were made by hand, that the program cannot check the query and filters used on the site,
-  and any difference between the count shown and the records imported.
+- **What is recorded:** the query, method, date and result counts. Manual exports also keep the files and their SHA-256; `study replay`
+  can replay those files. HTML/API response bodies are omitted from study packages, so package replay cannot re-run those searches.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 

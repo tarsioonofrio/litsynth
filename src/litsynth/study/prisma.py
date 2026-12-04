@@ -23,9 +23,11 @@ PLATFORM = {"scopus": "Scopus, searched through the Elsevier Scopus Search API",
             "arxiv": "arXiv, searched through the arXiv API", "semanticscholar": "Semantic Scholar Academic Graph API",
             "crossref": "Crossref, searched through its REST API (relevance ranking; the boolean query applied by the tool)",
             "mdpi": "MDPI publications, searched through the Crossref REST API restricted to the DOI prefix 10.3390",
-            "ieee": "IEEE Xplore, searched by a person on the website; the exported results were imported into the tool",
+            "ieee": "IEEE Xplore, search results collected automatically from its HTML pages",
             "ieee-api": "IEEE Xplore, searched through the IEEE Xplore Metadata API",
-            "acm": "ACM Digital Library, searched by a person on the website; the exported results were imported into the tool"}
+            "ieee-hand": "IEEE Xplore, searched by a person on the website; the exported results were imported into the tool",
+            "acm": "ACM Digital Library, search results collected automatically from its HTML pages",
+            "acm-hand": "ACM Digital Library, searched by a person on the website; the exported results were imported into the tool"}
 
 ITEMS_2020 = [
     ("1", "Title", "Identify the report as a systematic review."),
@@ -100,7 +102,7 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     done = runs(con, study, p)
     dbs = sorted({q.source for q in p.queries})
     hand = {r["source"] for r in done if manual.was_manual(r)}
-    api = {r["source"] for r in done if r["source"] == "ieee"} - hand
+    api = {r["source"] for r in done if manual.method(r) == "api"}
     snow = served(con, study) if "snowballing" in p.methods else []
     snow_sources = sorted({s for r in snow for s in r["sources"]})
     last = [f"{r['source']}: {r['ts'][:10]} (UTC), {r['retrieved']} of {r['total']} records" for r in done]
@@ -118,7 +120,7 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     if p.pilot:
         limits.insert(0, f"**PILOT RUN: only the first {p.pilot} results of each query were retrieved**")
     return {
-        "1": _join(PLATFORM.get(f"{d}-api" if d in api else d, d) for d in dbs) if dbs else "No database query in the protocol.",
+        "1": _join(PLATFORM.get(f"{d}-api" if d in api else f"{d}-hand" if d in hand else d, d) for d in dbs) if dbs else "No database query in the protocol.",
         "2": "Each database was queried separately through its own interface; no multi-database platform was used by the tool.",
         "3": f"The tool searches no study registry. {AUTHORS}",
         "4": f"The tool does no browsing or hand searching. {AUTHORS}",
