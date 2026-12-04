@@ -137,7 +137,7 @@
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise HTML search is used.
   Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)
-  and total field remain assumptions until a live API response is available.
+  and `total_records` were confirmed live on 04/12/2026 (one page; paging not checked live).
 - Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
   ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
   code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all

@@ -645,7 +645,8 @@ systems. litsynth sends titles and abstracts to the AI models you configured to 
 project; whether that is allowed is your responsibility to confirm. `study package` leaves the raw API responses out (so a
 replay from a package cannot check that search), but the database and the model calls in it still contain titles and abstracts.
 
-The connector was written from the documentation and has not yet been run against the live API (04/12/2026).
+Checked against the live API on 04/12/2026 with one boolean query (28 results, all with abstract, DOI, authors and venue); paging
+beyond the first page of results has not been checked live.
 
 **Importing results you exported.** You search on the website, export, and litsynth reads the files:
 
