@@ -27,6 +27,7 @@ def test_parse_jsonld_and_html_cards():
 
 def test_page_builds_publisher_urls_and_returns_next_position(monkeypatch):
     asked = []
+    throttles = []
 
     def http(source, method, url, **kwargs):
         asked.append((source, url))
@@ -36,11 +37,13 @@ def test_page_builds_publisher_urls_and_returns_next_position(monkeypatch):
         return httpx.Response(200, text=body, request=httpx.Request(method, url))
 
     monkeypatch.setattr(publisher, "http", http)
-    monkeypatch.setattr(publisher, "throttle", lambda *args: None)
+    monkeypatch.setattr(publisher, "throttle", lambda *args: throttles.append(args))
     items, total, nxt = publisher.page("acm", "systems", 0, 2020, 2025)
     assert total == 51 and len(items) == 1 and nxt == 1
     assert "startPage=0" in asked[0][1] and "pageSize=50" in asked[0][1]
     assert "AfterYear=2020" in asked[0][1] and "BeforeYear=2025" in asked[0][1]
+    publisher.page("ieee", "systems")
+    assert throttles == [("ieee-acm-publishers", 120.0)] * 2
 
 
 def test_denial_is_not_retried_or_bypassed(monkeypatch):

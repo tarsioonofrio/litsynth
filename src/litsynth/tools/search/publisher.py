@@ -18,6 +18,8 @@ from .common import http, throttle
 
 UA = {"User-Agent": "litsynth/0.3 (bibliographic metadata research)"}
 PAGE_SIZE = {"ieee": 25, "acm": 50}
+RATE_LIMIT_KEY = "ieee-acm-publishers"
+MIN_INTERVAL = 120.0
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>?#]+", re.I)
 
 
@@ -242,7 +244,7 @@ def page(source: str, query: str, pos: int | None = None, year_from: int | None 
     if source not in ("ieee", "acm"):
         raise ValueError(f"unsupported publisher: {source}")
     url = _url(source, query, pos, year_from, year_to)
-    throttle(f"publisher-{source}", 2.0)
+    throttle(RATE_LIMIT_KEY, MIN_INTERVAL)
     response = http(source, "GET", url, timeout=60, follow_redirects=True, headers=UA)
     if response.status_code in (401, 403):
         raise RuntimeError(f"{source}: no access ({response.status_code}); publisher denied automated access, no bypass attempted")
