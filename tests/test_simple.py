@@ -64,7 +64,7 @@ def test_entrada_unica(tmp_path, monkeypatch):
     env = tmp_path / "env"
     monkeypatch.setenv("LITSYNTH_ENV", str(env))
     ran = []
-    monkeypatch.setattr(setup_cmd, "run", lambda root, ask, say: ran.append(env.write_text("")))
+    monkeypatch.setattr(setup_cmd, "run", lambda root, ask, say, first_run: ran.append(env.write_text("")))
     monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-cli", "opencode": "no-cli"})
     here = tmp_path / "tema"
     here.mkdir()

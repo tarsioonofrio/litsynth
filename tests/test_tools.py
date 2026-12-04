@@ -131,3 +131,32 @@ def test_auto_alterna_piloto_e_mostra_tamanho(tmp_path, monkeypatch):
     p = protocol.require(con, "main")
     assert p.pilot == guide.PILOT_SIZE and p.sample_min == guide.PILOT_SAMPLE
     assert any("sem pedir conferência" in s for s in said) and any("MODO PILOTO" in s for s in said)
+
+
+def test_guided_login_runs_only_what_the_person_accepts(monkeypatch):
+    states = iter(["no-login", "ok"])
+    monkeypatch.setattr(accounts, "status", lambda p: next(states))
+    monkeypatch.setattr(accounts.backends, "find_cli", lambda p: f"/bin/{p}")
+    ran = []
+    run = lambda args, env, check: ran.append(args) or subprocess.CompletedProcess(args, 0)  # noqa: E731
+    # refuses the installer (default is no), then accepts the login (default is yes)
+    assert setup_cmd.guide_provider("claude", "no-cli", lambda p: "", lambda s: None, run) == "ok"
+    assert ran == [["/bin/claude", "auth", "login"]]
+
+
+def test_unfinished_setup_is_offered_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITSYNTH_ENV", str(tmp_path / "env"))
+    monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "ok", "opencode": "ok"})
+    monkeypatch.setattr(setup_cmd, "browser", lambda *a: None)
+    monkeypatch.setattr(setup_cmd, "embeddings", lambda *a: None)
+
+    def interrupt(prompt):
+        raise KeyboardInterrupt
+
+    try:
+        setup_cmd.run(None, ask=interrupt, ask_secret=interrupt, say=lambda s: None, first_run=True)
+    except KeyboardInterrupt:
+        pass
+    assert setup_cmd.pending_file().exists()
+    assert setup_cmd.run(None, ask=lambda p: "", ask_secret=lambda p: "", say=lambda s: None, first_run=True) == 0
+    assert not setup_cmd.pending_file().exists()

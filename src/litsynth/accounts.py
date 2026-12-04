@@ -7,7 +7,7 @@ import subprocess
 
 from . import backends, obs
 
-NAMES = {"claude": "Claude Code", "codex": "Codex CLI", "opencode": "OpenCode 2 (assinatura Go)"}
+NAMES = {"claude": "Claude Code", "codex": "Codex CLI", "opencode": "OpenCode 2 (Go subscription)"}
 INSTALL = {"claude": "curl -fsSL https://claude.ai/install.sh | bash",
            "codex": "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
            "opencode": "curl -fsSL https://opencode.ai/v2/install | bash"}
@@ -67,7 +67,7 @@ def how_to_fix(provider: str, state: str) -> str:
 def choose_models(states: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     """({role: model}, warnings) using only the ready providers. With none, returns empty."""
     ready = [p for p, s in states.items() if s == "ok"]
-    notes = [f"{NAMES[p]}: {'não instalado' if s == 'no-cli' else 'sem login' if s == 'no-login' else 'estado não confirmado'} "
+    notes = [f"{NAMES[p]}: {'not installed' if s == 'no-cli' else 'not logged in' if s == 'no-login' else 'state not confirmed'} "
              f"-> {how_to_fix(p, s)}" for p, s in states.items() if s != "ok"]
     if not ready:
         return {}, ["no model program is ready; I kept the default (needs all three). Log in to at least one and adjust "

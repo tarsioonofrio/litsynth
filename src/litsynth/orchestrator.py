@@ -107,7 +107,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                     say(f"  WARNING: {res['open_issues']} paragraphs with reservations (outputs/review_checks.html); "
                         f"{res['skipped']} articles not processed")
                 if res["editor_warning"]:
-                    say(f"  AVISO: {res['editor_warning']}")
+                    say(f"  WARNING: {res['editor_warning']}")
         except SystemExit:
             obs.event("stage_stop", stage=st, secs=round(__import__("time").time() - t0, 1))
             raise

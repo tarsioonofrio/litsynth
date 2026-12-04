@@ -10,12 +10,12 @@ from .db import connect
 def _root() -> Path:
     r = project.find_root()
     if not r:
-        sys.exit("litsynth: nenhum projeto aqui (rode `litsynth init`).")
+        sys.exit("litsynth: no project here (run `litsynth init`).")
     return r
 
 
 def main() -> None:
-    """Executa o comando; qualquer falha inesperada gera um pacote de diagnóstico autossuficiente (redigido de segredos)."""
+    """Runs the command; any unexpected failure produces a self-contained diagnostic package (redacted of secrets)."""
     obs.init(project.find_root(), " ".join(sys.argv[1:]), verbose=any(a in ("-v", "--verbose") for a in sys.argv[1:3]))
     t0 = __import__("time").time()
     obs.event("command_start", argv=sys.argv[1:], cwd=os.getcwd())
@@ -36,10 +36,10 @@ def main() -> None:
         try:
             from . import debugbundle
             path = debugbundle.build(root, cfg, exc=e)
-            print(f"litsynth: erro inesperado: {type(e).__name__}: {str(e)[:300]}\n"
-                  f"Pacote de diagnóstico (autossuficiente, sem segredos): {path}", file=sys.stderr)
+            print(f"litsynth: unexpected error: {type(e).__name__}: {str(e)[:300]}\n"
+                  f"Diagnostic package (self-contained, without secrets): {path}", file=sys.stderr)
         except Exception as e2:  # noqa: BLE001
-            print(f"litsynth: erro inesperado: {type(e).__name__}: {e} (e o pacote de diagnóstico falhou: {e2})", file=sys.stderr)
+            print(f"litsynth: unexpected error: {type(e).__name__}: {e} (and the diagnostic package failed: {e2})", file=sys.stderr)
         sys.exit(1)
 
 
@@ -48,9 +48,9 @@ def _chat(root: Path, cfg: dict, message: str | None, plain: bool) -> None:
     if screen:
         try:
             from .tui import run as tui
-        except ImportError as e:  # instalação antiga, sem a dependência
+        except ImportError as e:  # old installation, without the dependency
             obs.error("cli.tui_import", e)
-            print(f"litsynth: tela cheia indisponível ({e}); usando o modo simples. Rode: litsynth update", file=sys.stderr)
+            print(f"litsynth: full screen unavailable ({e}); using the simple mode. Run: litsynth update", file=sys.stderr)
             screen = False
     if screen:
         tui(root, cfg, message)
@@ -60,75 +60,75 @@ def _chat(root: Path, cfg: dict, message: str | None, plain: bool) -> None:
 
 
 def _main() -> None:
-    ap = argparse.ArgumentParser(prog="litsynth", description="Pesquisa de estado da arte com modelos locais")
-    ap.add_argument("-v", "--verbose", action="store_true", help="imprime os eventos de diagnóstico no stderr")
-    ap.add_argument("--version", action="store_true", help="mostra a versão e o commit instalados")
-    sub = ap.add_subparsers(dest="cmd")  # sem subcomando: prepara a pasta e abre o chat
-    sub.add_parser("setup", help="prepara a máquina: credenciais, navegador, modelos e diagnóstico")
-    up = sub.add_parser("update", help="atualiza o litsynth pelo git e reinstala se as dependências mudaram")
-    up.add_argument("--check", action="store_true", help="só mostra o que há de novo")
-    sub.add_parser("doctor", help="diagnostica ambiente, banco, modelos, embeddings, Chrome e proxy").add_argument(
-        "--deep", action="store_true", help="inclui consultas reais ao Scopus e Semantic Scholar (gasta 1 requisição de cada)")
-    db_ = sub.add_parser("debug", help="gera um pacote de diagnóstico autossuficiente (sem segredos) para corrigir problemas")
-    db_.add_argument("--out", help="arquivo de saída (padrão: debug/bundle-<data>.md)")
+    ap = argparse.ArgumentParser(prog="litsynth", description="Traceable and replicable literature reviews: run `litsynth` in a folder and follow the steps")
+    ap.add_argument("-v", "--verbose", action="store_true", help="prints the diagnostic events to stderr")
+    ap.add_argument("--version", action="store_true", help="shows the installed version and commit")
+    sub = ap.add_subparsers(dest="cmd")  # no subcommand: prepares the folder and opens the chat
+    sub.add_parser("setup", help="prepares the machine step by step: models, keys, browser and diagnostics")
+    up = sub.add_parser("update", help="updates litsynth through git and reinstalls if the dependencies changed")
+    up.add_argument("--check", action="store_true", help="only shows what is new")
+    sub.add_parser("doctor", help="diagnoses environment, database, models, embeddings, Chrome and proxy").add_argument(
+        "--deep", action="store_true", help="includes real queries to Scopus and Semantic Scholar (spends 1 request of each)")
+    db_ = sub.add_parser("debug", help="generates a self-contained diagnostic package (without secrets) to fix problems")
+    db_.add_argument("--out", help="output file (default: debug/bundle-<date>.md)")
     db_.add_argument("--events", type=int, default=150)
     db_.add_argument("--deep", action="store_true")
-    i = sub.add_parser("init", help="inicia um projeto na pasta atual (ou em PATH)")
+    i = sub.add_parser("init", help="starts a project in the current folder (or in PATH)")
     i.add_argument("path", nargs="?", default=".")
     i.add_argument("--name")
-    i.add_argument("--default-models", action="store_true", help="não detecta os programas instalados: usa os três papéis padrão")
-    sub.add_parser("status", help="resumo do projeto")
-    f = sub.add_parser("fetch", help="baixa o PDF de um DOI/arXiv/URL")
-    f.add_argument("ref", nargs="?", help="DOI, arXiv ID ou URL")
-    f.add_argument("--all", action="store_true", help="baixa os PDFs de todos os include/maybe sem PDF")
+    i.add_argument("--default-models", action="store_true", help="does not detect the installed programs: uses the three default roles")
+    sub.add_parser("status", help="project summary")
+    f = sub.add_parser("fetch", help="downloads the PDF of a DOI/arXiv/URL")
+    f.add_argument("ref", nargs="?", help="DOI, arXiv ID or URL")
+    f.add_argument("--all", action="store_true", help="downloads the PDFs of all include/maybe without a PDF")
     f.add_argument("--status", default="include,maybe")
-    sub.add_parser("inbox", help="importa PDFs soltos em inbox/ (identifica o artigo pelo conteúdo)")
-    vf = sub.add_parser("verify", help="verifica as referências no Scopus e no Semantic Scholar")
-    vf.add_argument("--status", default="include,maybe", help="status dos candidatos a verificar")
-    sub.add_parser("export", help="gera outputs/: candidates.csv, evidence.csv, search_log.csv, references.bib, report.md")
-    ch = sub.add_parser("chat", help="conversa com o Advisor para montar o plano; aprova e roda")
-    ch.add_argument("message", nargs="?", help="primeira mensagem (opcional)")
-    ch.add_argument("--plain", action="store_true", help="chat em texto simples, sem a tela cheia")
-    rn = sub.add_parser("run", help="executa o pipeline aprovado (retomável)")
-    rn.add_argument("--only", help="etapas separadas por vírgula")
+    sub.add_parser("inbox", help="imports loose PDFs in inbox/ (identifies the article by its content)")
+    vf = sub.add_parser("verify", help="verifies the references in Scopus and Semantic Scholar")
+    vf.add_argument("--status", default="include,maybe", help="status of the candidates to verify")
+    sub.add_parser("export", help="generates outputs/: candidates.csv, evidence.csv, search_log.csv, references.bib, report.md")
+    ch = sub.add_parser("chat", help="chats with the Advisor to build the plan; approves and runs")
+    ch.add_argument("message", nargs="?", help="first message (optional)")
+    ch.add_argument("--plain", action="store_true", help="plain-text chat, without the full screen")
+    rn = sub.add_parser("run", help="runs the approved pipeline (resumable)")
+    rn.add_argument("--only", help="steps separated by commas")
     rn.add_argument("--force", action="store_true")
-    sub.add_parser("index", help="indexa os PDFs baixados (embeddings)")
-    sub.add_parser("extract", help="extrai os campos do plano com citação literal verificada")
-    sub.add_parser("review", help="Reviewer confere as evidências extraídas")
-    pl = sub.add_parser("plan", help="Advisor: pergunta -> plano estruturado (aguarda aprovação)")
+    sub.add_parser("index", help="indexes the downloaded PDFs (embeddings)")
+    sub.add_parser("extract", help="extracts the plan's fields with a verified literal quote")
+    sub.add_parser("review", help="the Reviewer checks the extracted evidence")
+    pl = sub.add_parser("plan", help="Advisor: question -> structured plan (waits for approval)")
     pl.add_argument("question")
     pl.add_argument("--notes", default="")
-    sub.add_parser("approve", help="aprova o último plano")
-    sc = sub.add_parser("screen", help="triagem dos candidatos novos com o Candidate")
+    sub.add_parser("approve", help="approves the latest plan")
+    sc = sub.add_parser("screen", help="screening of the new candidates with the Candidate")
     sc.add_argument("--limit", type=int)
-    q = sub.add_parser("search", help="busca numa fonte e registra candidatos")
+    q = sub.add_parser("search", help="searches one source and records candidates")
     q.add_argument("source", choices=["scopus", "openalex", "arxiv"])
     q.add_argument("query")
     q.add_argument("--max", type=int, default=50)
-    b = sub.add_parser("browser", help="Chromium dedicado com CDP (login institucional é manual)")
+    b = sub.add_parser("browser", help="dedicated Chromium with CDP (institutional login is manual)")
     b.add_argument("action", choices=["start"])
     b.add_argument("--port", type=int, default=9222)
-    b.add_argument("--proxy", help="host:porta do proxy institucional (credenciais em PROXY_USER/PROXY_PASS)")
+    b.add_argument("--proxy", help="host:port of the institution proxy (credentials in PROXY_USER/PROXY_PASS)")
     b.add_argument("--url", default="about:blank")
-    b.add_argument("--profile", help="pasta do perfil do Chromium (padrão: ~/.local/share/litsynth/chrome-profile)")
-    sub.add_parser("study", help="estudos com método (revisão, mapeamento, snowballing): litsynth study", add_help=False)
-    co = sub.add_parser("auto", help="conduz o estudo (revisão, mapeamento, snowballing) e só para quando precisa de você")
+    b.add_argument("--profile", help="Chromium profile folder (default: ~/.local/share/litsynth/chrome-profile)")
+    sub.add_parser("study", help="studies with a method (review, mapping, snowballing): litsynth study", add_help=False)
+    co = sub.add_parser("auto", help="conducts the study (review, mapping, snowballing) and stops only when it needs you")
     co.add_argument("study", nargs="?")
-    op = sub.add_parser("open", help="abre um relatório no navegador (HTML refeito se estiver desatualizado)")
-    op.add_argument("report", nargs="?", help="relatorio, revisao, mapeamento, grafo, selecao, fluxo, prisma, evidencias...")
+    op = sub.add_parser("open", help="opens a report in the browser (HTML redone if outdated)")
+    op.add_argument("report", nargs="?", help="report, review, mapping, citations, selection, flow, prisma, evidence...")
     op.add_argument("--study", default="main")
-    qa = sub.add_parser("ask", help="pergunta sobre os artigos do estudo, com citações conferidas")
+    qa = sub.add_parser("ask", help="question about the study's articles, with checked quotes")
     qa.add_argument("question", nargs="+")
     qa.add_argument("--study", default="main")
-    qa.add_argument("--check", action="store_true", help="o Reviewer confere se as citações sustentam cada afirmação")
-    qa.add_argument("--new", action="store_true", help="não considera as perguntas anteriores")
+    qa.add_argument("--check", action="store_true", help="the Reviewer checks whether the quotes support each statement")
+    qa.add_argument("--new", action="store_true", help="does not consider the previous questions")
     argv = sys.argv[1:]
     if "--version" in argv[:2]:
         from .update import version
         print(f"litsynth {version()}")
         return
     at = next((i for i, x in enumerate(argv) if not x.startswith("-")), None)
-    if at is not None and argv[at] == "study":  # as opções de `study` têm o próprio parser
+    if at is not None and argv[at] == "study":  # the options of `study` have their own parser
         a, rest = ap.parse_args(argv[:at + 1]), argv[at + 1:]
     else:
         a, rest = ap.parse_args(argv), []
@@ -141,7 +141,7 @@ def _main() -> None:
         try:
             got = prepare(Path.cwd())
         except (KeyboardInterrupt, EOFError):
-            sys.exit("\nInterrompido. Rode litsynth para continuar.")
+            sys.exit("\nInterrupted. Run litsynth to continue.")
         if not got:
             return
         root, first = got
@@ -152,11 +152,11 @@ def _main() -> None:
     if a.cmd == "setup":
         from . import setup_cmd
         if not sys.stdin.isatty():
-            sys.exit("litsynth: o setup faz perguntas (inclusive chaves); rode-o você mesmo, num terminal.")
+            sys.exit("litsynth: setup asks questions (including keys); run it yourself, in a terminal.")
         try:
             sys.exit(setup_cmd.run(project.find_root()))
         except (KeyboardInterrupt, EOFError):
-            sys.exit("\nPreparação interrompida; o que já foi gravado fica. Rode litsynth setup para continuar.")
+            sys.exit("\nPreparation interrupted; what was already saved stays. Run litsynth setup to continue.")
 
     if a.cmd == "open":
         from . import viewer
@@ -178,7 +178,7 @@ def _main() -> None:
         models, notes = {}, []
         if not a.default_models and not names.config(Path(a.path)).exists():
             from . import accounts
-            print("Verificando os programas de modelos...")
+            print("Checking the model programs...")
             states = accounts.detect()
             models, notes = accounts.choose_models(states)
             if sys.stdin.isatty():
@@ -188,11 +188,11 @@ def _main() -> None:
         except FileExistsError as e:
             sys.exit(f"litsynth: {e}")
         if models:
-            print("Modelos: " + ", ".join(f"{r} = {m}" for r, m in models.items()))
+            print("Models: " + ", ".join(f"{r} = {m}" for r, m in models.items()))
         for note in notes:
-            print(f"  aviso: {note}")
-        print(f"Projeto criado em {p}\n  litsynth.toml  .env  plan.md  litsynth.db  pdfs/ inbox/ cache/ outputs/")
-        print("Confira com: litsynth doctor --deep")
+            print(f"  warning: {note}")
+        print(f"Project created in {p}\n  litsynth.toml  .env  plan.md  litsynth.db  pdfs/ inbox/ cache/ outputs/")
+        print("Check with: litsynth doctor --deep")
         return
 
     if a.cmd in ("doctor", "debug"):
@@ -216,7 +216,7 @@ def _main() -> None:
         try:
             guide(connect(names.database(root)), root, cfg, a.study)
         except KeyboardInterrupt:
-            print("\nPausado. Rode litsynth auto para retomar.")
+            print("\nPaused. Run litsynth auto to resume.")
     elif a.cmd == "study":
         from .study.commands import run as study
         study(connect(names.database(root)), root, cfg, rest)
@@ -249,19 +249,19 @@ def _main() -> None:
             task = advisor.make_plan(con, a.question, a.notes, log)
             (root / "plan.md").write_text(advisor.render_plan(task))
             print(advisor.render_plan(task))
-            print("\nRevise plan.md; para aprovar: litsynth approve")
+            print("\nReview plan.md; to approve: litsynth approve")
         elif a.cmd == "approve":
             cur = advisor.latest(con)
             if not cur:
-                sys.exit("litsynth: nenhum plano (rode `litsynth plan`).")
+                sys.exit("litsynth: no plan (run `litsynth plan`).")
             con.execute("UPDATE tasks SET approved=1 WHERE id=?", (cur[0],))
             con.commit()
-            print(f"Plano #{cur[0]} aprovado.")
+            print(f"Plan #{cur[0]} approved.")
         else:
             from .agents.screen import screen_candidates
             cur = advisor.latest(con)
             if not cur or not cur[2]:
-                sys.exit("litsynth: aprove um plano antes (litsynth approve).")
+                sys.exit("litsynth: approve a plan first (litsynth approve).")
             print(screen_candidates(con, cur[1], a.limit, log))
     elif a.cmd == "search":
         from .tools.search import run_search
@@ -270,9 +270,9 @@ def _main() -> None:
     elif a.cmd == "browser":
         from .tools.chrome import start
         proc = start(a.port, Path(a.profile) if a.profile else None, proxy=a.proxy, start_url=a.url)
-        print(f"Chromium (pid {proc.pid}) com CDP em http://localhost:{a.port}. Ctrl+C para encerrar.")
+        print(f"Chromium (pid {proc.pid}) with CDP at http://localhost:{a.port}. Ctrl+C to end.")
         try:
-            print(f"Chromium (pid {proc.pid}) encerrou com código {proc.wait()}.", flush=True)
+            print(f"Chromium (pid {proc.pid}) ended with code {proc.wait()}.", flush=True)
         except KeyboardInterrupt:
             proc.terminate()
     elif a.cmd == "fetch":
@@ -282,7 +282,7 @@ def _main() -> None:
         agent = BrowserAgent(b["max_steps"], b["min_interval_s"])
         if not a.all:
             if not a.ref:
-                sys.exit("litsynth: informe DOI/arXiv/URL ou use --all")
+                sys.exit("litsynth: give a DOI/arXiv/URL or use --all")
             ref = {"arxiv_id": a.ref} if a.ref.replace(".", "").replace("v", "").isdigit() else (
                 {"doi": a.ref} if a.ref.startswith("10.") else {"url": a.ref})
             print(fetch(ref, root / "pdfs", agent))
@@ -319,7 +319,7 @@ def _main() -> None:
         elif a.cmd == "extract":
             from .agents.extract import extract_candidate
             if not cur:
-                sys.exit("litsynth: sem plano aprovado.")
+                sys.exit("litsynth: no approved plan.")
             for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
                 print(r["candidate_id"], extract_candidate(con, r["candidate_id"], r["path"], cur[1], log))
         else:

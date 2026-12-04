@@ -46,7 +46,7 @@ def test_papeis_conforme_o_que_ha(tmp_path):
     assert not any("weakens" in n for n in notes) and any("OpenCode" in n for n in notes)
     only, notes = choose("claude")
     assert only == {"advisor": "claude:sonnet", "candidate": "claude:haiku", "reviewer": "claude:haiku"}
-    assert any("não instalado" in n for n in notes)
+    assert any("not installed" in n for n in notes)
     assert choose("codex")[0] == {"advisor": accounts.TERRA, "candidate": accounts.LUNA, "reviewer": accounts.LUNA}
     assert choose("opencode", "codex")[0]["advisor"] == accounts.LUNA  # o Terra é só para quem tem apenas o Codex
     assert "weakens" in choose("codex")[1][0] and choose("opencode", "codex")[0]["reviewer"] == accounts.LUNA
@@ -87,7 +87,7 @@ def test_doctor_diz_como_corrigir(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "status", lambda p: {"claude": "no-cli", "codex": "no-login", "opencode": "ok"}[p])
     root = project.init(tmp_path / "p")
     res = {r["name"]: r for r in doctor.run(root, project.load(root))}
-    assert "claude.ai/install.sh" in res["modelo advisor"]["fix"] and "codex login" in res["modelo reviewer"]["fix"]
-    assert res["modelo reviewer"]["status"] == "fail" and res["banco"]["fix"] == ""
+    assert "claude.ai/install.sh" in res["model advisor"]["fix"] and "codex login" in res["model reviewer"]["fix"]
+    assert res["model reviewer"]["status"] == "fail" and res["database"]["fix"] == ""
     text = doctor.render(list(res.values()))
-    assert "-> " in text and "com FALHA" in text
+    assert "-> " in text and "with FAIL" in text
