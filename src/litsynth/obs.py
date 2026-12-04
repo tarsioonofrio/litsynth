@@ -18,7 +18,7 @@ from pathlib import Path
 
 RUN_ID = uuid.uuid4().hex[:8]
 _S: dict = {"root": None, "command": "", "verbose": False, "secrets": {}}
-SENSITIVE_NAME = re.compile(r"KEY|TOKEN|PASS|SECRET|EMAIL|COOKIE|AUTH|SCOPUS|PROXY_USER|PUCRS_USER", re.I)
+SENSITIVE_NAME = re.compile(r"KEY|TOKEN|PASS|SECRET|EMAIL|COOKIE|AUTH|SCOPUS|^IEEE$|PROXY_USER|PUCRS_USER", re.I)
 NOT_SECRET = {"SSH_AUTH_SOCK", "GPG_TTY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY", "SUDO_USER", "USER", "LOGNAME", "USERNAME"}
 MAX_FIELD = 6000
 _PATTERNS = [

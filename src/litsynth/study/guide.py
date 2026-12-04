@@ -360,9 +360,10 @@ class Guide:
     def count(self, p) -> tuple[int, list[tuple]]:
         """(total results, [(query, total or error text)])."""
         total, rows = 0, []
-        for q in (q for q in p.queries if q.source in manual.SOURCES):
+        for q in (q for q in p.queries if manual.by_hand(q.source)):
             rows.append((q, "by hand on the website"))
-        for q in (q for q in p.queries if q.source in protocol.available()):
+        for q in (q for q in p.queries if not manual.by_hand(q.source) and (q.source not in protocol.DATABASES
+                                                                              or q.source in protocol.available())):
             try:
                 if q.source in ranked.SOURCES:
                     n = search.count(q, ranked.top_of(q.source, p))
@@ -1020,7 +1021,7 @@ class Guide:
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records = self.count(p)[0]
-                if any(q.source in manual.SOURCES for q in p.queries):
+                if any(manual.by_hand(q.source) for q in p.queries):
                     self.say("(The searches you run by hand, on IEEE Xplore or ACM, are not in this estimate.)")
         except Exception as e:  # noqa: BLE001
             obs.error("study.estimate.count", e, study=study)
@@ -1245,7 +1246,7 @@ class Guide:
         return None
 
     def manual_search(self, study: str, p, q) -> bool:
-        """A database without API access: the person searches and exports, the program reads and records. False if removed."""
+        """A search made on the website: the person searches and exports, the program reads and records. False if removed."""
         name, where = manual.NAMES[q.source], manual.folder(self.root, study, q.source, q.query)
         where.mkdir(parents=True, exist_ok=True)
         url = manual.search_url(q.source, q.query, p.year_from, p.year_to)
@@ -1297,6 +1298,12 @@ class Guide:
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
         """Shows the problem of a query and applies the chosen fix (the others come back in the next round)."""
         source, query, kind = failure["source"], failure["query"], failure["kind"]
+        if source == "ieee" and kind in ("auth", "quota"):  # without the API the search can still be made on the website
+            self.say(f"\n{failure['message'][:300]}")
+            if self.choose("IEEE Xplore did not answer through the API.",
+                           {"m": "search it by hand on the website and import the results", "p": "pause and try the API later"}) == "m":
+                self.manual_search(study, p, protocol.Query(source=source, query=query))
+            return None
         self.say(f"\nProblem in the search ({pending} quer{'ies' if pending > 1 else 'y'}) — {source}: {recovery.LABELS[kind]}"
                  + (f" ({failure['total']} results; limit {p.max_per_query})" if kind == "too_many" else ""))
         self.say(textwrap.fill(query, 110, initial_indent="  query: ", subsequent_indent="    "))

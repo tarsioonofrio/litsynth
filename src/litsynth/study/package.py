@@ -94,6 +94,23 @@ def _recorded(con, root: Path, study: str) -> dict:
             "extracted_texts": record.read_lines(record.texts_path(root))}
 
 
+IEEE_LEFT_OUT = ("The responses of the IEEE Xplore API were left out (its terms): a replay from this package cannot check that search. "
+                 "The database and the model calls still contain titles and abstracts from it.")
+
+
+def _without_ieee(root: Path) -> tuple[set[Path], str]:
+    """(files of IEEE API responses that stay out of the package, the index of responses without them)."""
+    entries = record.read_lines(record.responses_path(root))
+    out = [x for x in entries if x.get("source") == "ieee" and x.get("method") != "FILE"]
+    if not out:
+        return set(), ""
+    kept = [x for x in entries if not (x.get("source") == "ieee" and x.get("method") != "FILE")]
+    shared = {x.get("sha256") for x in kept}
+    bodies = {record.body_path(root, x["sha256"]) for x in out if x.get("sha256") and x["sha256"] not in shared}
+    lines = "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in kept)
+    return bodies | {record.responses_path(root)}, lines
+
+
 def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Path:
     if not con.execute("SELECT 1 FROM protocols WHERE study=?", (study,)).fetchone():
         raise SystemExit(f"litsynth: the study '{study}' has no approved protocol; there is nothing to archive.")
@@ -131,8 +148,11 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
         finally:
             target.close()
         add(copy, copy.name)
+        left_out, kept_lines = _without_ieee(root)
         for p in sorted((root / "record").rglob("*")):
-            if p.is_file() and p.suffix != ".part":
+            if p == record.responses_path(root) and left_out:
+                add_text(kept_lines, p.relative_to(root).as_posix())
+            elif p.is_file() and p.suffix != ".part" and p not in left_out:
                 add(p, p.relative_to(root).as_posix())
         for p in sorted(folder(root, study).rglob("*")):
             if p.is_file():
@@ -163,7 +183,7 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
                       "first": calls[0]["ts"] if calls else None, "last": calls[-1]["ts"] if calls else None},
             "traceability": _traceability(con, study, calls), **_recorded(con, root, study),
             "history": {"since_utc": history[0], "rows": history[1]},
-            "pdfs_included": with_pdfs, "pdfs": pdfs, "warnings": WARNINGS,
+            "pdfs_included": with_pdfs, "pdfs": pdfs, "warnings": WARNINGS + ([IEEE_LEFT_OUT] if left_out else []),
             "files": [{"path": k, "sha256": v} for k, v in sorted(sums.items())],
         }
         add_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", "manifest.json")
@@ -173,6 +193,8 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
     missing = manifest["traceability"]["calls_referenced_but_not_recorded"]
     changed = [x["candidate_id"] for x in pdfs if x["unchanged"] is False or not x["present"]]
     say(f"  {len(sums)} files, {len(calls)} model calls, {manifest['database_responses']['total']} database responses")
+    if left_out:
+        say(f"  {IEEE_LEFT_OUT}")
     old = [t for t, v in manifest["database_responses"]["runs"].items() if v["linked_to_responses"] < v["rows"]]
     if old:
         say(f"  WARNING: there are queries without the saved response ({', '.join(old)}): made with an earlier version")

@@ -128,6 +128,10 @@
   website and imported from the exported files. Their terms forbid robots: never fetch, scrape or drive these sites for search.
   They enter a plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`; reports declare the manual search.
   Links and export steps were not verified on the live sites on that date.
+- IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
+  may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise by hand
+  (`manual.by_hand`). Keep the raw IEEE responses out of study packages, and the key out of URLs in messages. Not yet run against the
+  live API (the key was inactive); the response container (`articles`) and total field are assumptions until then.
 - Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
   ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
   code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all

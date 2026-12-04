@@ -4,6 +4,8 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- **IEEE Xplore through its API** when `IEEE_API_KEY` is set (otherwise by hand on the website; also offered when the API refuses). Read IEEE's API terms. Study packages leave the raw IEEE responses out.
+- Fixed: the plan screen did not list the Crossref and MDPI queries.
 - **Crossref and MDPI as databases, on request** (no key; MDPI through Crossref). Crossref has no boolean search: one search per combination of terms, the most relevant works are examined (`crossref_top`) and the query is applied by the program to title and abstract; the reports declare that it is not exhaustive.
 - **IEEE Xplore and ACM Digital Library as databases, without an API:** the program gives the search link, you export the results (BibTeX, RIS or CSV) and it imports, deduplicates and records them (`/auto` or `study import`). Ask for them in the research description, or `/study set queries.+ ieee`. The program does not access these sites.
 - **The whole program is now in English** (screen, reports, prompts, files and result messages). The Portuguese words you already

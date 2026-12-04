@@ -11,13 +11,14 @@ import httpx
 
 from . import __version__, names, obs
 
-ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
+ENV_NAMES = ["ELSEVIER_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "OPENALEX_API_KEY", "IEEE_API_KEY", "PROXY_USER", "PROXY_PASS", "PROXY_HOST", "OPENALEX_EMAIL"]
 ENV_HELP = {
     "ELSEVIER_API_KEY": "optional: without it there is no Scopus; key at https://dev.elsevier.com, in the file ~/.config/litsynth/env",
     "SEMANTIC_SCHOLAR_API_KEY": "optional: fewer rate-limit refusals (verification and snowballing)",
     "OPENALEX_API_KEY": "recommended: without it OpenAlex refuses queries with more than 200 results (litsynth setup asks for it)",
     "PROXY_USER": "only outside the institution's network", "PROXY_PASS": "only outside the institution's network",
     "PROXY_HOST": "only outside the institution's network (format host:port)",
+    "IEEE_API_KEY": "optional: without it IEEE Xplore is searched by hand on the website; key at https://developer.ieee.org",
     "OPENALEX_EMAIL": "optional",
 }
 EMBED_HELP = 'check base_url/model/key in [embedding], or use model = "builtin:bge-m3-int8"'

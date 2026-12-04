@@ -568,10 +568,24 @@ exhaustive search**, and the reports say so, with the numbers.
 In one test (04/12/2026, softmax on FPGAs) this kept 18 records from Crossref and 4 from MDPI; sending all the terms in a single
 search had kept none from Crossref.
 
-### IEEE Xplore and ACM Digital Library (no API)
+### IEEE Xplore through its API (optional)
 
-Both can be databases of a study. Their terms do not allow robots, so **the program never accesses these sites**: you run the
-search and export the results, and the program reads and records the files. No key is needed.
+With `IEEE_API_KEY` (key requested at <https://developer.ieee.org>; `litsynth setup` asks for it), IEEE queries are searched
+automatically. A new key only works after IEEE activates it; until then `/auto` offers the search by hand (below).
+
+**Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) before setting the key.** Among other things they limit use
+to non-commercial research, restrict storing and distributing the content, and forbid using it to train or contribute to AI
+systems. litsynth sends titles and abstracts to the AI models you configured to screen them, and keeps the responses in your
+project; whether that is allowed is your responsibility to confirm. `study package` leaves the raw API responses out (so a
+replay from a package cannot check that search), but the database and the model calls in it still contain titles and abstracts.
+
+The connector was written from the documentation and has not yet been run against the live API (04/12/2026).
+
+### IEEE Xplore and ACM Digital Library (on the website)
+
+Both can be databases of a study without any key (with an IEEE key, only ACM is searched this way). Their terms do not allow
+robots, so **the program never accesses these websites**: you run the search and export the results, and the program reads and
+records the files.
 
 - **To include them:** ask in the research description ("search Scopus, IEEE Xplore and ACM"). In a study already approved, type
   `/study set queries.+ ieee` (or `acm`; the same boolean search, or `queries.+ acm: STRING`) and then `/auto`: only the new

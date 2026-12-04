@@ -133,7 +133,7 @@ def _search(src: Source, study: str, rep: record.Replay, tmp: Path, found: Resul
         rep.prefer = set(json.loads(run["responses"]))
         try:
             q = protocol.Query(source=run["source"], query=run["query"])
-            if q.source in manual.SOURCES:  # read again from the saved export files
+            if manual.was_manual(run):  # read again from the saved export files
                 items, total = manual.recorded(rep.root, q.source, json.loads(run["responses"]), run["pilot"]), run["total"]
             elif q.source in ranked.SOURCES:
                 items, total, _ = search.retrieve_ranked(q, tmp / f"cache-{run['id']}", run["top"])

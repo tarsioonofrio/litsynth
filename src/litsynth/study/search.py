@@ -6,7 +6,7 @@ import time
 import httpx
 
 from .. import obs, record
-from ..tools.search import arxiv, crossref, openalex, scopus, semanticscholar
+from ..tools.search import arxiv, crossref, ieee, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
 from . import manual, ranked
 from .protocol import Protocol, Query, arxiv_ref
@@ -62,7 +62,14 @@ def _arxiv(query: str, pos):
     return items, total, nxt if items and nxt < total else None
 
 
-PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv}
+def _ieee(query: str, pos):
+    start = pos or 1
+    items, total = ieee.page(query, start)
+    nxt = start + len(items)
+    return items, total, nxt if items and nxt <= total else None
+
+
+PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "ieee": _ieee}
 
 
 def count(q: Query, top: int = 1000) -> int:
@@ -163,7 +170,7 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
                        (study, q.source, q.query, p.pilot, top)).fetchone():
             done += 1
             continue
-        if q.source in manual.SOURCES:
+        if manual.by_hand(q.source):
             failed += 1
             say(f"  {q.source}: searched by you on {manual.NAMES[q.source]}, not imported yet (/auto guides you; or study import "
                 f"{q.source} FILES --total N): {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
@@ -192,7 +199,8 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         complete = bool(note) or len(items) >= (min(total, p.pilot) if p.pilot else total)
         run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,top,note) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)", (study, q.source, q.query, total, len(items), int(complete), p.pilot,
-                                                          record.dumped(got), top, json.dumps(note) if note else None)).lastrowid
+                                                          record.dumped(got), top,
+                                                          json.dumps(note) if note else manual.API_NOTE if q.source in manual.SOURCES else None)).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete

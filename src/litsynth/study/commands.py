@@ -22,7 +22,7 @@ study quota [N ...]                estimates the Claude quota still needed, for 
 study count                        total results of each query (pilot, nothing is downloaded into the database)
 study search                       downloads all results of the approved queries
 study import ieee|acm FILES --total N
-                                   imports the results you exported from IEEE Xplore or ACM (BibTeX, RIS or CSV; files or a
+                                   imports the results you exported from ACM, or from IEEE Xplore (without an API key) (BibTeX, RIS or CSV; files or a
                                    folder); N = results the website showed (--force: imports even if the numbers differ)
 study abstracts                    fills in missing abstracts (Scopus, Semantic Scholar, OpenAlex)
 study screen title|fulltext        two models + tie-break (--force ignores the pending sample)
@@ -231,7 +231,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         draft = protocol.folder(root, a.study) / "protocol.json"
         p = protocol.Protocol.model_validate_json(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
         for q in p.queries:
-            if q.source in manual.SOURCES:
+            if manual.by_hand(q.source):
                 say(f"   manual  {q.source}: {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
                 continue
             try:
@@ -281,7 +281,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
     if stage and not (a.action == "facets" and a.args):  # the command is already the decision to run: here the estimate only informs
         try:
-            count = sum(search.count(q, ranked.top_of(q.source, p)) for q in p.queries if q.source not in manual.SOURCES) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
+            count = sum(search.count(q, ranked.top_of(q.source, p)) for q in p.queries if not manual.by_hand(q.source)) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
                 else None
             say("\n".join(estimate.stage(con, root, a.study, p, models, stage, count)))
         except (Exception, SystemExit) as e:  # noqa: BLE001

@@ -1,4 +1,4 @@
-"""Databases searched by a person on their website, without an API: IEEE Xplore and ACM Digital Library.
+"""Databases searched by a person on their website: ACM Digital Library, and IEEE Xplore when there is no API key.
 
 Their terms do not allow robots, so the tool never requests these sites. It gives the link with the query, the person runs the
 search and exports the results, and the files are parsed, recorded (content and SHA-256) and enter the study like any search.
@@ -7,6 +7,7 @@ import csv
 import gzip
 import hashlib
 import io
+import json
 import re
 import time
 import unicodedata
@@ -15,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .. import obs, record
+from ..tools.search import ieee
 from ..tools.search.common import add_candidates, norm_doi, norm_title
 
 NAMES = {"ieee": "IEEE Xplore", "acm": "ACM Digital Library"}
@@ -56,6 +58,19 @@ def files_in(paths: list[Path]) -> list[Path]:
         else:
             out.append(path)
     return out
+
+
+def by_hand(source: str) -> bool:
+    """Is a new search of this database made by the person? IEEE has an API when there is a key."""
+    return source in SOURCES and not (source == "ieee" and ieee.has_key())
+
+
+API_NOTE = json.dumps({"api": True})
+
+
+def was_manual(run) -> bool:
+    """Was this recorded run imported from files (and not fetched through an API)?"""
+    return run["source"] in SOURCES and not (run["note"] and json.loads(run["note"]).get("api"))
 
 
 # ---------------------------------------------------------------- formats
@@ -243,6 +258,10 @@ def limitations(con, study: str, queries: list) -> list[str]:
         r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 ORDER BY id DESC LIMIT 1",
                         (study, q.source, q.query)).fetchone()
         if not r:
+            continue
+        if not was_manual(r):
+            out.append(f"- {NAMES[q.source]} was searched through its Metadata API ({r['ts'][:10]}). Study packages leave those "
+                       "responses out (IEEE API terms), so a replay from a package cannot check this search.")
             continue
         gap = (f" The count shown by the website and the records imported differ ({r['total']} and {r['retrieved']})."
                if r["total"] != r["retrieved"] and not r["pilot"] else "")

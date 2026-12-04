@@ -28,7 +28,8 @@ PROVIDERS = ("claude", "codex", "opencode")
 FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
 # credentials the CLIs do not need to see; API keys are removed so that usage falls on the subscription, not on per-token billing
 STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "PROXY_USER", "PROXY_PASS",
-             "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")
+             "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR",
+             "IEEE_API_KEY", "IEEE")
 TIMEOUT = 1800
 # each `opencode run --standalone` opens the same SQLite database; simultaneous starts gave "database is locked"
 STAGGER = {"opencode": 3.0}  # minimum interval (s) between starts; once started, the calls go on in parallel

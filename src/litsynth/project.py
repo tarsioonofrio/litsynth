@@ -74,7 +74,7 @@ def init(path: Path, name: str | None = None, models: dict | None = None) -> Pat
     env = path / ".env"
     if not env.exists():
         env.write_text("# only for this project; the global file is ~/.config/litsynth/env (filled in by litsynth setup)\n"
-                       "ELSEVIER_API_KEY=\nSEMANTIC_SCHOLAR_API_KEY=\nOPENALEX_API_KEY=\nARXIV_CONTACT=\nPROXY_USER=\nPROXY_PASS=\n")
+                       "ELSEVIER_API_KEY=\nSEMANTIC_SCHOLAR_API_KEY=\nOPENALEX_API_KEY=\nIEEE_API_KEY=\nARXIV_CONTACT=\nPROXY_USER=\nPROXY_PASS=\n")
         env.chmod(0o600)
     (path / "plan.md").write_text(PLAN)
     (path / ".gitignore").write_text(".env\npdfs/\ninbox/\ncache/\n*.db\nrecord/\noutputs/packages/\n")
@@ -110,7 +110,8 @@ def load(root: Path) -> dict:
     if g.exists():
         load_dotenv(g)
         obs.register_secrets({k: v for k, v in dotenv_values(g).items() if v})
-    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS"), ("SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")):  # names from the old project
+    for new, old in (("PROXY_USER", "PUCRS_USER"), ("PROXY_PASS", "PUCRS_PASS"), ("ELSEVIER_API_KEY", "SCOPUS"), ("SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR"),
+                     ("IEEE_API_KEY", "IEEE")):  # names from the old project
         if not os.environ.get(new) and os.environ.get(old):
             os.environ[new] = os.environ[old]
     m, e = cfg["models"], cfg["embedding"]

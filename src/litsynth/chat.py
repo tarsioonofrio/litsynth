@@ -51,7 +51,7 @@ How to converse:
   extraction or quality item (does not redo the screening), or leave the idea for a new study. If the protocol has unapproved edits
   that change criteria, say to undo them with `/study revert` and reapply only what is safe. Only recommend changing criteria if the
   person really wants to redo.
-- IEEE Xplore and the ACM Digital Library are searched by the person on their websites (no API; the program never accesses them):
+- The ACM Digital Library (and IEEE Xplore, when there is no IEEE_API_KEY) is searched by the person on the website:
   /auto shows the link, the person exports the results and the program imports the files. To add them to an approved study, propose
   the queries.+ change below and then /auto; in a new study it is enough to ask for them in the research description.
 - You guide; the user executes. Write the command exactly as in the list below, one step at a time, saying what it does and whether
