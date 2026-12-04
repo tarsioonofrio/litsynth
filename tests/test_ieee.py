@@ -91,6 +91,29 @@ def test_inactive_key_offers_the_search_by_hand(tmp_path, monkeypatch):
         assert recovery.classify(e.value) == kind and KEY not in str(e.value)
 
 
+def test_auto_offers_ieee_export_after_two_html_pages(tmp_path, monkeypatch):
+    monkeypatch.delenv("IEEE_API_KEY", raising=False)
+    con, p = _study(tmp_path)
+    monkeypatch.setattr(guide.manual, "method_note", lambda source: manual.SCRAPE_NOTE)
+    monkeypatch.setattr(guide.estimate, "stage", lambda *args, **kwargs: [])
+    monkeypatch.setattr(guide.viewer, "open_url", lambda url: False)
+    export = tmp_path / "ieee.csv"
+    export.write_text('"Document Title","Publication Year","DOI"\n"Exported paper","2024","10.1109/3"\n')
+    answers = iter(["x", str(export), "1"])
+    said, asked = [], []
+    g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: (asked.append(prompt), next(answers))[1], say=said.append)
+    g.count = lambda protocol: (51, [(protocol.queries[0], "51")])
+
+    g.gate("main", p, "search", None)
+    assert con.execute("SELECT 1 FROM meta WHERE key=?", (guide._ieee_export_key("main", p.queries[0]),)).fetchone()
+    g.search("main", p)
+
+    run, = search.runs(con, "main", p)
+    assert manual.was_manual(run) and run["retrieved"] == 1
+    assert not con.execute("SELECT 1 FROM meta WHERE key=?", (guide._ieee_export_key("main", p.queries[0]),)).fetchone()
+    assert "at least 51 results" in "\n".join(asked)
+
+
 def test_an_unexpected_answer_is_not_read_as_empty(tmp_path, monkeypatch):
     _api(monkeypatch, lambda params: (200, {}, {"total_records": 3, "records": []}))
     obs.init(tmp_path, "test")

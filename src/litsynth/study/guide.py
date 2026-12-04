@@ -24,6 +24,7 @@ from .edit import apply as apply_edit
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # pilot mode: results per query and sample minimum
+IEEE_HTML_EXPORT_MIN_RESULTS = 51  # more than two 25-result HTML pages
 # does the user's text mention each choice? (only to say "you asked" or "my suggestion")
 _ASKED = {"databases": r"scopus|openalex|arxiv|ieee|\bacm\b|crossref|mdpi|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
@@ -58,6 +59,11 @@ def screening_pending(con, study: str, phase: str, p) -> list[int]:
 
 def forced(con, study: str) -> bool:
     return con.execute("SELECT 1 FROM meta WHERE key LIKE ?", (_waive_key(study) + ":%",)).fetchone() is not None
+
+
+def _ieee_export_key(study: str, q) -> str:
+    digest = hashlib.sha256(q.query.encode()).hexdigest()[:16]
+    return f"ieee-export:{study}:{digest}"
 
 
 def _draft_changed(root: Path, study: str, approved) -> bool:
@@ -1014,15 +1020,20 @@ class Guide:
         title = estimate.STAGES[name] + (f" (round {extra})" if code == "snowball" else "")
         self.say(f"\nBefore starting {title}:")
         wanted, records, reading, scope_before = p.selection_limit, None, p.mapping_reading, p.mapping_scope
+        ieee_exports, count_rows = [], []
         choose_reading = name == "mapping" and "mapping" in p.methods
         choose_scope = name == "mapping" and "mapping" in p.methods  # the mapping base is chosen apart from the review
         # all records are screened by abstract, whatever the limit; with a review, the number is the review's (another question)
         adjustable = name != "title" and not (choose_scope and "review" in p.methods)
         try:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
-                records = self.count(p)[0]
+                records, count_rows = self.count(p)
                 if any(q.source in manual.SOURCES for q in p.queries):
                     self.say("(The estimate for IEEE Xplore and ACM is approximate; their search pages may change or deny automated access.)")
+                if manual.method_note("ieee") == manual.SCRAPE_NOTE:
+                    ieee_exports = [q for q, count in count_rows
+                                    if q.source == "ieee" and (match := re.match(r"\s*(\d+)", str(count)))
+                                    and int(match[1]) >= IEEE_HTML_EXPORT_MIN_RESULTS]
         except Exception as e:  # noqa: BLE001
             obs.error("study.estimate.count", e, study=study)
         while True:
@@ -1039,13 +1050,20 @@ class Guide:
             change = ""
             if wanted != p.selection_limit:
                 change = f" with {'at most ' + str(wanted) if wanted else 'all the'} articles"
-            got = self.ask(f"Enter to start{change}; " + ("a number to limit how many articles go on (0 = all); "
+            export_choice = (f"x to export IEEE searches with at least {IEEE_HTML_EXPORT_MIN_RESULTS} results and import them; "
+                             if ieee_exports else "")
+            got = self.ask(f"Enter to start{change}; " + export_choice + ("a number to limit how many articles go on (0 = all); "
                            if adjustable else "") + ("a to map all the accepted ones, s for only the ones selected for the review; "
                            if choose_scope else "") + ("t, e or r to read the full text, only excerpts by embeddings or only the abstract; "
                            if choose_reading else "") + "p to pause > ").lower()
             if got.startswith("p"):
                 raise Pause
             if not got:
+                break
+            if got == "x" and ieee_exports:
+                for q in ieee_exports:
+                    self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (_ieee_export_key(study, q),))
+                self.con.commit()
                 break
             if adjustable and got.isdigit():
                 wanted = int(got)
@@ -1229,12 +1247,21 @@ class Guide:
 
     def search(self, study: str, p) -> None:
         self.say("\nSearching the databases...")
+        manual_ieee = [q for q in p.queries if q.source == "ieee" and
+                       self.con.execute("SELECT 1 FROM meta WHERE key=?", (_ieee_export_key(study, q),)).fetchone()]
+        automatic = p.model_copy(update={"queries": [q for q in p.queries if q not in manual_ieee]})
         for wait in (*recovery.RETRY_WAITS, None):
             failures: list[dict] = []
-            self.say(f"  {search.run_queries(self.con, self.root / 'cache', study, p, self.say, failures)}")
+            self.say(f"  {search.run_queries(self.con, self.root / 'cache', study, automatic, self.say, failures)}")
             if wait is None or not failures or any(f["kind"] not in recovery.TRANSIENT for f in failures):
                 break
             self.wait(wait)  # only transient failures: retries by itself (complete queries are not redone)
+        for q in manual_ieee:
+            imported = self.manual_search(study, p, q)
+            self.con.execute("DELETE FROM meta WHERE key=?", (_ieee_export_key(study, q),))
+            self.con.commit()
+            if not imported:
+                break  # the plan changed
         for k, ok in search.known_found(self.con, study, p):
             self.say(f"  known article {'found' if ok else 'NOT FOUND'}: {k}")
         others = [f for f in failures if f["kind"] != "manual"]

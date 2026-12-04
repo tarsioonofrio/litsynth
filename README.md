@@ -595,6 +595,9 @@ separately from API searches and from manual imports. Raw search-page responses 
   records are screened and read, and the reports are written again.
 - **If automatic access fails:** `/auto` offers the existing manual route. Open the query link, export the results into the folder
   it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
+- **For large IEEE HTML searches:** when a query has at least 51 results (more than two 25-result pages), `/auto` also offers
+  the manual Export route before collecting the pages. This imports bibliographic records; it does not download PDFs. The choice
+  is available only when no IEEE API key is configured.
 - **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and
 declared);
   it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
