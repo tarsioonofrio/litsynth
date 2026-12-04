@@ -138,7 +138,7 @@ def test_documento_grande_e_lido_em_partes_e_falha_preserva_o_texto(tmp_path, mo
     w = survey.Writer(con, tmp_path, Task(question="q"), {"reader": "c", "writer": "c", "editor": "a", "reviewer": "r"}, lambda *a: None)
     out = w.whole("## One\n\nAlpha text that is long.\n\n## Two\n\nBeta text that is long.", {}, set())
     assert len(seen) == 2 and "part 2 of 2" in seen[1]
-    assert out == "## One\n\nAlpha text that is long.\n\n## Two\n\nShorter." and "não foi aplicada" in w.editor_warnings[0]
+    assert out == "## One\n\nAlpha text that is long.\n\n## Two\n\nShorter." and "was not applied" in w.editor_warnings[0]
 
 
 def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
@@ -178,7 +178,7 @@ def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
     plans[:] = [{"sections": [{"heading": "Summary", "blocks": [1, 2, 3, 4, 5]}]}]  # renomeia o resumo: sempre recusado
     con.execute("DELETE FROM survey")
     asked.clear()
-    assert w.whole(doc, notes, {"P1", "P2"}) == doc and "estrutura pedida não foi aplicada" in w.editor_warnings[-1]
+    assert w.whole(doc, notes, {"P1", "P2"}) == doc and "requested structure change was not applied" in w.editor_warnings[-1]
 
 
 def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
@@ -186,9 +186,9 @@ def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
 
     old = ("### Units\n\n" + " ".join(f"word{i}" for i in range(60)) + "\n\n| P1 (5.0) | RTL synthesis and simulation with normalized "
            "cycles and energy | INT8 | 4.88x |\n")
-    assert survey.repeats("### Units\n\nOther text.", old) == "mesmos subtítulos"
-    assert survey.repeats(old.split("\n\n")[2], old) == "mesmas linhas de tabela"
-    assert "igual" in survey.repeats(" ".join(f"word{i}" for i in range(50)), old)
+    assert survey.repeats("### Units\n\nOther text.", old) == "same subheadings"
+    assert survey.repeats(old.split("\n\n")[2], old) == "same table rows"
+    assert "equal" in survey.repeats(" ".join(f"word{i}" for i in range(50)), old)
     assert survey.repeats("### Synthesis\n\n" + " ".join(f"fresh{i}" for i in range(60)), old) == ""
     text = "a" * 10 + "\n" + "| row " * 20
     assert survey._whole_lines(text, 30) == "a" * 10 + "\n[... the rest of the section is not shown ...]"
@@ -213,9 +213,9 @@ def test_ajustes_por_trecho_e_linguagem_de_rascunho(tmp_path, monkeypatch):
     body = ("## A\n\nThe notes do not state power; 4 W [@P1].\n\nPlain text 3 [@P2].\n\nThe supplied material says break it: 5 W [@P1].")
     out = w.reword(body)
     assert "The study does not state power; 4 W [@P1]." in out and "break it: 5 W" in out and asked == ["reword", "reword"]
-    assert w.stats["reworded"] == 1 and "ficou como estava" in w.editor_warnings[0]
+    assert w.stats["reworded"] == 1 and "stayed as it was" in w.editor_warnings[0]
 
     blocks, bodies = ["## S\n\nintro [@P1]", "### U\n\nunit [@P2]"], ["intro [@P1]", "### U\n\nunit [@P2]"]
     w.apply = lambda b, i, instruction, notes, allowed: "## S\n\nbetter intro [@P1]" if i == 0 else "### U\n\nlost"
     w.edit_blocks(survey.Part(heading="S", blocks=[1, 2], write="Reword B1 and B2."), blocks, bodies, {}, set())
-    assert bodies == ["better intro [@P1]", "### U\n\nunit [@P2]"] and "perderia citações (P2)" in w.editor_warnings[-1]
+    assert bodies == ["better intro [@P1]", "### U\n\nunit [@P2]"] and "would lose citations (P2)" in w.editor_warnings[-1]

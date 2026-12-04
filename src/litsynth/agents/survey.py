@@ -1,12 +1,12 @@
-"""Revisão de estado da arte (em inglês), escrita em partes e retomável.
+"""State-of-the-art review (in English), written in parts and resumable.
 
-fichas do Candidate (texto completo, citações conferidas, com dúvidas) -> o Advisor lê fichas e dúvidas e orienta -> sumário
-(editável em outputs/outline.json) -> o Candidate redige cada parte -> o Advisor lê o documento inteiro e as dúvidas e pede
-mudanças -> o Candidate as aplica -> o Reviewer confere cada parágrafo citado e o Candidate corrige os defeitos (até
-MAX_CHECKS conferências) -> montagem (tabelas, metodologia e referências pelo código). O Advisor nunca escreve o texto.
+Candidate cards (full text, checked quotes, with doubts) -> the Advisor reads cards and doubts and guides -> outline
+(editable in outputs/outline.json) -> the Candidate writes each part -> the Advisor reads the whole document and the doubts and asks
+for changes -> the Candidate applies them -> the Reviewer checks each cited paragraph and the Candidate fixes the defects (up to
+MAX_CHECKS checks) -> assembly (tables, methodology and references by the code). The Advisor never writes the text.
 
-No texto intermediário as citações são [@P<id>]; o código só aceita ids fornecidos ao modelo e numera no final.
-Cada chamada ao modelo fica na tabela `survey`, indexada pela entrada: repetir o comando continua de onde parou.
+In the intermediate text the citations are [@P<id>]; the code only accepts ids supplied to the model and numbers them at the end.
+Each call to the model is kept in the `survey` table, indexed by the input: repeating the command continues from where it stopped.
 """
 import json
 import os
@@ -27,12 +27,12 @@ from ..tools.search.common import norm_doi, norm_title
 from ..verify import status_map
 from .extract import locate_quote
 
-MAX_PAPER_CHARS = 150_000  # ~40k tokens; cabe com folga no contexto do modelo
-BATCH_PAPERS = 4  # artigos discutidos por chamada de redação
-NOTE_WORKERS = 4  # fichas pedidas ao mesmo tempo
-GUIDE_PAPERS = 20  # fichas que o Advisor lê por vez
-WHOLE_LIMIT = 260_000  # caracteres: um documento maior é lido pelo Advisor em partes
-MAX_CHECKS = 3  # conferências do Reviewer: a primeira + 2 depois de correções do Candidate
+MAX_PAPER_CHARS = 150_000  # ~40k tokens; fits comfortably in the model context
+BATCH_PAPERS = 4  # articles discussed per writing call
+NOTE_WORKERS = 4  # cards requested at the same time
+GUIDE_PAPERS = 20  # cards the Advisor reads at a time
+WHOLE_LIMIT = 260_000  # characters: a larger document is read by the Advisor in parts
+MAX_CHECKS = 3  # Reviewer checks: the first + 2 after Candidate corrections
 
 
 # ---------------------------------------------------------------- esquemas
@@ -107,7 +107,7 @@ class Orientation(BaseModel):
 class Part(BaseModel):
     heading: str
     blocks: list[int] = Field(default_factory=list)
-    write: str = ""  # texto novo a escrever no fim da seção
+    write: str = ""  # new text to write at the end of the section
 
 
 class Plan(BaseModel):
@@ -206,8 +206,8 @@ REVISE_SYS = WRITE_SYS + """
 You are revising ONE block of the survey following your editor's instruction. Keep what the instruction does not touch. Output
 only the revised block, without its heading line."""
 
-CONTEXT_LIMIT = 120_000  # texto da seção mostrado a quem escreve o trecho novo
-REPEATED = 0.2  # acima desta fração de sequências de 12 palavras já presentes, o trecho "novo" é uma reescrita
+CONTEXT_LIMIT = 120_000  # section text shown to whoever writes the new passage
+REPEATED = 0.2  # above this fraction of 12-word sequences already present, the "new" passage is a rewrite
 REWORD_SYS = """You receive one passage of a literature survey that contains drafting language addressed to the writing team
 ("the notes", "the supplied material", "excerpt", "the advisor", "prior draft", first person about the drafting). Rewrite ONLY
 those phrases as reader-facing wording (for example "the study does not report", "not reported in the material reviewed"). Keep
@@ -237,7 +237,7 @@ def cited_keys(text: str) -> list[str]:
 
 
 def clean_citations(text: str, allowed: set[str]) -> tuple[str, list[str]]:
-    """Normaliza para [@P1; @P2] e remove chaves que não foram fornecidas ao modelo (devolvidas na lista)."""
+    """Normalizes to [@P1; @P2] and removes keys that were not supplied to the model (returned in the list)."""
     bad: list[str] = []
 
     def sub(m):
@@ -250,14 +250,14 @@ def clean_citations(text: str, allowed: set[str]) -> tuple[str, list[str]]:
 
 
 def unsupported_numbers(paragraph: str, sources: str) -> list[str]:
-    """Números com decimal, % ou × que não aparecem em nenhum texto das fontes citadas (conferência sem LLM)."""
+    """Numbers with a decimal, % or × that do not appear in any text of the cited sources (check without LLM)."""
     hay = re.sub(r"(?<=\d),(?=\d{3})", "", sources)
     found = [m.group(1) or m.group(3) for m in _NUM.finditer(_CITE.sub("", paragraph))]
     return [n for n in dict.fromkeys(found) if not re.search(rf"(?<![\d.]){re.escape(n)}(?!\.?\d)", hay)]
 
 
 def body_text(pages: list[str], limit: int = MAX_PAPER_CHARS) -> str:
-    """Texto com marcas de página, sem a lista de referências."""
+    """Text with page marks, without the reference list."""
     text = "\n".join(f"[page {i}]\n{p}" for i, p in enumerate(pages, 1))
     refs = [m.start() for m in re.finditer(r"\n\s*(?:\d+\.?\s*)?(?:REFERENCES|References)\s*\n", text)]
     if refs and refs[-1] > 0.4 * len(text):
@@ -267,14 +267,14 @@ def body_text(pages: list[str], limit: int = MAX_PAPER_CHARS) -> str:
 
 
 def corpus(con, wanted: list[int] | None = None) -> list[dict]:
-    """Com PDF: os artigos `wanted`, ou os include/maybe do fluxo simples sem duplicatas (DOI, arXiv ou título)."""
+    """With PDF: the `wanted` articles, or the include/maybe of the simple flow without duplicates (DOI, arXiv or title)."""
     rows = con.execute("SELECT c.*, p.path AS pdf_path, p.source AS pdf_source FROM candidates c JOIN pdfs p ON p.candidate_id=c.id "
                        "WHERE p.status='ok' ORDER BY c.status!='include', c.id").fetchall()
     rows = [r for r in rows if (r["id"] in wanted if wanted is not None else r["status"] in ("include", "maybe"))]
     out, seen = [], set()
     for r in rows:
         ids = {i for i in (norm_doi(r["doi"]), r["arxiv_id"], norm_title(r["title"])) if i}
-        if ids & seen and wanted is None:  # estudos já vêm sem duplicatas do conjunto incluído
+        if ids & seen and wanted is None:  # studies already come without duplicates from the included set
             continue
         seen |= ids
         out.append(dict(r))
@@ -291,13 +291,13 @@ class Writer:
         self.editor_warnings: list[str] = []
         self.stats = {"invalid_citations": 0, "unverified_quotes": 0, "paragraphs_checked": 0, "revised": 0, "changes_requested": 0,
                       "changes_applied": 0, "restructured": 0}
-        self.doubts: list[tuple[str, str]] = []  # (onde, dúvida do Candidate)
-        self.general: list[str] = []  # orientações do Advisor
+        self.doubts: list[tuple[str, str]] = []  # (where, Candidate doubt)
+        self.general: list[str] = []  # Advisor guidance
         self.per_paper: dict[str, str] = {}
         self.open_issues: list[dict] = []
         self.skipped: list[str] = []
 
-    # ---- cache das chamadas ----
+    # ---- call cache ----
     def cached(self, kind: str, inputs: list, make):
         return record.cached(self.con, kind, inputs, make)
 
@@ -307,7 +307,7 @@ class Writer:
         return schema.model_validate(out)
 
     def write(self, kind: str, system: str, user: str, about: str = "", max_tokens: int = 12000) -> str:
-        """Texto do Candidate, sem as linhas de dúvida (guardadas para o Advisor)."""
+        """Candidate text, without the doubt lines (kept for the Advisor)."""
         model = self.writer
 
         def make():
@@ -316,7 +316,7 @@ class Writer:
                                meta=meta, temperature=0.2, reasoning_effort="low", max_tokens=max_tokens)
             if not text or meta.get("finish_reason") == "length":
                 art = obs.capture(f"survey-{kind}", {"user.txt": user, "text.txt": text, "meta.json": meta})
-                raise RuntimeError(f"redação ({kind}) vazia ou cortada: {meta} [artefatos: {art}]")
+                raise RuntimeError(f"writing ({kind}) empty or cut off: {meta} [artifacts: {art}]")
             return text
 
         raw = self.cached(kind, [model, system, user], make)
@@ -324,7 +324,7 @@ class Writer:
         return _DOUBT.sub("", raw).strip()
 
     def advice(self, keys: list[str] = ()) -> str:
-        """Orientações do Advisor para colar num pedido de redação."""
+        """Advisor guidance to paste into a writing request."""
         lines = [*(f"- {g}" for g in self.general), *(f"- {k}: {self.per_paper[k]}" for k in keys if k in self.per_paper)]
         return "ADVISOR GUIDANCE:\n" + "\n".join(lines) + "\n\n" if lines else ""
 
@@ -343,7 +343,7 @@ class Writer:
         return self.ask("frame", self.writer, FRAME_SYS, user, Frame)
 
     def note_prompt(self, p: dict, frame: Frame) -> tuple:
-        """(pergunta, páginas, HTML): lê o artigo; não usa o modelo."""
+        """(question, pages, HTML): reads the article; does not use the model."""
         pages = pdf_pages(p["pdf_path"])
         english = frame.fields if len(frame.fields) == len(self.task.extract_fields) else self.task.extract_fields
         fields = "\n".join(f"{i}. {f}" for i, f in enumerate(english, 1))
@@ -356,7 +356,7 @@ class Writer:
         return user, pages, html
 
     def checked_note(self, note: dict, pages: list[str], html: str | None) -> dict:
-        """Só ficam os achados cuja citação está no artigo."""
+        """Only the findings whose quote is in the article remain."""
         kept = []
         for f in note["findings"]:
             found, pg = locate_quote(f["quote"], pages, html, f["page"])
@@ -369,7 +369,7 @@ class Writer:
         return note
 
     def notes(self, papers: list[dict], frame: Frame) -> dict[str, dict]:
-        """Fichas em paralelo; o banco só é usado nesta thread. A ordem do resultado é a dos artigos."""
+        """Cards in parallel; the database is only used in this thread. The order of the result is that of the articles."""
         done: dict[int, dict] = {}
         waiting, running = list(papers), {}
         total, count = len(papers), 0
@@ -379,7 +379,7 @@ class Writer:
                 raise e
             obs.error("survey.note", e, candidate_id=p["id"], path=p["pdf_path"])
             self.skipped.append(f"{p['title']} (#{p['id']}): {type(e).__name__}")
-            self.say(f"  ficha {count}/{total} #{p['id']} ERRO {type(e).__name__}: {str(e)[:120]}")
+            self.say(f"  card {count}/{total} #{p['id']} ERROR {type(e).__name__}: {str(e)[:120]}")
 
         def finish(p, raw, pages, html) -> None:
             done[p["id"]] = n = self.checked_note(raw, pages, html)
@@ -392,7 +392,7 @@ class Writer:
 
         with backends.pool(NOTE_WORKERS) as pool:
             while waiting or running:
-                while waiting and len(running) < NOTE_WORKERS:  # só lê o PDF quando há vaga
+                while waiting and len(running) < NOTE_WORKERS:  # only reads the PDF when there is a free slot
                     p = waiting.pop(0)
                     try:
                         user, pages, html = self.note_prompt(p, frame)
@@ -403,7 +403,7 @@ class Writer:
                             continue
                         count += 1
                         finish(p, Note.model_validate(saved).model_dump(), pages, html)
-                    except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a revisão; é listado no final)
+                    except Exception as e:  # noqa: BLE001  (one article with a problem does not bring down the review; it is listed at the end)
                         count += 1
                         failed(p, e)
                 if not running:
@@ -427,13 +427,13 @@ class Writer:
         return f"{k}: " + json.dumps({f: notes[k].get(f) for f in fields}, ensure_ascii=False)
 
     def guide(self, notes: dict, papers: dict, frame: Frame) -> None:
-        """O Advisor lê as fichas e as dúvidas do Candidate, em lotes, e orienta a redação."""
+        """The Advisor reads the cards and the Candidate's doubts, in batches, and guides the writing."""
         keys = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
         for i in range(0, len(keys), GUIDE_PAPERS):
             part = keys[i:i + GUIDE_PAPERS]
             listing = "\n".join(f"{papers[k]['title']} ({papers[k]['year']})\n{self.compact(k, notes, True)}" for k in part)
             asked = f"Research questions: {'; '.join(self.study.research_questions)}\n" if self.study else ""
-            self.say(f"  orientação do Advisor: fichas {i + 1} a {i + len(part)} de {len(keys)}")
+            self.say(f"  Advisor guidance: cards {i + 1} to {i + len(part)} of {len(keys)}")
             got = self.ask("guide", self.editor, GUIDE_SYS,
                            f"Research question: {frame.question}\n{asked}\nREADING NOTES AND DOUBTS\n{listing}", Guidance)
             self.general += [g.strip() for g in got.general if g.strip() and g.strip() not in self.general]
@@ -441,7 +441,7 @@ class Writer:
                 if (key := g.paper.strip().lstrip("@")) in part and g.instruction.strip():
                     self.per_paper[key] = g.instruction.strip()
 
-    # ---- 2. sumário ----
+    # ---- 2. outline ----
     def outline(self, notes: dict, papers: dict, frame: Frame, instructions: str = "", regenerate: bool = False) -> list[Section]:
         path = self.out / "outline.json"
         used = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
@@ -449,7 +449,7 @@ class Writer:
             try:
                 sections = Outline.model_validate_json(path.read_text()).sections
             except ValueError as e:
-                raise SystemExit(f"litsynth: {path} inválido ({str(e)[:200]}); corrija ou apague o arquivo.") from e
+                raise SystemExit(f"litsynth: invalid {path} ({str(e)[:200]}); fix or delete the file.") from e
         else:
             listing = "\n".join(f"{k} [{notes[k]['relevance']}] {papers[k]['title']} ({papers[k]['year']}) — family: "
                                 f"{notes[k]['family']}; technique: {notes[k]['technique']}" for k in used)
@@ -460,7 +460,7 @@ class Writer:
                     f"{self.advice()}PAPERS:\n{listing}")
             sections = self.ask("outline", self.writer, OUTLINE_SYS, user, Outline, "medium").sections
         placed: set[str] = set()
-        for s in sections:  # cada artigo em uma única seção; ids desconhecidos saem
+        for s in sections:  # each article in a single section; unknown ids leave
             s.papers = [k for k in dict.fromkeys(s.papers) if k in used and k not in placed]
             placed |= set(s.papers)
         left = [k for k in used if k not in placed]
@@ -475,7 +475,7 @@ class Writer:
         path.write_text(json.dumps({"sections": [s.model_dump() for s in sections]}, indent=2, ensure_ascii=False))
         return sections
 
-    # ---- 3. redação ----
+    # ---- 3. writing ----
     def material(self, k: str, notes: dict, papers: dict, query: str, n_chunks: int = 5) -> str:
         p, n = papers[k], notes[k]
         chunks = search_chunks(self.con, p["id"], query, k=n_chunks) if n_chunks else []
@@ -561,12 +561,12 @@ class Writer:
         out["abstract"] = self.cite_checked(abstract, set()).strip()
         return out
 
-    # ---- 4. o Advisor lê o documento inteiro e o Candidate aplica as mudanças ----
+    # ---- 4. the Advisor reads the whole document and the Candidate applies the changes ----
     def whole(self, body: str, notes: dict, allowed: set[str]) -> str:
         blocks = [b.strip() for b in re.split(r"(?m)^(?=###? )", body) if b.strip()]
         pieces: list[list[int]] = [[]]
         size = 0
-        for i, b in enumerate(blocks):  # um documento grande é lido em partes seguidas
+        for i, b in enumerate(blocks):  # a large document is read in consecutive parts
             if pieces[-1] and size + len(b) > WHOLE_LIMIT:
                 pieces.append([])
                 size = 0
@@ -587,17 +587,17 @@ class Writer:
                 if c.block - 1 in piece and c.instruction.strip():
                     changes.setdefault(c.block - 1, []).append(c.instruction.strip())
         self.stats["changes_requested"] = len(changes)
-        self.say(f"  o Advisor pediu mudanças em {len(changes)} de {len(blocks)} trechos")
+        self.say(f"  the Advisor asked for changes in {len(changes)} of {len(blocks)} passages")
         for n, (i, asked) in enumerate(sorted(changes.items()), 1):
             blocks[i] = self.apply(blocks, i, " ".join(asked), notes, allowed)
             if n % 10 == 0 or n == len(changes):
-                self.say(f"  correções do Candidate: {n}/{len(changes)}")
+                self.say(f"  Candidate corrections: {n}/{len(changes)}")
         if structure:
             return self.restructure(blocks, structure, notes, allowed)
         return "\n\n".join(blocks)
 
     def restructure(self, blocks: list[str], instructions: list[str], notes: dict, allowed: set[str]) -> str:
-        """O Candidate reorganiza o documento como o Advisor pediu; um plano que perderia texto protegido ou artigos é recusado."""
+        """The Candidate reorganizes the document as the Advisor asked; a plan that would lose protected text or articles is refused."""
         sections, current = [], ""
         for b in blocks:
             if b.startswith("## "):
@@ -607,14 +607,14 @@ class Writer:
         listing = "\n".join(f"[B{i}] section “{s}” ({len(body.split())} words; cites {', '.join(dict.fromkeys(cited_keys(body))) or 'none'}): "
                              f"{' '.join(body.split())[:200]}" for i, (s, body) in enumerate(zip(sections, bodies), 1))
         user = "INSTRUCTIONS FROM YOUR EDITOR\n" + "\n".join(f"- {x}" for x in instructions) + f"\n\nBLOCKS\n{listing}"
-        self.say("  o Advisor pediu mudar a estrutura; o Candidate está reorganizando")
+        self.say("  the Advisor asked to change the structure; the Candidate is reorganizing")
         ask, why = user, ""
         for _ in range(2):
             try:
                 plan = self.ask("structure", self.writer, STRUCTURE_SYS, ask, Plan, "medium")
             except (httpx.TransportError, backends.QuotaExhausted):
                 raise
-            except Exception as e:  # noqa: BLE001  (sem o plano, o documento fica como está)
+            except Exception as e:  # noqa: BLE001  (without the plan, the document stays as it is)
                 obs.error("survey.structure", e)
                 why = type(e).__name__
                 break
@@ -624,7 +624,7 @@ class Writer:
             obs.event("survey_structure_rejected", reason=why, plan=plan.model_dump())
             ask = f"{user}\n\nYour previous plan was rejected: {why}. Return a corrected plan."
         if why:
-            self.editor_warnings.append(f"a mudança de estrutura pedida não foi aplicada ({why})")
+            self.editor_warnings.append(f"the requested structure change was not applied ({why})")
             return "\n\n".join(blocks)
         out = []
         for part in plan.sections:
@@ -642,7 +642,7 @@ class Writer:
         return "\n\n".join(out)
 
     def compose(self, part: Part, texts: list[str], notes: dict, allowed: set[str]) -> str | None:
-        """Texto novo que a reorganização pediu numa seção. Se o que volta repete a seção (reescrita), fica de fora."""
+        """New text the reorganization asked for in a section. If what comes back repeats the section (rewrite), it stays out."""
         keys = [k for k in dict.fromkeys(re.findall(r"P\d+", part.write) + cited_keys("\n".join(texts))) if k in allowed]
         context = _whole_lines("\n\n".join(texts), CONTEXT_LIMIT)
         user = (f"SECTION: {part.heading}\nWrite ONLY the new text requested for this section: {part.write}\n\n"
@@ -653,20 +653,20 @@ class Writer:
             raise
         except Exception as e:  # noqa: BLE001
             obs.error("survey.compose", e, section=part.heading)
-            self.editor_warnings.append(f"o texto novo pedido em '{part.heading}' não foi escrito ({type(e).__name__})")
+            self.editor_warnings.append(f"the new text requested in '{part.heading}' was not written ({type(e).__name__})")
             return ""
         new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)
-        if why := repeats(new, "\n\n".join(texts)):  # reescreveu a seção: o pedido vai trecho por trecho
+        if why := repeats(new, "\n\n".join(texts)):  # rewrote the section: the request goes passage by passage
             obs.event("survey_compose_repeats", section=part.heading, reason=why, asked=part.write[:500])
             return None
         return self.cite_checked(new, allowed).strip()
 
     def edit_blocks(self, part: Part, blocks: list[str], bodies: list[str], notes: dict, allowed: set[str]) -> None:
-        """Pedido de ajuste em texto que já existe: aplica em cada trecho citado, sem deixar perder citações ou linhas."""
+        """Adjustment request on text that already exists: applies it to each cited passage, without letting citations or rows be lost."""
         named = _block_numbers(part.write)
         targets = [i for i in part.blocks if i in named and bodies[i - 1]]
         if not targets:
-            self.editor_warnings.append(f"a mudança pedida em '{part.heading}' não indica os trechos e não foi aplicada")
+            self.editor_warnings.append(f"the change requested in '{part.heading}' does not indicate the passages and was not applied")
             return
         for i in targets:
             others = "\n\n".join(f"[B{n}]\n{bodies[n - 1]}" for n in sorted(named - {i}) if 0 < n <= len(bodies))
@@ -677,35 +677,35 @@ class Writer:
             new = self.apply(blocks, i - 1, asked, notes, allowed)
             body = new.partition("\n")[2].strip() if blocks[i - 1].startswith("##") and not blocks[i - 1].startswith("###") else new
             if why := _loses(bodies[i - 1], body):
-                self.editor_warnings.append(f"uma mudança pedida em '{part.heading}' perderia {why} e não foi aplicada (B{i})")
+                self.editor_warnings.append(f"a change requested in '{part.heading}' would lose {why} and was not applied (B{i})")
                 continue
             bodies[i - 1], blocks[i - 1] = body, new
 
     def reword(self, body: str) -> str:
-        """Tira a linguagem de rascunho ("the notes", "the supplied material"), parágrafo por parágrafo, sem mudar os dados."""
+        """Removes drafting language ("the notes", "the supplied material"), paragraph by paragraph, without changing the data."""
         parts = re.split(r"(\n\s*\n)", body)
         todo = [i for i, p in enumerate(parts) if _DRAFTING.search(p) and not p.lstrip().startswith("#")]
         if todo:
-            self.say(f"  reescrevendo a linguagem de rascunho em {len(todo)} trechos")
+            self.say(f"  rewriting the drafting language in {len(todo)} passages")
         for i in todo:
             old = parts[i]
             try:
                 new = self.write("reword", REWORD_SYS, old, "reword").strip()
             except (httpx.TransportError, backends.QuotaExhausted):
                 raise
-            except Exception as e:  # noqa: BLE001  (fica o texto anterior)
+            except Exception as e:  # noqa: BLE001  (the previous text stays)
                 obs.error("survey.reword", e)
                 new = ""
             if new and _facts(new) == _facts(old):
                 parts[i] = new
                 self.stats["reworded"] = self.stats.get("reworded", 0) + 1
             else:
-                self.editor_warnings.append("um trecho com linguagem de rascunho ficou como estava (a reescrita mudaria dados ou "
-                                            "citações)")
+                self.editor_warnings.append("a passage with drafting language stayed as it was (the rewrite would change data or "
+                                            "citations)")
         return "".join(parts)
 
     def apply(self, blocks: list[str], i: int, instruction: str, notes: dict, allowed: set[str]) -> str:
-        """O Candidate reescreve um trecho; se falhar, fica o anterior e o relatório de execução avisa."""
+        """The Candidate rewrites a passage; if it fails, the previous one stays and the execution report warns."""
         block = blocks[i]
         heading, _, text = block.partition("\n") if block.startswith("##") else ("", "", block)
         section = next((b.partition("\n")[0] for b in reversed(blocks[:i + 1]) if b.startswith("## ")), "")
@@ -717,26 +717,26 @@ class Writer:
             new = self.write("revise", REVISE_SYS, user, section.lstrip("# "), max_tokens=32000)
         except (httpx.TransportError, backends.QuotaExhausted):
             raise
-        except Exception as e:  # noqa: BLE001  (um trecho sem correção não derruba a revisão)
+        except Exception as e:  # noqa: BLE001  (one passage without correction does not bring down the review)
             obs.error("survey.revise", e, section=section)
-            self.editor_warnings.append(f"uma mudança pedida em '{section.lstrip('# ')}' não foi aplicada ({type(e).__name__})")
+            self.editor_warnings.append(f"a change requested in '{section.lstrip('# ')}' was not applied ({type(e).__name__})")
             return block
-        new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)  # o Candidate não cria nem repete seções
+        new = re.sub(r"(?m)^##?[ \t].*$\n?", "", new)  # the Candidate neither creates nor repeats sections
         if heading.startswith("### ") and new.lstrip().startswith(heading):
             new = new.lstrip()[len(heading):]
         new = self.cite_checked(new, set() if "abstract" in section.lower() else allowed).strip()
         if not new and text.strip():
-            self.editor_warnings.append(f"uma mudança pedida em '{section.lstrip('# ')}' voltou vazia; ficou o texto anterior")
+            self.editor_warnings.append(f"a change requested in '{section.lstrip('# ')}' came back empty; the previous text stayed")
             return block
         self.stats["changes_applied"] += new != text.strip()
         return f"{heading}\n\n{new}".strip() if heading else new
 
-    # ---- 5. revisão ----
+    # ---- 5. checking ----
     def sources(self, keys: list[str], paragraph: str, notes: dict, papers: dict) -> str:
         return "\n".join(self.material(k, notes, papers, paragraph[:1500], 4) for k in keys[:8])
 
     def review(self, body: str, notes: dict, papers: dict) -> str:
-        """Confere cada parágrafo citado; o Candidate corrige os com defeito, até MAX_CHECKS conferências."""
+        """Checks each cited paragraph; the Candidate fixes the defective ones, up to MAX_CHECKS checks."""
         paras = re.split(r"\n\s*\n", body)
         heading, items = "", []
         for i, p in enumerate(paras):
@@ -750,7 +750,7 @@ class Writer:
 
         def check(i, src):
             para = paras[i]
-            # "low" = sem raciocínio no modelo local: com ele o Gemma gastava o limite pensando e devolvia texto vazio
+            # "low" = no reasoning in the local model: with it Gemma spent the limit thinking and returned empty text
             found = self.ask("check", self.reviewer, CHECK_SYS, f"PARAGRAPH:\n{para}\n\nSOURCES:\n{src}", Check, "low").problems
             keys = cited_keys(para)
             for num in unsupported_numbers(para, " ".join(full.get(k, "") for k in keys)):
@@ -762,11 +762,11 @@ class Writer:
                 return fn(*a)
             except (httpx.TransportError, backends.QuotaExhausted):
                 raise
-            except Exception as e:  # noqa: BLE001  (parágrafo sem conferência fica registrado no relatório)
+            except Exception as e:  # noqa: BLE001  (a paragraph without check is recorded in the report)
                 obs.error(f"survey.{what}", e)
                 return None
 
-        # primeiro todos os embeddings, depois as conferências e correções: menos trocas de modelo na GPU
+        # first all the embeddings, then the checks and corrections: fewer model swaps on the GPU
         pending = [(i, where, self.sources(list(dict.fromkeys(cited_keys(paras[i]))), paras[i], notes, papers)) for i, where in items]
         for round_ in range(1, MAX_CHECKS + 1):
             flagged = []
@@ -779,7 +779,7 @@ class Writer:
                 elif problems:
                     flagged.append((i, where, src, problems))
                 if n % 10 == 0 or n == len(pending):
-                    self.say(f"  revisão {round_}: {n}/{len(pending)} parágrafos, {len(flagged)} com problemas")
+                    self.say(f"  check {round_}: {n}/{len(pending)} paragraphs, {len(flagged)} with problems")
             pending = []
             for i, where, src, problems in flagged:
                 listing = "\n".join(f"- {p.sentence}: {p.issue}" for p in problems)
@@ -801,7 +801,7 @@ class Writer:
 
 
 def _block_numbers(text: str) -> set[int]:
-    """Os trechos citados num pedido: "B9", "B10–B14"."""
+    """The passages cited in a request: "B9", "B10–B14"."""
     found = {int(x) for x in re.findall(r"\bB(\d+)\b", text)}
     for a, b in re.findall(r"\bB(\d+)\s*(?:-|–|—|to)\s*B(\d+)\b", text):
         found |= set(range(int(a), int(b) + 1))
@@ -813,26 +813,26 @@ def _rows(text: str) -> int:
 
 
 def _loses(old: str, new: str) -> str:
-    """O que uma reescrita deixaria de fora ("" se nada)."""
+    """What a rewrite would leave out ("" if nothing)."""
     if lost := set(cited_keys(old)) - set(cited_keys(new)):
-        return f"citações ({', '.join(sorted(lost))})"
-    return "linhas de tabela" if _rows(new) < _rows(old) else ""
+        return f"citations ({', '.join(sorted(lost))})"
+    return "table rows" if _rows(new) < _rows(old) else ""
 
 
 def _facts(text: str) -> tuple:
-    """O que uma troca só de redação não pode mudar: citações, números e linhas de tabela."""
+    """What a wording-only swap cannot change: citations, numbers and table rows."""
     return (sorted(set(cited_keys(text))), sorted(re.findall(r"\d+(?:[.,]\d+)*", _CITE.sub(" ", text))), _rows(text))
 
 
 def _whole_lines(text: str, limit: int) -> str:
-    """No máximo `limit` caracteres, sem cortar uma linha (uma linha de tabela cortada volta cortada no texto do modelo)."""
+    """At most `limit` characters, without cutting a line (a cut table row comes back cut in the model's text)."""
     if len(text) <= limit:
         return text
     return text[:limit].rsplit("\n", 1)[0] + "\n[... the rest of the section is not shown ...]"
 
 
 def repeats(new: str, existing: str) -> str:
-    """Por que o texto "novo" repete o que a seção já tem ("" se não repete): subtítulo, linha de tabela ou trechos iguais."""
+    """Why the "new" text repeats what the section already has ("" if it does not): subheading, table row or equal passages."""
     def lines(text: str, pattern: str) -> set[str]:
         return {" ".join(x.lower().split()) for x in re.findall(pattern, text, re.M)}
 
@@ -841,16 +841,16 @@ def repeats(new: str, existing: str) -> str:
         return [tuple(words[i:i + 12]) for i in range(len(words) - 11)]
 
     if lines(new, r"^###+[ \t].+$") & lines(existing, r"^###+[ \t].+$"):
-        return "mesmos subtítulos"
+        return "same subheadings"
     if lines(new, r"^\|.{60,}$") & lines(existing, r"^\|.{60,}$"):
-        return "mesmas linhas de tabela"
+        return "same table rows"
     written, old = runs(new), set(runs(existing))
     share = sum(r in old for r in written) / len(written) if written else 0
-    return f"{share:.0%} igual ao que já existe" if share > REPEATED else ""
+    return f"{share:.0%} equal to what already exists" if share > REPEATED else ""
 
 
 def _plan_problem(plan: Plan, sections: list[str], bodies: list[str]) -> str:
-    """Por que o plano de reorganização não pode ser aplicado ("" se pode)."""
+    """Why the reorganization plan cannot be applied ("" if it can)."""
     every = set(range(1, len(bodies) + 1))
     used = [i for part in plan.sections for i in part.blocks]
     if len(used) != len(set(used)) or set(used) & set(plan.removed) or set(used) | set(plan.removed) != every:
@@ -868,7 +868,7 @@ def _plan_problem(plan: Plan, sections: list[str], bodies: list[str]) -> str:
     return ""
 
 
-# ---------------------------------------------------------------- montagem (sem LLM)
+# ---------------------------------------------------------------- assembly (no LLM)
 
 def _cell(s, limit: int = 0) -> str:
     text = " ".join(str(s or "").split()).replace("|", "/")
@@ -911,18 +911,18 @@ def methodology(con, frame: Frame, counts: dict, models: dict) -> str:
 
 
 def dollar_math(text: str) -> str:
-    r"""\[ \] e \( \) -> $$ e $, que é o que os visualizadores de Markdown entendem."""
+    r"""\[ \] and \( \) -> $$ and $, which is what Markdown viewers understand."""
     text = re.sub(r"\\\[(.*?)\\\]", lambda m: f"$${m.group(1)}$$", text, flags=re.S)
     return re.sub(r"\\\((.*?)\\\)", lambda m: f"${m.group(1).strip()}$", text, flags=re.S)
 
 
 def bare_keys(text: str, known) -> str:
-    """"P12 reports" escrito pelo modelo vira "[@P12] reports"; em títulos, "(P12)" sai."""
+    """"P12 reports" written by the model becomes "[@P12] reports"; in titles, "(P12)" is removed."""
     out = []
     for line in text.split("\n"):
         if line.startswith("#"):
             line = re.sub(r"\s*\((?:P\d+(?:\s*[,;/]\s*P\d+)*)\)", "", line)
-        elif line.startswith("|"):  # nas tabelas, só a primeira coluna no formato "P21 (4.5)"
+        elif line.startswith("|"):  # in tables, only the first column in the format "P21 (4.5)"
             line = re.sub(r"^(\|\s*)(P\d+)(?=\s*\([\d.]+\)\s*\|)", lambda m: f"{m[1]}[@{m[2]}]" if m[2] in known else m[0], line)
         else:
             line = re.sub(r"(?<![\w@#/\-.])P\d+(?![\w\-])",
@@ -933,7 +933,7 @@ def bare_keys(text: str, known) -> str:
 
 
 def number_citations(text: str) -> tuple[str, list[str]]:
-    """Troca [@P3; @P9] por [1, 2] na ordem da primeira aparição; devolve também as chaves nessa ordem."""
+    """Swaps [@P3; @P9] for [1, 2] in order of first appearance; also returns the keys in that order."""
     order: list[str] = []
 
     def sub(m):
@@ -954,15 +954,15 @@ def _reference(i: int, p: dict, ref: str) -> str:
             f"Reference check: {ref}.{extra}")
 
 
-# ---------------------------------------------------------------- execução
+# ---------------------------------------------------------------- execution
 
 def pick_models(cfg_models: dict) -> dict:
-    """Candidate lê e redige, Advisor orienta, Reviewer confere."""
+    """Candidate reads and writes, Advisor guides, Reviewer checks."""
     candidate = os.environ.get("CANDIDATE_MODEL") or cfg_models["candidate"]
     advisor = os.environ.get("ADVISOR_MODEL") or cfg_models["advisor"]
     reviewer = os.environ.get("REVIEWER_MODEL") or cfg_models["reviewer"]
     return {"reader": candidate, "writer": candidate, "editor": advisor,
-            "reviewer": backends.checker({"reviewer": reviewer, "advisor": advisor})}  # sem revisor, o Advisor confere
+            "reviewer": backends.checker({"reviewer": reviewer, "advisor": advisor})}  # without a reviewer, the Advisor checks
 
 
 def _who_checks(models: dict) -> str:
@@ -973,9 +973,9 @@ def _who_checks(models: dict) -> str:
 
 
 def insert_fixed(body: str, fixed: list[tuple[str, str, str]]) -> str:
-    """Insere as seções geradas pelo código no texto do Advisor, que pode ter qualquer estrutura, e numera os títulos.
+    """Inserts the sections generated by the code into the Advisor's text, which may have any structure, and numbers the headings.
 
-    fixed: (título, texto, posição) com posição "after-intro", "before-discussion" ou "before-conclusion"."""
+    fixed: (title, text, position) with position "after-intro", "before-discussion" or "before-conclusion"."""
     parts = [p for p in re.split(r"(?m)^(?=## )", body) if p.strip()]
     sections = []
     for p in parts:
@@ -1010,7 +1010,7 @@ def insert_fixed(body: str, fixed: list[tuple[str, str, str]]) -> str:
 
 @dataclass
 class StudyReport:
-    """O que muda quando a revisão longa é a síntese de uma SLR."""
+    """What changes when the long review is the synthesis of an SLR."""
     ids: list[int]
     out: Path
     research_questions: list[str]
@@ -1019,31 +1019,31 @@ class StudyReport:
     threats: str
     quality_scores: str
     quality_max: int
-    note: str = ""  # ressalva obrigatória (ex.: sem verificação humana): vai no topo e orienta resumo e introdução
-    citation_graph: str = ""  # seção calculada pelo código
-    deep: list[int] | None = None  # só estes são lidos e discutidos no texto (None: todos)
-    abstract_note: str = ""  # frase calculada pelo código, acrescentada ao fim do resumo
+    note: str = ""  # mandatory caveat (e.g. no human verification): goes at the top and guides abstract and introduction
+    citation_graph: str = ""  # section computed by the code
+    deep: list[int] | None = None  # only these are read and discussed in the text (None: all)
+    abstract_note: str = ""  # sentence computed by the code, added to the end of the abstract
 
 
 def _prepare(w: Writer):
     papers = corpus(w.con, w.study.ids if w.study else None)
     if not papers:
-        raise SystemExit("litsynth: nenhum PDF dos artigos incluídos; baixe-os antes.")
+        raise SystemExit("litsynth: no PDF of the included articles; download them first.")
     frame = w.frame()
-    every = papers  # todos entram nas tabelas e nas referências
+    every = papers  # all enter the tables and references
     if w.study and w.study.deep is not None:
         chosen = set(w.study.deep)
         papers = [p for p in papers if p["id"] in chosen]
     arxiv = [p for p in papers if (p["pdf_source"] or "").startswith("arxiv")]
     if arxiv:
-        w.say(f"  buscando o HTML de {len(arxiv)} artigos do arXiv (os já baixados são reaproveitados)")
+        w.say(f"  fetching the HTML of {len(arxiv)} arXiv articles (those already downloaded are reused)")
         got = sum(fulltext.ensure(p["pdf_path"]) for p in arxiv)
-        w.say(f"  texto: {got} artigos pelo HTML do arXiv, {len(papers) - got} pelo PDF")
-    for p in papers:  # PDFs baixados depois do último index, ou que ganharam HTML
+        w.say(f"  text: {got} articles from arXiv HTML, {len(papers) - got} from PDF")
+    for p in papers:  # PDFs downloaded after the last index, or that gained HTML
         if not is_indexed(w.con, p["id"], p["pdf_path"]):
-            w.say(f"  indexando #{p['id']}: {index_candidate(w.con, p['id'], p['pdf_path'])} trechos")
+            w.say(f"  indexing #{p['id']}: {index_candidate(w.con, p['id'], p['pdf_path'])} excerpts")
     notes = w.notes(papers, frame)
-    if w.study:  # na SLR a inclusão já foi decidida pela triagem: a ficha não descarta estudo
+    if w.study:  # in the SLR inclusion was already decided by screening: the card does not discard a study
         for n in notes.values():
             if n["relevance"] == "off_topic":
                 n["relevance"] = "related"
@@ -1051,13 +1051,13 @@ def _prepare(w: Writer):
 
 
 def make_outline(con, root: Path, task, cfg_models: dict, instructions: str = "", say=print, log=None) -> str:
-    """Lê os artigos (se preciso) e mostra o sumário; com instruções, ou sem arquivo, gera um novo."""
+    """Reads the articles (if needed) and shows the outline; with instructions, or without a file, generates a new one."""
     w = Writer(con, root, task, pick_models(cfg_models), say, log)
     papers, frame, notes = _prepare(w)
     sections = w.outline(notes, papers, frame, instructions, regenerate=bool(instructions))
     return "\n".join([frame.title, ""] + [
-        f"{i}. {s.heading} ({len(s.papers)} artigos)\n   {s.focus}\n   " + ", ".join(f"#{k[1:]}" for k in s.papers)
-        for i, s in enumerate(sections, 1)] + ["", f"Salvo em {root / 'outputs' / 'outline.json'} (pode editar à mão)."])
+        f"{i}. {s.heading} ({len(s.papers)} articles)\n   {s.focus}\n   " + ", ".join(f"#{k[1:]}" for k in s.papers)
+        for i, s in enumerate(sections, 1)] + ["", f"Saved in {root / 'outputs' / 'outline.json'} (you can edit it by hand)."])
 
 
 def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, study: StudyReport | None = None) -> dict:
@@ -1066,16 +1066,16 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     papers, frame, notes = _prepare(w)
     used = [k for k, n in notes.items() if n["relevance"] != "off_topic"]
     if not used:
-        raise SystemExit("litsynth: nenhum artigo relevante após a leitura do texto completo.")
+        raise SystemExit("litsynth: no relevant article after reading the full text.")
     sections = []
     w.guide(notes, papers, frame)
     outline = w.outline(notes, papers, frame)
-    materials = [w.section_material(s, notes, papers, frame) for s in outline]  # embeddings antes de carregar o modelo de redação
+    materials = [w.section_material(s, notes, papers, frame) for s in outline]  # embeddings before loading the writing model
     background = None
     for i, (s, mat) in enumerate(zip(outline, materials), 1):
         if background is None:
             background = w.background(notes, papers, frame)
-        say(f"  seção {i}/{len(outline)}: {s.heading} ({len(s.papers)} artigos)")
+        say(f"  section {i}/{len(outline)}: {s.heading} ({len(s.papers)} articles)")
         sections.append(w.section(s, notes, papers, frame, mat))
     with_pdf = len(papers)
     discussed = [papers[k] for k in notes]
@@ -1086,7 +1086,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     from_html = sum(fulltext.text(p["pdf_path"]) is not None for p in discussed)
     counts = {"with_pdf": with_pdf, "no_pdf": no_pdf, "from_html": from_html, **{k: sum(n["relevance"] == v for n in notes.values())
               for k, v in (("core", "core"), ("related", "related"), ("off", "off_topic"))}}
-    say("  discussão, lacunas, introdução, conclusão e resumo")
+    say("  discussion, gaps, introduction, conclusion and abstract")
     extra = {"background": background}
     corpus_note = f"Corpus: {counts['core']} core and {counts['related']} related works read in full."
     if study and study.deep is not None:
@@ -1103,7 +1103,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
              *[(s["heading"], f"{s['overview']}\n\n{s['discussion']}\n\n### Synthesis\n\n{s['synthesis']}") for s in sections],
              *([("Answers to the research questions", extra["answers"])] if study else []),
              ("Discussion", extra["discussion"]), ("Research gaps and directions", extra["gaps"]), ("Conclusion", extra["conclusion"])]
-    say("  o Advisor está lendo o documento inteiro")
+    say("  the Advisor is reading the whole document")
     narrative = w.whole("\n\n".join(f"## {h}\n\n{t.strip()}" for h, t in draft if t.strip()), notes, set(used))
     narrative = w.review(narrative, notes, papers)
     narrative = w.reword(narrative)
@@ -1111,7 +1111,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
         narrative = re.sub(r"(?ms)^(## Abstract\n.*?)\s*(?=^## |\Z)", lambda m: f"{m.group(1)}\n\n{study.abstract_note}\n\n",
                            narrative, count=1)
 
-    limitations = "\n".join([  # na SLR, seleção e textos não obtidos já estão em `study.threats`
+    limitations = "\n".join([  # in the SLR, selection and texts not retrieved are already in `study.threats`
         *([] if study else [
             f"- {no_pdf} included or undecided records are not covered because their full text was not obtained (Appendix B).",
             "- Screening, reading, writing, guidance and review were performed by language models; no human double screening."]),
@@ -1147,7 +1147,7 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     out = w.out
     out.mkdir(parents=True, exist_ok=True)
     doc = out / "review.md"
-    if not study:  # num estudo, quem chama guardou a versão anterior antes de mexer nos CSVs
+    if not study:  # in a study, the caller saved the previous version before touching the CSVs
         record.snapshot(out)
     appendices = ["Study selection, including exclusions and full texts not retrieved: see [flow.md](flow.md).", ""] if study else [
         "## Appendix A. Excluded after full-text reading", "", *(off or ["None."]), "",
@@ -1156,8 +1156,8 @@ def write_survey(con, root: Path, task, cfg_models: dict, say=print, log=None, s
     (out / "review.bib").write_text("\n".join(_bib(papers[k], refst.get(papers[k]["id"], "")) for k in order))
     report, _ = number_citations("\n\n".join(
         f"## {i['section']}\n\n{i['paragraph']}\n\n" + "\n".join(f"- {p}" for p in i["problems"]) for i in w.open_issues))
-    (out / "review_checks.md").write_text(f"# Avisos do Reviewer\n\nEstatísticas: {w.stats}\n\nOs números entre colchetes abaixo "
-                                          f"não correspondem aos do review.md; confira pelo texto.\n\n{report or 'Nenhum aviso pendente.'}\n")
+    (out / "review_checks.md").write_text(f"# Reviewer remarks\n\nStatistics: {w.stats}\n\nThe numbers in brackets below "
+                                          f"do not match those of review.md; check by the text.\n\n{report or 'No pending remarks.'}\n")
     html_path = report_html.write(doc)
     report_html.write(out / "review_checks.md")
     record.snapshot(out)
