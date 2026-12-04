@@ -80,7 +80,8 @@ HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "s
 MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0"),
               ("decisions", "calls", "TEXT"), ("answers", "calls", "TEXT"), ("survey", "calls", "TEXT"),
               ("query_runs", "responses", "TEXT"), ("snow_runs", "responses", "TEXT"), ("cite_runs", "responses", "TEXT"),
-              ("snow_runs", "input", "TEXT"), ("cite_runs", "input", "TEXT")]  # input: article fields used in the query
+              ("snow_runs", "input", "TEXT"), ("cite_runs", "input", "TEXT"),
+              ("query_runs", "top", "INTEGER DEFAULT 0"), ("query_runs", "note", "TEXT")]  # input: article fields used in the query
 
 
 def _keep_history(con: sqlite3.Connection) -> None:

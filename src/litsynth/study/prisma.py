@@ -13,7 +13,7 @@ from . import answers, charts
 from .evidence import esc, link
 from .protocol import NO_HUMAN, Protocol, folder
 from .screen import included
-from . import manual
+from . import manual, ranked
 from .select import rule_text
 from .search import runs
 from .snowball import served
@@ -21,6 +21,8 @@ from .snowball import served
 AUTHORS = "**Authors:** not recorded by the tool."
 PLATFORM = {"scopus": "Scopus, searched through the Elsevier Scopus Search API", "openalex": "OpenAlex, searched through the OpenAlex API",
             "arxiv": "arXiv, searched through the arXiv API", "semanticscholar": "Semantic Scholar Academic Graph API",
+            "crossref": "Crossref, searched through its REST API (relevance ranking; the boolean query applied by the tool)",
+            "mdpi": "MDPI publications, searched through the Crossref REST API restricted to the DOI prefix 10.3390",
             "ieee": "IEEE Xplore, searched by a person on the website; the exported results were imported into the tool",
             "acm": "ACM Digital Library, searched by a person on the website; the exported results were imported into the tool"}
 
@@ -106,6 +108,10 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     limits = [f"publication years {p.year_from or 'any'} to {p.year_to or 'any'}, applied by the tool after retrieval"
               if p.year_from or p.year_to else "no year limit recorded in the protocol",
               f"a query returning more than {p.max_per_query} records stops the search instead of being truncated"]
+    if set(dbs) & set(ranked.SOURCES):
+        limits.append(f"Crossref and MDPI have no boolean search: for each query only the works ranked most relevant for each "
+                      f"combination of its terms were examined (about {p.crossref_top} per query), and the tool applied the query "
+                      "to title and abstract")
     if p.pilot:
         limits.insert(0, f"**PILOT RUN: only the first {p.pilot} results of each query were retrieved**")
     return {

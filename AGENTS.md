@@ -126,8 +126,13 @@
 
 - IEEE Xplore and ACM (user request, 04/12/2026: search them without an API; `study/manual.py`): searched by the person on the
   website and imported from the exported files. Their terms forbid robots: never fetch, scrape or drive these sites for search.
-  They enter a plan only when asked (`protocol.asked_manual`) or by `set queries.+ ieee|acm`; reports declare the manual search.
+  They enter a plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`; reports declare the manual search.
   Links and export steps were not verified on the live sites on that date.
+- Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
+  ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
+  code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all
+  synonyms returned 0 relevant among 1000 on that date: keep the combinations. No contact e-mail is sent to Crossref. MDPI has no
+  search API that was found (Crossref prefix 10.3390). The dblp search API answered with an anti-bot page: not added, do not bypass.
 - arXiv and access failures (user request, 02/12/2026): every call to the arXiv API goes through `tools/search/arxiv.get` (3 s interval
   between processes by a locked file, retry with a wait on 403/429/503, `ARXIV_CONTACT` in the User-Agent). A 403/429 from arXiv is
   a transient block (`network`), not a key problem. An access or quota error never drops a database by itself: `/auto` pauses without changing the

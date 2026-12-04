@@ -1,13 +1,14 @@
 """Full search in the databases (queries sent exactly as approved) and abstracts of the candidates."""
+import json
 import re
 import time
 
 import httpx
 
 from .. import obs, record
-from ..tools.search import arxiv, openalex, scopus, semanticscholar
+from ..tools.search import arxiv, crossref, openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, cache_get, cache_put, norm_doi, norm_title
-from . import manual
+from . import manual, ranked
 from .protocol import Protocol, Query, arxiv_ref
 from .recovery import classify
 
@@ -64,9 +65,69 @@ def _arxiv(query: str, pos):
 PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv}
 
 
-def count(q: Query) -> int:
-    """Total results of the query (one call)."""
+def count(q: Query, top: int = 1000) -> int:
+    """Total results of the query (one call); for a ranked database, at most how many works would be examined (no call)."""
+    if q.source in ranked.SOURCES:
+        n = len(ranked.searches(ranked.parse(q.query)))
+        return n * ranked.depth(top, n)
     return PAGES[q.source](q.query, None)[1]
+
+
+def retrieve_ranked(q: Query, cache_dir, top: int, ttl_days: float = 7) -> tuple[list[dict], int, dict]:
+    """(items that satisfy the query among those examined, works matched by the largest search, what was examined)."""
+    key = {"full": q.query, "top": top}
+    hit = cache_get(cache_dir, f"{q.source}-ranked", key, ttl_days)
+    if hit is not None:
+        record.add_responses(hit.get("responses") or [])
+        return hit["items"], hit["total"], hit["note"]
+    tree = ranked.parse(q.query)
+    texts, prefix = ranked.searches(tree), ranked.SOURCES[q.source][1]
+    per = ranked.depth(top, len(texts))
+    works: dict[str, dict] = {}
+    total, exhaustive = 0, True
+    with record.collect_responses() as got:
+        for text in texts:
+            seen = 0
+            while seen < per:
+                page, matched = crossref.page(text, seen, min(crossref.ROWS, per - seen), prefix, q.source)
+                seen += len(page)
+                for it in page:
+                    works.setdefault(norm_doi(it["doi"]) or norm_title(it["title"]), it)
+                if not page or seen >= matched:
+                    break
+            if seen < min(matched, per):
+                raise RuntimeError(f"{q.source}: incomplete answer ({seen} of {min(matched, per)} for {text!r})")
+            total, exhaustive = max(total, matched), exhaustive and seen >= matched
+        found = list(works.values())
+        _abstracts_of(found)
+    items = [it for it in found if ranked.matches(tree, f"{it['title']} . {it['abstract']}")]
+    note = {"searches": len(texts), "depth": per, "examined": len(found), "exhaustive": exhaustive,
+            "without_abstract": sum(not it["abstract"].strip() for it in found)}
+    cache_put(cache_dir, f"{q.source}-ranked", key, {"items": items, "total": total, "note": note, "responses": got})
+    return items, total, note
+
+
+def _abstracts_of(items: list[dict]) -> None:
+    """Fills in, by DOI, the abstracts Crossref does not have, before the query is applied. OpenAlex must answer (otherwise
+    the search fails and is repeated); Scopus and Semantic Scholar only add when they are available."""
+    missing: dict[str, dict] = {}
+    for it in items:
+        doi = norm_doi(it["doi"])
+        if not it["abstract"].strip() and doi and not re.search(r'["|,()\s]', doi):
+            missing[doi] = it
+    for name, fn, size in ABSTRACT_SOURCES:
+        dois = list(missing)
+        for i in range(0, len(dois), size):
+            try:
+                got = fn(dois[i:i + size])
+            except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
+                obs.error("study.ranked.abstracts", e, source=name, n=len(dois[i:i + size]))
+                if name == "openalex":
+                    raise
+                break
+            for doi, abstract in got.items():
+                if abstract and doi in missing:
+                    missing.pop(doi)["abstract"] = abstract
 
 
 def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0) -> tuple[list[dict], int]:
@@ -97,8 +158,9 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
     failures = [] if failures is None else failures
     done = failed = 0
     for q in p.queries:
-        if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=?",
-                       (study, q.source, q.query, p.pilot)).fetchone():
+        top = ranked.top_of(q.source, p)
+        if con.execute("SELECT 1 FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=? AND top=?",
+                       (study, q.source, q.query, p.pilot, top)).fetchone():
             done += 1
             continue
         if q.source in manual.SOURCES:
@@ -109,7 +171,11 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
             continue
         try:
             with record.collect_responses() as got:
-                items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
+                note = None
+                if top:
+                    items, total, note = retrieve_ranked(q, cache_dir, top)
+                else:
+                    items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
         except TooMany as e:
             failed += 1
             say(f"  {q.source}: {e.total} results > {p.max_per_query}; refine the query or increase max_per_query: {q.query}")
@@ -123,14 +189,19 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
             continue
         ids: list[int] = []
         new, _ = add_candidates(con, items, ids)
-        complete = len(items) >= (min(total, p.pilot) if p.pilot else total)
-        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses) VALUES(?,?,?,?,?,?,?,?)",
-                          (study, q.source, q.query, total, len(items), int(complete), p.pilot, record.dumped(got))).lastrowid
+        complete = bool(note) or len(items) >= (min(total, p.pilot) if p.pilot else total)
+        run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,top,note) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)", (study, q.source, q.query, total, len(items), int(complete), p.pilot,
+                                                          record.dumped(got), top, json.dumps(note) if note else None)).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete
         failed += not complete
-        say(f"  {q.source}: {len(items)}/{total} results, {new} new{'' if complete else ' (INCOMPLETE: run again)'}")
+        if note:
+            say(f"  {q.source}: {len(items)} satisfy the query among {note['examined']} works examined in {note['searches']} "
+                f"word search(es), {new} new")
+        else:
+            say(f"  {q.source}: {len(items)}/{total} results, {new} new{'' if complete else ' (INCOMPLETE: run again)'}")
         if not complete:
             failures.append({"source": q.source, "query": q.query, "kind": "incomplete", "total": total,
                              "message": f"{len(items)} of {total}"})
@@ -141,8 +212,8 @@ def runs(con, study: str, p: Protocol) -> list:
     """Last complete run of each query of the current protocol."""
     out = []
     for q in p.queries:
-        r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=? "
-                        "ORDER BY id DESC LIMIT 1", (study, q.source, q.query, p.pilot)).fetchone()
+        r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=? AND top=? "
+                        "ORDER BY id DESC LIMIT 1", (study, q.source, q.query, p.pilot, ranked.top_of(q.source, p))).fetchone()
         if r:
             out.append(r)
     return out

@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 
 from .. import backends, obs, record, report_html
-from . import (answers, citations, edit, estimate, flow, landscape, manual, mapping, overview, package, preprints, protocol, replay, screen, search, slr,
+from . import (answers, citations, edit, estimate, flow, landscape, manual, mapping, overview, package, preprints, protocol, ranked, replay, screen, search, slr,
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "import", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
@@ -235,7 +235,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
                 say(f"   manual  {q.source}: {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
                 continue
             try:
-                total = search.count(q)
+                total = search.count(q, ranked.top_of(q.source, p) or p.max_per_query)
                 say(f"  {total:>7}{'  ACIMA DO LIMITE' if total > p.max_per_query else ''}  {q.source}: {q.query}")
             except Exception as e:  # noqa: BLE001
                 obs.error("study.count", e, source=q.source, query=q.query)
@@ -281,7 +281,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
     if stage and not (a.action == "facets" and a.args):  # the command is already the decision to run: here the estimate only informs
         try:
-            count = sum(search.count(q) for q in p.queries if q.source not in manual.SOURCES) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
+            count = sum(search.count(q, ranked.top_of(q.source, p)) for q in p.queries if q.source not in manual.SOURCES) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
                 else None
             say("\n".join(estimate.stage(con, root, a.study, p, models, stage, count)))
         except (Exception, SystemExit) as e:  # noqa: BLE001

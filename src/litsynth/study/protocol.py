@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .. import obs
 from ..llm import chat_model
 from ..tools.search.common import norm_doi, norm_title
-from . import manual, querystring
+from . import manual, querystring, ranked
 
 METHODS = {"review": "review", "revisao": "review", "revisão": "review", "slr": "review", "mapeamento": "mapping", "mapping": "mapping", "sms": "mapping", "snowballing": "snowballing"}
 DATABASES = ("scopus", "openalex", "arxiv")
@@ -27,14 +27,14 @@ def available() -> tuple[str, ...]:
     return tuple(d for d in DATABASES if d != "scopus" or os.environ.get("ELSEVIER_API_KEY"))
 
 
-_MANUAL = {"ieee": r"\bieee\b", "acm": r"\bacm\b"}
+_ON_REQUEST = {"ieee": r"\bieee\b", "acm": r"\bacm\b", "crossref": r"\bcross ?ref\b", "mdpi": r"\bmdpi\b"}
 _SEARCHING = r"data ?bases?|\bbases?\b|\bsearch\w*|\bbusc\w*|\bpesquis\w*|xplore|digital library"
 
 
-def asked_manual(text: str) -> tuple[str, ...]:
-    """IEEE Xplore and ACM are searched by hand, so they only enter a plan when the person asks for them as a place to search."""
+def asked_for(text: str) -> tuple[str, ...]:
+    """IEEE Xplore, ACM, Crossref and MDPI only enter a plan when the person asks for them as a place to search."""
     near = [s for s in re.split(r"(?<=[.;!?])\s+|\n", text) if re.search(_SEARCHING, s, re.I)]
-    return tuple(name for name, word in _MANUAL.items() if any(re.search(word, s, re.I) for s in near))
+    return tuple(name for name, word in _ON_REQUEST.items() if any(re.search(word, s, re.I) for s in near))
 
 
 def missing_key(p: "Protocol") -> bool:
@@ -42,7 +42,7 @@ def missing_key(p: "Protocol") -> bool:
 
 
 class Query(BaseModel):
-    source: Literal["scopus", "openalex", "arxiv", "ieee", "acm"]
+    source: Literal["scopus", "openalex", "arxiv", "ieee", "acm", "crossref", "mdpi"]
     query: str
     origin: str = ""  # "string": your string converted by rule; "adapted": adapted by the Advisor; "": proposed
 
@@ -67,6 +67,7 @@ class Protocol(BaseModel):
     year_to: int | None = None
     known_papers: list[str] = Field(default_factory=list)  # DOI or title the search should find (informed by the user)
     max_per_query: int = 2000
+    crossref_top: int = 1000  # Crossref and MDPI: most relevant results examined (no boolean search there)
     user_queries: list[str] = Field(default_factory=list)  # search strings written by the user, literal
     summary: str = ""  # plain-language summary, written by the Advisor for the approval
     summary_of: str = ""  # which content the summary refers to (not shown if the protocol changes outside)
@@ -138,6 +139,13 @@ class Protocol(BaseModel):
                 out.append(f"openalex: commas are not accepted in the query {text!r}")
             if q.source == "arxiv" and not any(p in text for p in ("all:", "ti:", "abs:", "cat:")):
                 out.append(f"arxiv: use field prefixes (all:, ti:, abs:) in {text!r}")
+        for q in (q for q in self.queries if q.source in ranked.SOURCES):
+            try:
+                ranked.searches(ranked.parse(q.query))
+            except ValueError as e:
+                out.append(f"{q.source}: {e}")
+        if not 1 <= self.crossref_top <= ranked.MAX_TOP:
+            out.append(f"crossref_top must be from 1 to {ranked.MAX_TOP}")
         if not 0 < self.sample_fraction <= 1 or not 0 <= self.max_error < 1:
             out.append("sample_fraction must be in (0, 1] and max_error in [0, 1)")
         return out
@@ -151,6 +159,8 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
   ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names; searched by the person on the website)
+  crossref and mdpi: ("a" OR "b") AND "c"   (same plain boolean, applied by the tool to title and abstract: include plurals; few synonyms,
+                      at most 60 combinations of the alternative terms)
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.
 - methods: infer from the user's text how the papers are obtained and how they are analysed. Acquisition: database search
   (write `queries`) and/or snowballing (include "snowballing" in methods; leave `queries` empty if the user wants ONLY
@@ -258,8 +268,8 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
             previous: "Protocol | None" = None) -> Path:
     """`methods` None: the Advisor infers them from the text. `previous`: the plan being adjusted (its items remain valid)."""
     """Advisor draft in outputs/<study>/protocol.json (approves nothing)."""
-    before_bases = tuple(q.source for q in previous.queries if q.source in manual.SOURCES) if previous else ()
-    bases = tuple(dict.fromkeys((*available(), *before_bases, *asked_manual(user_text(request)))))
+    before_bases = tuple(q.source for q in previous.queries if q.source in (*manual.SOURCES, *ranked.SOURCES)) if previous else ()
+    bases = tuple(dict.fromkeys((*available(), *before_bases, *asked_for(user_text(request)))))
     chosen = f"Methods chosen by the user: {methods}" if methods else "Methods: infer them from the user's text"
     p = chat_model(model, SYSTEM, f"{chosen}\nDatabases available (write queries ONLY for these): "
                    f"{', '.join(bases)}\n\nUser request and conversation:\n{request}", Protocol, log=log)
@@ -280,7 +290,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     if dropped := [k for k in asked if k not in p.known_papers]:
         obs.event("protocol_known_dropped", papers=dropped)
     defaults = Protocol(methods=p.methods, question="x")
-    for f in ("human_check", "pilot", "checkpoint", "deep_limit", "mapping_scope", "mapping_reading", *SELECTION, "max_per_paper", "max_per_query", "sample_fraction", "sample_min", "max_error", "seed"):
+    for f in ("human_check", "pilot", "checkpoint", "deep_limit", "mapping_scope", "mapping_reading", *SELECTION, "max_per_paper", "max_per_query", "crossref_top", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
@@ -387,7 +397,7 @@ def amendments(con, study: str) -> list[str]:
                             ("mapping scope or reading mode", "mapping")):
             fields = {"criteria": ("question", "research_questions", "inclusion", "exclusion"), "years": ("year_from", "year_to"),
                       "selection": SELECTION,
-                      "limits": ("pilot", "max_per_query", "max_per_paper"),
+                      "limits": ("pilot", "max_per_query", "max_per_paper", "crossref_top"),
                       "mapping": ("mapping_scope", "mapping_reading")}.get(name, (name,))
             if any(getattr(a, f) != getattr(b, f) for f in fields):
                 changes.append(f"{label} changed")
@@ -399,7 +409,7 @@ def amendments(con, study: str) -> list[str]:
                    f"“{' '.join(reason.split())}”.")
     cur = latest(con, study)
     by_hand = manual.limitations(con, study, cur[1].queries) if cur else []
-    return out + by_hand + _model_changes(con) + _single_assessor(con, study)
+    return out + by_hand + (ranked.limitations(con, study, cur[1]) if cur else []) + _model_changes(con) + _single_assessor(con, study)
 
 
 def render(con, study: str) -> str:

@@ -20,7 +20,7 @@ from ..agents.survey import MAX_PAPER_CHARS, body_text
 from ..index import pdf_pages
 from ..llm import _extract_json
 from ..project import embedding_settings
-from . import answers, citations, flow, manual, mapping, protocol, screen, search, select, slr, snowball
+from . import answers, citations, flow, manual, mapping, protocol, ranked, screen, search, select, slr, snowball
 from .evidence import esc
 from .stability import copy_database
 
@@ -135,6 +135,8 @@ def _search(src: Source, study: str, rep: record.Replay, tmp: Path, found: Resul
             q = protocol.Query(source=run["source"], query=run["query"])
             if q.source in manual.SOURCES:  # read again from the saved export files
                 items, total = manual.recorded(rep.root, q.source, json.loads(run["responses"]), run["pilot"]), run["total"]
+            elif q.source in ranked.SOURCES:
+                items, total, _ = search.retrieve_ranked(q, tmp / f"cache-{run['id']}", run["top"])
             else:
                 items, total = search.retrieve(q, tmp / f"cache-{run['id']}", max(run["total"], 1), pilot=run["pilot"])
         except Exception as e:  # noqa: BLE001

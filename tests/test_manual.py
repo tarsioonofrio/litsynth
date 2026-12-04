@@ -40,9 +40,9 @@ def test_link_and_when_the_databases_enter_a_plan():
     url = manual.search_url("ieee", '("a b" OR c) AND d', 2020, 2026)
     assert url.startswith("https://ieeexplore.ieee.org/search/") and "ranges=2020_2026_Year" in url and "%22a+b%22" in url
     assert "AfterYear=2020" in manual.search_url("acm", "x", 2020) and "BeforeYear" not in manual.search_url("acm", "x", 2020)
-    assert protocol.asked_manual("Search in Scopus, IEEE and ACM.") == ("ieee", "acm")
-    assert protocol.asked_manual("pesquise também no IEEE Xplore") == ("ieee",)
-    assert protocol.asked_manual("I care about IEEE 754 floating point.\nSearch recent work.") == ()
+    assert protocol.asked_for("Search in Scopus, IEEE and ACM.") == ("ieee", "acm")
+    assert protocol.asked_for("pesquise também no IEEE Xplore") == ("ieee",)
+    assert protocol.asked_for("I care about IEEE 754 floating point.\nSearch recent work.") == ()
     assert querystring.convert('("a" OR b) AND NOT c', "ieee") == '("a" OR b) NOT c'
 
 

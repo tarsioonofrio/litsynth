@@ -3,7 +3,8 @@
 **Traceable and replicable literature reviews with AI models.**
 
 You say what you want to research; litsynth proposes a plan (questions, criteria, database queries), you approve it, and it
-searches Scopus, OpenAlex and arXiv (and IEEE Xplore and ACM, with you running those two searches), screens, downloads,
+searches Scopus, OpenAlex and arXiv (on request, also Crossref and MDPI, and IEEE Xplore and ACM with you running those
+two searches), screens, downloads,
 classifies and writes the reports. Every step is recorded, so that each
 number can be traced to its articles and the study can be checked again later.
 
@@ -407,7 +408,7 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; IEEE Xplore and ACM by hand)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv; on request Crossref and MDPI, and IEEE Xplore and ACM by hand)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
@@ -551,6 +552,21 @@ It takes hours with dozens of articles and, with hosted models, uses a lot of th
 database: if interrupted, run `/run synthesize` again and it continues.
 
 ## Studies with a method (review, mapping, snowballing)
+
+### Crossref and MDPI (automatic, without boolean search)
+
+No key is needed. **To include them:** ask in the research description ("search also Crossref and MDPI"), or, in an approved
+study, `/study set queries.+ crossref` (or `mdpi`) and then `/auto`. MDPI is searched through Crossref, restricted to its DOI
+prefix (10.3390).
+
+Crossref **ignores AND, OR and NOT**: it ranks by the words. So the program makes one search per combination of the
+alternative terms of your query (at most 60), examines the most relevant works of each (about `crossref_top` per query, 1000 by
+default, at least 50 per combination; `/study set crossref_top 2000` examines more), looks for the missing abstracts by DOI and
+applies your query itself to title and abstract (whole words and phrases, no stemming: include plurals). **It is not an
+exhaustive search**, and the reports say so, with the numbers.
+
+In one test (04/12/2026, softmax on FPGAs) this kept 18 records from Crossref and 4 from MDPI; sending all the terms in a single
+search had kept none from Crossref.
 
 ### IEEE Xplore and ACM Digital Library (no API)
 

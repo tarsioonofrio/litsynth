@@ -18,14 +18,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from . import (advice, answers, edit, estimate, flow, landscape, manual, mapping, overview, preprints, protocol, querystring, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
 
 PILOT_SIZE, PILOT_SAMPLE = 25, 10  # pilot mode: results per query and sample minimum
 # does the user's text mention each choice? (only to say "you asked" or "my suggestion")
-_ASKED = {"databases": r"scopus|openalex|arxiv|ieee|\bacm\b|\bbases?\b|database|string de busca",
+_ASKED = {"databases": r"scopus|openalex|arxiv|ieee|\bacm\b|crossref|mdpi|\bbases?\b|database|string de busca",
           "snowballing": r"snowball|bola de neve|cita[çc][õo]es|refer[êe]ncias|citations",
           "mapping": r"mapeamento|mapping|\bmapa\b|\bSMS\b",
           "review": r"revis[ãa]o sistem[áa]tica|systematic (literature )?review|\bSLR\b|\bRSL\b"}
@@ -364,9 +364,13 @@ class Guide:
             rows.append((q, "by hand on the website"))
         for q in (q for q in p.queries if q.source in protocol.available()):
             try:
-                n = search.count(q)
+                if q.source in ranked.SOURCES:
+                    n = search.count(q, ranked.top_of(q.source, p))
+                    rows.append((q, f"up to {n} most relevant works examined, then filtered"))
+                else:
+                    n = search.count(q)
+                    rows.append((q, f"{n}{' ABOVE THE LIMIT' if n > p.max_per_query else ''}"))
                 total += n
-                rows.append((q, f"{n}{' ABOVE THE LIMIT' if n > p.max_per_query else ''}"))
             except Exception as e:  # noqa: BLE001  (the count is only informative)
                 obs.error("study.guide.count", e, source=q.source, query=q.query)
                 rows.append((q, f"error ({type(e).__name__})"))
@@ -470,7 +474,7 @@ class Guide:
         """The Advisor rewrites the draft from a request in plain language."""
         self.say("The Advisor is adjusting the plan...")
         kept = {"pilot": p.pilot, "sample_min": p.sample_min, "human_check": p.human_check, "checkpoint": p.checkpoint,
-                "deep_limit": p.deep_limit, "mapping_scope": p.mapping_scope, "mapping_reading": p.mapping_reading,
+                "deep_limit": p.deep_limit, "crossref_top": p.crossref_top, "mapping_scope": p.mapping_scope, "mapping_reading": p.mapping_reading,
                 **{name: getattr(p, name) for name in protocol.SELECTION}}
         note = protocol.folder(self.root, study) / "request.txt"
         with note.open("a") as f:  # the change request is also the user's text
