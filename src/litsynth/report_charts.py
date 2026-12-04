@@ -1,9 +1,9 @@
-"""Figuras interativas do relatório HTML, desenhadas a partir dos arquivos do estudo (sem banco novo e sem modelos).
+"""Interactive figures of the HTML report, drawn from the study files (no new database and no models).
 
-O grafo de citações vem de `citations.graphml`; os gráficos do mapeamento, de `mapping.csv` e `facets.json`. Um gráfico só
-vira interativo quando os dados reproduzem exatamente a figura gravada ao lado do texto; senão, a imagem original é mostrada,
-para o gráfico nunca contradizer os números do relatório. O comportamento (passar o mouse, zoom) está em `assets/report.js`.
-Títulos, autores e trechos vêm de artigos (não confiáveis): tudo é escapado aqui e inserido como texto pelo script.
+The citation graph comes from `citations.graphml`; the mapping charts, from `mapping.csv` and `facets.json`. A chart only becomes
+interactive when the data reproduce exactly the figure saved next to the text; otherwise, the original image is shown,
+so the chart never contradicts the numbers of the report. The behavior (hovering, zoom) is in `assets/report.js`.
+Titles, authors and excerpts come from articles (untrusted): everything is escaped here and inserted as text by the script.
 """
 import csv
 import json
@@ -18,7 +18,7 @@ from pathlib import Path
 from . import obs
 from .study import charts
 
-NOT_REPORTED = "not reported"  # o mesmo de study/mapping.py
+NOT_REPORTED = "not reported"  # the same as in study/mapping.py
 _GRAPHML = {"g": "http://graphml.graphdrawing.org/xmlns"}
 
 
@@ -31,18 +31,18 @@ def _n(x: float) -> str:
 
 
 class Figures:
-    """Uma página: guarda os estudos citados pelas figuras e os dados que vão para o script."""
+    """A page: keeps the studies cited by the figures and the data that go to the script."""
 
     def __init__(self, folder: Path, describe):
-        """`describe(id, o que o arquivo sabe)` devolve a referência do estudo para mostrar."""
+        """`describe(id, what the file knows)` returns the study reference to show."""
         self.folder, self.describe = folder, describe
         self.studies: dict[str, dict] = {}
         self.charts: dict[str, dict] = {}
-        self.quotes: dict[str, dict] = {}  # {id: {"faceta\tcategoria": [trecho, página]}}, uma vez por página
+        self.quotes: dict[str, dict] = {}  # {id: {"facet\tcategory": [excerpt, page]}}, once per page
         self._mapping: dict | None = None
 
     def markup(self, path: Path) -> str | None:
-        """O HTML interativo da figura, ou None para mostrar a imagem."""
+        """The interactive HTML of the figure, or None to show the image."""
         if path.parent != (self.folder / "figures").resolve() or path.suffix != ".svg":
             return None
         try:
@@ -56,7 +56,7 @@ class Figures:
             return None
 
     def data(self) -> str:
-        """JSON seguro para dentro de <script type="application/json">."""
+        """JSON safe to put inside <script type="application/json">."""
         text = json.dumps({"studies": self.studies, "quotes": self.quotes, "charts": self.charts}, ensure_ascii=False,
                           separators=(",", ":"))
         return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
@@ -66,14 +66,14 @@ class Figures:
             self.studies[str(ident)] = self.describe(ident, known)
         return str(ident)
 
-    # ------------------------------------------------------------ grafo de citações
+    # ------------------------------------------------------------ citation graph
 
     def _graph(self, path: Path) -> str | None:
         source = self.folder / "citations.graphml"
         if not source.is_file():
             return None
         tree = ET.parse(source)
-        # contorno tracejado = sem lista de referências: está só na figura gravada
+        # dashed outline = no reference list: it is only in the saved figure
         unlisted = set(re.findall(r'stroke-dasharray="3 2"><title>([^<]*): cited by', path.read_text(encoding="utf-8")))
         nodes = []
         for node in tree.findall(".//g:node", _GRAPHML):
@@ -91,7 +91,7 @@ class Figures:
         return self._network(nodes, edges)
 
     def _network(self, nodes: list[dict], edges: list[tuple], colors: dict | None = None) -> str:
-        """Grafo circular interativo. `colors` (panorama): temas, resultados da seleção e o mínimo de citações inicial."""
+        """Interactive circular graph. `colors` (overview): topics, selection results and the initial minimum of citations."""
         half, at = charts.spiral(nodes) if colors else charts.layout(nodes, edges)
         size = max(round(2 * half), 260)
         cid = f"c{len(self.charts) + 1}"
@@ -123,13 +123,13 @@ class Figures:
             elif n["cited"]:
                 text = (f'<text class="count" x="{_n(x)}" y="{_n(y + 4)}" text-anchor="middle">{n["cited"]}</text>'
                         f'<text class="label" x="{_n(x)}" y="{_n(y + r + 13)}" text-anchor="middle">{label}</text>')
-            else:  # chave na direção do raio, para fora
+            else:  # key in the direction of the radius, outwards
                 deg, left = math.degrees(t), math.pi / 2 < t < 3 * math.pi / 2
                 lx, ly = x + (r + 4) * math.cos(t), y + (r + 4) * math.sin(t)
                 text = (f'<text class="label minor" x="{_n(lx)}" y="{_n(ly)}" text-anchor="{"end" if left else "start"}" '
                         f'dominant-baseline="middle" transform="rotate({_n(deg - 180 if left else deg)} {_n(lx)} {_n(ly)})">'
                         f'{label}</text>')
-            tab = 0 if not colors else -1  # milhares de nós não entram na ordem do teclado: use a busca
+            tab = 0 if not colors else -1  # thousands of nodes do not enter the keyboard order: use the search
             body.append(f'<g class="{kind}" data-id="{ident}"{extra} data-x="{_n(x)}" data-y="{_n(y)}" tabindex="{tab}" role="button" '
                         f'aria-label="{name}"><circle class="hit" cx="{_n(x)}" cy="{_n(y)}" r="{_n(max(r + 3, 10))}"/>'
                         f'<circle class="dot" cx="{_n(x)}" cy="{_n(y)}" r="{_n(r)}"/>{text}</g>')
@@ -167,12 +167,12 @@ class Figures:
                 '<span class="js-only"><i class="key out-key"></i>cites</span>'
                 '<span class="js-only"><i class="key in-key"></i>cited by (selected study)</span></div></div>')
 
-    # ------------------------------------------------------------ figuras com dados ao lado (panorama)
+    # ------------------------------------------------------------ figures with data alongside (overview)
 
     def _spec(self, path: Path) -> str | None:
         spec = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         if charts.from_spec(spec) != path.read_text(encoding="utf-8"):
-            obs.event("report_figure_static", figure=path.name, reason="os dados atuais não reproduzem a figura")
+            obs.event("report_figure_static", figure=path.name, reason="the current data do not reproduce the figure")
             return None
         if spec["kind"] == "map":
             return self._map(spec)
@@ -217,10 +217,10 @@ class Figures:
                 '</svg><div class="viz-hint js-only" aria-hidden="true">Click the map, then scroll to zoom · drag to move</div>'
                 f'<div class="viz-panel" hidden></div></div><div class="viz-legend">{keys}</div></div>')
 
-    # ------------------------------------------------------------ gráficos do mapeamento
+    # ------------------------------------------------------------ mapping charts
 
     def _load(self) -> dict | None:
-        """mapping.csv e facets.json: {facets, papers: {id: {year, title, values: {faceta: {categoria: (trecho, página)}}}}}."""
+        """mapping.csv and facets.json: {facets, papers: {id: {year, title, values: {facet: {category: (excerpt, page)}}}}}."""
         if self._mapping is None:
             table, scheme = self.folder / "mapping.csv", self.folder / "facets.json"
             if not table.is_file() or not scheme.is_file():
@@ -281,11 +281,11 @@ class Figures:
             cells = {(x, y): sorted(set(ga.get(x, [])) & set(gb.get(y, []))) for x in ra for y in rb}
             if charts.bubbles(f"{a} × {b}", ra, rb, {k: len(v) for k, v in cells.items() if v}) == saved:
                 return self._bubbles(f"{a} × {b}", ra, rb, cells, (a, b))
-        obs.event("report_figure_static", figure=path.name, reason="os dados atuais não reproduzem a figura")
+        obs.event("report_figure_static", figure=path.name, reason="the current data do not reproduce the figure")
         return None
 
     def _mark(self, marks: list, label: str, ids: list[int], facets: list[tuple[str, str]]) -> int:
-        """Registra o que uma barra ou bolha representa; `facets`: [(faceta, categoria)] para mostrar o trecho de cada estudo."""
+        """Records what a bar or bubble represents; `facets`: [(facet, category)] to show the excerpt of each study."""
         papers = (self._mapping or {}).get("papers", {})
         for i in ids:
             self._study(i, papers.get(i, {}))
@@ -361,14 +361,14 @@ class Figures:
 
 
 def _labels(labels: list[str]) -> tuple[int, int]:
-    """(largura da coluna de nomes, caracteres antes de cortar): nomes longos, como veículos, ganham mais espaço."""
+    """(width of the names column, characters before cutting): long names, such as venues, get more space."""
     longest = max([len(x) for x in labels] + [0])
     left = min(410, max(230, round(longest * 6.9) + 14))
     return left, max(34, int((left - 14) / 6.9))
 
 
 def _bar(x: float, y: float, w: float, h: float) -> str:
-    """Barra com a ponta dos dados arredondada e a base reta."""
+    """Bar with the data end rounded and the base straight."""
     r = min(4.0, w, h / 2)
     return (f"M{_n(x)} {_n(y)}h{_n(w - r)}a{_n(r)} {_n(r)} 0 0 1 {_n(r)} {_n(r)}v{_n(h - 2 * r)}"
             f"a{_n(r)} {_n(r)} 0 0 1 {_n(-r)} {_n(r)}h{_n(r - w)}z")

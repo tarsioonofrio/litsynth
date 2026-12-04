@@ -1,5 +1,5 @@
 
-/* navegação e conforto de leitura */
+/* navigation and reading comfort */
 html { scroll-behavior: smooth; }
 h2, h3, figure, .figure, p.ref { scroll-margin-top: 1rem; }
 nav ul.reports li a { display: block; padding: .05rem .4rem; border-left: 2px solid transparent; }
@@ -17,7 +17,7 @@ input[type="search"] { border: 1px solid var(--line); border-radius: 4px; paddin
 [hidden] { display: none !important; }
 html:not(.js) .js-only { display: none; }
 
-/* dica flutuante */
+/* tooltip */
 .tip { position: fixed; z-index: 50; max-width: min(27rem, calc(100vw - 16px)); max-height: 70vh; overflow: hidden; background: #fff;
   border: 1px solid #c5ccd3; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.16); padding: .6rem .75rem;
   font: .8rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; pointer-events: none; }
@@ -29,7 +29,7 @@ html:not(.js) .js-only { display: none; }
 .ref-head { margin-top: .5rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: .68rem; color: #555d66; }
 li.more { color: #555d66; list-style: none; }
 
-/* figuras interativas */
+/* interactive figures */
 div.figure { text-align: left; }
 .viz { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .viz svg { display: block; width: 100%; margin: 0 auto; font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #191919; }
@@ -102,7 +102,7 @@ div.figure { text-align: left; }
 .graph:fullscreen { display: flex; flex-direction: column; border: 0; border-radius: 0; }
 .graph:fullscreen .viz-stage { flex: 1; min-height: 0; } .graph:fullscreen .viz-stage svg { height: 100%; }
 
-/* mapa de temas: a cor vem sempre com o número do tema */
+/* topic map: the color always comes with the topic number */
 .g0 { --theme: #257de0; } .g1 { --theme: #f47230; } .g2 { --theme: #00b894; } .g3 { --theme: #f2a600; }
 .g4 { --theme: #ee7fac; } .g5 { --theme: #008a17; } .g6 { --theme: #6a4ce2; } .g7 { --theme: #ec4647; }
 .graph.map .node .dot { fill: var(--theme); fill-opacity: .78; stroke: #fff; stroke-width: 1; }
@@ -115,7 +115,7 @@ div.figure { text-align: left; }
 .theme-key[aria-pressed="true"] { border-color: #191919; background: var(--soft); }
 .theme-key .key { width: .7rem; height: .7rem; border-radius: 50%; background: var(--theme); }
 
-/* grafo de todo o levantamento */
+/* graph of the whole survey */
 .graph.network .node .dot { fill: var(--theme, #eef1f3); fill-opacity: .8; stroke: #fff; }
 .graph.network .count { paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 .graph .below { display: none; }
@@ -129,7 +129,7 @@ div.figure { text-align: left; }
 .viz-colours > span:last-child { margin-right: 1rem; }
 .viz-least { vertical-align: middle; width: 9rem; }
 
-/* tabelas */
+/* tables */
 .table-tools { display: flex; gap: .7rem; align-items: center; font: .78rem system-ui, sans-serif; color: #555d66; }
 th.sortable { cursor: pointer; } th.sortable:hover { background: var(--soft); }
 th.sortable::after { content: " ↕"; color: #a3abb3; font-weight: 400; }

@@ -1,5 +1,5 @@
-// Interação dos relatórios do litsynth. É o único script que a página autoriza (por hash); não carrega nada de fora.
-// Textos vêm de artigos (não confiáveis): entram sempre por textContent, nunca como HTML.
+// Interaction of litsynth reports. It is the only script the page authorizes (by hash); it loads nothing from outside.
+// Texts come from articles (untrusted): they always enter through textContent, never as HTML.
 (() => {
   "use strict";
   const SVG = "http://www.w3.org/2000/svg";
@@ -16,7 +16,7 @@
   const studies = data.studies;
   document.documentElement.classList.add("js");
 
-  // ------------------------------------------------------------ referências
+  // ------------------------------------------------------------ references
 
   const link = (href, label) => {
     const a = el("a", "", label);
@@ -42,7 +42,7 @@
     return box;
   }
 
-  // ------------------------------------------------------------ dica flutuante
+  // ------------------------------------------------------------ tooltip
 
   const tip = el("div", "tip");
   tip.setAttribute("role", "tooltip");
@@ -81,7 +81,7 @@
     return [r.left + r.width / 2, r.bottom - 8];
   };
 
-  // ------------------------------------------------------------ grafo de citações
+  // ------------------------------------------------------------ citation graph
 
   function graph(box, chart) {
     const stage = $(".viz-stage", box), svg = $("svg", stage), panel = $(".viz-panel", box);
@@ -101,7 +101,7 @@
         label: $(".label", n), count: $(".count", n) }));
     let view = { ...full }, pinned = null, active = false;
 
-    // enquadramento: o menor quadrado com todos os estudos à mostra
+    // framing: the smallest square with all shown studies
     function framed() {
       let shown = points.filter((p) => !hidden(p.n)).map((p) => p.n);
       if (!shown.length) shown = Array.from(nodes.values());
@@ -111,7 +111,7 @@
       return { x: (left + right - w) / 2, y: (above + below - w) / 2, w, h: w };
     }
 
-    // nomes dos mais citados sempre legíveis (tamanho mínimo na tela), sem um por cima do outro
+    // names of the most cited always legible (minimum size on screen), without overlapping
     function labels(scale) {
       const px = Math.max(11, Math.min(14, 12 * scale));
       const taken = hubs.map((h) => ({ x: (h.x - h.r) * scale, y: (h.y - h.r) * scale, w: 2 * h.r * scale, h: 2 * h.r * scale, of: h }));
@@ -119,7 +119,7 @@
       let tried = 0;
       for (const h of hubs) {
         const away = h.x < seen.x - 100 || h.x > seen.x + seen.width + 100 || h.y < seen.y - 100 || h.y > seen.y + seen.height + 100;
-        if (hidden(h.n) || away || tried > 250) { h.n.classList.add("crowded"); continue; }  // grafos grandes: só o que se vê
+        if (hidden(h.n) || away || tried > 250) { h.n.classList.add("crowded"); continue; }  // large graphs: only what is visible
         tried += 1;
         const size = px / scale;
         h.label.style.fontSize = `${size}px`;
@@ -140,7 +140,7 @@
       svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
       const r = svg.getBoundingClientRect();
       const scale = Math.min(r.width / view.w, r.height / view.h);
-      svg.classList.toggle("far", scale * 10 < 6.5);  // rótulos pequenos demais só poluem
+      svg.classList.toggle("far", scale * 10 < 6.5);  // labels that are too small only clutter
       if (scale) labels(scale);
     }
     const point = (cx, cy) => new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse());
@@ -153,7 +153,7 @@
       apply();
     }
     function fit() { view = framed(); apply(); }
-    // o painel cobre a direita: o estudo escolhido vai para o meio do espaço livre
+    // the panel covers the right side: the chosen study goes to the middle of the free space
     function uncovered() { return panel.hidden || panel.offsetWidth >= stage.clientWidth * 0.8 ? 0 : panel.offsetWidth; }
     function centreOn(id, span) {
       const n = nodes.get(id), w = Math.min(view.w, span);
@@ -176,11 +176,11 @@
         const out = e.dataset.a === id, into = e.dataset.b === id;
         e.classList.toggle("out", out);
         e.classList.toggle("in", into);
-        // sem ponta solta nas apagadas; no grafo grande as setas só aparecem no estudo escolhido
+        // no loose arrowheads on the faded ones; in the large graph arrows only show on the chosen study
         const arrow = out ? "out" : into ? "in" : id === null && !chart.themes ? "all" : null;
         if (arrow) e.setAttribute("marker-end", `url(#${prefix}-${arrow})`);
         else e.removeAttribute("marker-end");
-        if (out || into) e.parentNode.append(e);  // por cima das outras
+        if (out || into) e.parentNode.append(e);  // on top of the others
       }
     }
 
@@ -206,7 +206,7 @@
       return part;
     }
 
-    // tema e resultado da seleção (grafo de todo o levantamento)
+    // topic and selection result (graph of the whole survey)
     function kind(id) {
       const d = nodes.get(id).dataset;
       return [chart.themes?.[d.theme], chart.outcomes?.[d.outcome]].filter(Boolean).join(" · ");
@@ -224,7 +224,7 @@
     }
 
     function pin(id, move) {
-      if (id !== null) nodes.get(id).classList.remove("below");  // escolhido pela busca ou pela lista: aparece
+      if (id !== null) nodes.get(id).classList.remove("below");  // chosen through search or the list: it shows
       pinned = id;
       hovered = null;
       highlight(id);
@@ -247,7 +247,7 @@
       else if (uncovered() && dot.right > side.left - 12) centreOn(id, view.w);
     }
 
-    // o estudo mais perto do ponteiro: de longe os círculos são pequenos demais para acertar em cheio
+    // the study nearest the pointer: from afar the circles are too small to hit exactly
     function nearest(e) {
       const reach = e.pointerType === "touch" ? 24 : chart.map ? 8 : 12;
       const at = point(e.clientX, e.clientY), scale = svg.getScreenCTM().a;
@@ -280,7 +280,7 @@
       });
     }
 
-    // arrastar, pinça e clique
+    // drag, pinch and click
     const pointers = new Map();
     let dragging = false, start = null, pressed = null;
     svg.addEventListener("pointerdown", (e) => {
@@ -332,7 +332,7 @@
     svg.addEventListener("pointercancel", release);
     svg.addEventListener("dblclick", (e) => { if (nearest(e) === null) zoom(0.6, e.clientX, e.clientY); });
 
-    // a rolagem da página continua normal até a pessoa clicar no grafo (ou usar Ctrl/⌘, ou a tela cheia)
+    // page scrolling stays normal until the person clicks the graph (or uses Ctrl/⌘, or full screen)
     function activate(on) { active = on; box.classList.toggle("active", on); }
     stage.addEventListener("wheel", (e) => {
       if (e.target.closest(".viz-panel")) return;
@@ -380,7 +380,7 @@
 
     const search = $(".viz-search", box), found = $(".viz-found", box);
     let matches = [];
-    // busca por texto e, no mapa, os temas marcados na legenda
+    // text search and, on the map, the topics marked in the legend
     function filter() {
       const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
       const themes = new Set($$('.theme-key[aria-pressed="true"]', box).map((b) => b.dataset.g));
@@ -412,7 +412,7 @@
     const linked = $(".viz-linked", box);
     if (linked) linked.addEventListener("change", () => { svg.classList.toggle("only-linked", linked.checked); fit(); });
 
-    // grafo de todo o levantamento: mínimo de citações à mostra e o que a cor indica
+    // graph of the whole survey: minimum citations shown and what the color indicates
     const least = $(".viz-least", box), colour = $(".viz-colour", box);
     if (least) {
       const filterCited = () => {
@@ -457,7 +457,7 @@
     fit();
   }
 
-  // ------------------------------------------------------------ barras e bolhas
+  // ------------------------------------------------------------ bars and bubbles
 
   function marks(box, chart) {
     const list = $(".viz-list", box);
@@ -522,7 +522,7 @@
     if (chart) (chart.kind === "graph" ? graph : marks)(box, chart);
   }
 
-  // ------------------------------------------------------------ citações no texto
+  // ------------------------------------------------------------ citations in the text
 
   const back = el("button", "float back", "↩ Back to where you were");
   back.type = "button";
@@ -571,7 +571,7 @@
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(false); });
 
-  // ------------------------------------------------------------ tabelas: ordenar e filtrar
+  // ------------------------------------------------------------ tables: sort and filter
 
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
   for (const figure of $$("figure.table")) {
@@ -608,7 +608,7 @@
     $(".scroll", figure).before(bar);
     const texts = original.map((row) => row.textContent.toLowerCase());
     input.addEventListener("input", () => {
-      if (!table.style.minWidth) table.style.minWidth = `${table.offsetWidth}px`;  // as colunas não pulam ao filtrar
+      if (!table.style.minWidth) table.style.minWidth = `${table.offsetWidth}px`;  // columns do not jump when filtering
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       let shown = 0;
       original.forEach((row, i) => {
@@ -621,7 +621,7 @@
     window.addEventListener("afterprint", () => input.dispatchEvent(new Event("input")));
   }
 
-  // ------------------------------------------------------------ sumário lateral
+  // ------------------------------------------------------------ side table of contents
 
   const aside = $("aside");
   const entries = $$('aside a[href^="#"]').map((a) => [a, document.getElementById(a.getAttribute("href").slice(1))])
