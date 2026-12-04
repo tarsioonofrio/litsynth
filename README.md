@@ -69,7 +69,7 @@ the Linux terminal and follow the Linux steps there. This was not tested.
 | Model subscriptions: Claude, ChatGPT and OpenCode Go | yes, by default | the three roles (one or two also work, see step 3) |
 | Elsevier (Scopus) API key | recommended | Scopus search and snowballing |
 | Institutional access (institution network or proxy) | recommended | Scopus abstracts and publisher PDFs (IEEE, ACM) |
-| Semantic Scholar and OpenAlex keys | optional | fewer rate-limit refusals |
+| OpenAlex, Semantic Scholar and IEEE keys | OpenAlex in practice; others optional | larger searches, fewer rate-limit refusals ([step 4](#4-get-the-database-keys)) |
 | GPU, model server | no | embeddings run inside the program, on the CPU |
 
 Each person uses **their own accounts and keys**. Do not copy a colleague's credentials file.
@@ -178,61 +178,126 @@ download keeps working, and you download by hand what does not arrive.
 
 ### 4. Get the database keys
 
-Each person requests their **own** keys. They do not go into git or into the chat.
+Each person requests their **own** keys. A key is like a password: **never put it in git, in an issue, in the chat or in a
+message**. You type it only in `litsynth setup`, which hides what you type.
 
-| Key | Required? | Without it |
-|---|---|---|
-| Scopus (Elsevier) | to use Scopus | no Scopus search or snowballing; the protocol is proposed with OpenAlex and arXiv only |
-| OpenAlex | in practice, yes | queries with more than 200 results fail and the database may be dropped from the search |
-| Semantic Scholar | recommended | rate-limit refusals; abstracts and citations may be missing |
+**You can start without any key** (the search then uses OpenAlex and arXiv, with limits) and add them later.
 
-arXiv needs no key. Screens and service rules change; the instructions below are from November 2026.
+| Key | Variable | Priority | How you get it | Without it |
+|---|---|---|---|---|
+| [OpenAlex](#openalex) | `OPENALEX_API_KEY` | **get it first** | free account; copy it in the settings | queries with more than 200 results fail |
+| [Scopus (Elsevier)](#scopus-elsevier) | `ELSEVIER_API_KEY` | recommended, if your institution subscribes | developer portal | no Scopus search or snowballing |
+| [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | more rate-limit refusals; abstracts and citations may be missing |
+| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | see [IEEE Xplore and ACM](#ieee-xplore-and-acm-digital-library-html-search) |
 
-#### Scopus (Elsevier)
+arXiv, Crossref, MDPI (searched through Crossref) and the ACM Digital Library need no key.
 
-The key identifies the program, but **does not give access by itself**: access comes from your institution's subscription.
-
-1. Go to [dev.elsevier.com](https://dev.elsevier.com) and choose **I want an API Key** (or **My API Key**). Log in or create an
-   account, preferably with your institutional email.
-2. Click **Create API Key**. Fill in a name (e.g. `litsynth`) and, if the form asks for a website, the institution's. Accept the
-   terms and copy the key.
-3. Use it inside the institution's network, through its VPN or through the proxy (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`;
-   `setup` asks for them).
-4. Check in a project with `litsynth doctor`.
-
-If the key works for searching but Scopus denies (401 or 403) the abstracts or the citation lists, the problem is usually access:
-check the network or the proxy and talk to the library. Elsevier may issue an *institutional token* through
-[support](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/), but litsynth **does not use it yet**.
-Details: [API authentication](https://dev.elsevier.com/tecdoc_api_authentication.html).
-
-#### Semantic Scholar
-
-1. Open [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) and use **Request an API Key**.
-2. Fill in the form. The key arrives by email; the turnaround is not stated.
-3. The initial limit is 1 request per second. Do not share the key.
+Screens, forms and limits change. The steps below were checked on the official pages in November and on 04/12/2026; when they
+differ from what you see, follow the official page.
 
 #### OpenAlex
 
 1. Create an account at [openalex.org/signup](https://openalex.org/signup).
-2. Copy the key at [openalex.org/settings/api-key](https://openalex.org/settings/api-key). It is free, with a daily quota
-   ([details](https://help.openalex.org/api/authentication/)).
+2. Confirm your e-mail through the link they send.
+3. Copy the key at **Settings → API key** ([openalex.org/settings/api-key](https://openalex.org/settings/api-key)). A new key only
+   works after the e-mail is confirmed.
 
-#### Where to put them
+The key is free. On 04/12/2026 the documentation stated a budget of US$ 1 per day, ten times the one without a key
+([authentication](https://help.openalex.org/api/authentication/)).
 
-The first run (step 5) asks for each key; later, `litsynth setup` does it again. To do it by hand, edit `~/.config/litsynth/env`
-(permission 600), one per line:
+#### Scopus (Elsevier)
+
+The key identifies the program, but **does not give access by itself**: Elsevier releases the access after checking your
+entitlement, which for academic research means a link with an institution that subscribes to Scopus.
+
+1. Go to [dev.elsevier.com](https://dev.elsevier.com) and choose **I want an API Key** (or **My API Key**). Log in or create an
+   account, preferably with your institutional e-mail.
+2. Click **Create API Key**. Fill in a name (e.g. `litsynth`) and, if the form asks for a website, the institution's. Read and
+   accept the terms, and copy the key.
+3. Use it **inside the institution's network**, through its VPN or through its proxy (`PROXY_HOST` as `host:port`, `PROXY_USER`,
+   `PROXY_PASS`; `litsynth setup` asks for them).
+4. Check in a project with `litsynth doctor`.
+
+**Limits and terms:** quotas are renewed every seven days; academic use is non-commercial only and restricts which metadata may
+be used; for text mining outside the European Union and the United Kingdom, the portal says to consult Elsevier's data support.
+
+**To ask for a larger quota or a restricted API**, write to Elsevier's
+[API support](https://service.elsevier.com/app/contact/supporthub/researchproductsapis/) with your institution, the API and the
+intended use. They ask for the key too: send it only through their support form.
+
+**Search works but abstracts or citations are denied (401/403):** it is usually access, not the key. Check the network or the
+proxy and talk to your library. litsynth does **not** use institutional tokens yet
+([authentication](https://dev.elsevier.com/tecdoc_api_authentication.html)).
+
+#### Semantic Scholar
+
+1. Open [semanticscholar.org/product/api](https://www.semanticscholar.org/product/api) and click **Request an API Key**.
+2. Fill in the form. In November 2026 it asked for: name, academic or corporate e-mail, affiliation and its website, country, type
+   of use, a description of the project (at least 50 words), the endpoints, the expected requests per day, some declarations
+   (read them and answer for yourself) and a reCAPTCHA.
+3. Wait for the key by e-mail; the turnaround is not stated. The initial limit is 1 request per second.
+
+The endpoints litsynth uses are `/paper/{id}`, `/paper/search`, `/paper/search/match`, `/paper/batch`,
+`/paper/{id}/references` and `/paper/{id}/citations`. A description to **adapt to your real project**:
+
+> I am conducting an academic literature review on [topic] at [institution]. I use an open-source research tool that looks up
+> articles by DOI, arXiv identifier or title to verify references, to fill in missing abstracts, and to follow references and
+> citations (snowballing). Use is non-commercial, with a low volume of requests that respects the rate limits.
+
+#### IEEE Xplore
+
+Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) **before** registering: use is limited to non-commercial
+research and to IEEE customers (other cases need a license), and there are restrictions on storing and distributing the content
+and on using it with AI systems. litsynth sends titles and abstracts to AI models for screening; check with your library or with
+IEEE whether your use is allowed.
+
+1. Create an account at [developer.ieee.org](https://developer.ieee.org) (**Register**) and confirm it through the link sent by e-mail.
+2. Register an application: name, description of the use, how you heard about the API, type and name of your organization, and
+   the **Metadata Search** API.
+3. Read and accept the terms, and send the form.
+4. Wait for IEEE to issue and activate the key. They do it on business days, 8 a.m. to 5 p.m. US Eastern time, and sometimes it
+   takes longer.
+
+**Limits shown in the form (04/12/2026):** 10 calls per second and 200 per day.
+
+If litsynth reports `403 ... Account Inactive`, the key exists but is **not active yet**: wait for IEEE's e-mail or look at your
+account on the portal. In the meantime, `/auto` lets you search on the website and import the results.
+
+#### Where to put the keys
+
+The easiest way: run **`litsynth setup`** in your terminal (the first run, step 5, already asks). It saves them in
+`~/.config/litsynth/env`, readable only by you.
+
+To do it by hand, edit that file, one key per line, only the ones you have:
 
 ```bash
+OPENALEX_API_KEY=paste-here
 ELSEVIER_API_KEY=paste-here
 SEMANTIC_SCHOLAR_API_KEY=paste-here
-OPENALEX_API_KEY=paste-here
+IEEE_API_KEY=paste-here
 ```
 
-Reopen `litsynth` after changing the file.
+```bash
+chmod 600 ~/.config/litsynth/env
+```
 
-> **For the agent:** do not ask for, read or display keys; do not create accounts or request keys on the person's behalf. Hand
-> over the steps above, ask them to run `litsynth setup` in their own terminal, and check the result only with `litsynth doctor`,
-> which does not show values. A missing key does not block the installation: say what stops working.
+Then close `litsynth` and open it again.
+
+#### Check that they work
+
+In a project folder:
+
+```bash
+litsynth doctor          # shows which keys are set, never their values
+litsynth doctor --deep   # also makes a real query to Scopus and Semantic Scholar
+```
+
+If a key leaks (pasted in a chat, committed to git, shown on screen to others), revoke it on the provider's site and create a new
+one.
+
+> **For the agent:** do not ask for, read or display keys; do not create accounts, accept terms or request keys on the person's
+> behalf. Hand over the steps above, ask them to run `litsynth setup` in their own terminal, and check the result only with
+> `litsynth doctor`, which does not show values. A missing key does not block the installation: say what stops working.
 
 ### 5. First run: guided preparation
 
