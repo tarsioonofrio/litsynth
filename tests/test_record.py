@@ -149,7 +149,7 @@ def test_pacote_com_manifesto_e_hashes(tmp_path, monkeypatch):
     assert sqlite3.connect(tmp_path / "aberto" / "litsynth.db").execute("SELECT count(*) FROM answers").fetchone()[0]
     with zipfile.ZipFile(package.build(con, tmp_path, "main", with_pdfs=True, say=said.append)) as z:
         assert any(n.startswith("pdfs/") for n in z.namelist())
-    with pytest.raises(SystemExit, match="não tem protocolo"):
+    with pytest.raises(SystemExit, match="has no approved protocol"):
         package.build(con, tmp_path, "outro")
 
 

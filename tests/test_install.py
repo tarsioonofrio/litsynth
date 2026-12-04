@@ -43,13 +43,13 @@ def test_papeis_conforme_o_que_ha(tmp_path):
     assert full == {"advisor": "claude:sonnet", "candidate": accounts.DEEPSEEK, "reviewer": accounts.LUNA} and not notes
     pair, notes = choose("claude", "codex")
     assert pair == {"advisor": "claude:sonnet", "candidate": accounts.LUNA, "reviewer": "claude:haiku"}
-    assert not any("enfraquece" in n for n in notes) and any("OpenCode" in n for n in notes)
+    assert not any("weakens" in n for n in notes) and any("OpenCode" in n for n in notes)
     only, notes = choose("claude")
     assert only == {"advisor": "claude:sonnet", "candidate": "claude:haiku", "reviewer": "claude:haiku"}
     assert any("não instalado" in n for n in notes)
     assert choose("codex")[0] == {"advisor": accounts.TERRA, "candidate": accounts.LUNA, "reviewer": accounts.LUNA}
     assert choose("opencode", "codex")[0]["advisor"] == accounts.LUNA  # o Terra é só para quem tem apenas o Codex
-    assert "enfraquece" in choose("codex")[1][0] and choose("opencode", "codex")[0]["reviewer"] == accounts.LUNA
+    assert "weakens" in choose("codex")[1][0] and choose("opencode", "codex")[0]["reviewer"] == accounts.LUNA
     assert choose()[0] == {}
     cfg = tomllib.loads((project.init(tmp_path / "p", models=only) / "litsynth.toml").read_text())
     assert cfg["models"]["candidate"] == "claude:haiku" and cfg["models"]["browser"] == "qwen3.8-27b"

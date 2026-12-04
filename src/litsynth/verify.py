@@ -1,8 +1,8 @@
-"""Verificação das referências em fontes independentes (Scopus e Semantic Scholar).
+"""Reference verification against independent sources (Scopus and Semantic Scholar).
 
-Para cada artigo: existe na fonte? título confere (similaridade)? ano confere (±1: preprint x versão publicada)? DOI confere?
-Status final: verified (achado em ≥1 fonte com título e ano coerentes), mismatch (achado, mas diverge) ou unverified (não achado).
-Só completa campos vazios (DOI/venue/ano) quando o título confere fortemente; nunca sobrescreve.
+For each article: does it exist in the source? does the title match (similarity)? the year (±1: preprint x published version)? the DOI?
+Final status: verified (found in ≥1 source with consistent title and year), mismatch (found, but differs) or unverified (not found).
+Only fills empty fields (DOI/venue/year) when the title matches strongly; never overwrites.
 """
 import os
 from difflib import SequenceMatcher
@@ -12,24 +12,24 @@ from .tools.search import scopus, semanticscholar
 from .tools.search.common import norm_doi, norm_title
 
 SOURCES = {"scopus": scopus.lookup, "semanticscholar": semanticscholar.lookup}
-PREFETCH = {"semanticscholar": semanticscholar.prefetch}  # consulta em lote, antes do laço
-CACHED = {"semanticscholar": semanticscholar.cached}  # o que dá para responder mesmo com a fonte desligada
+PREFETCH = {"semanticscholar": semanticscholar.prefetch}  # batch lookup, before the loop
+CACHED = {"semanticscholar": semanticscholar.cached}  # what can be answered even with the source turned off
 TITLE_OK = 0.88
-MAX_FAILURES = 3  # depois disso a fonte é desligada até a próxima execução
+MAX_FAILURES = 3  # after this the source is turned off until the next run
 
 
 def _compare(c, r: dict) -> dict:
     if not r.get("found"):
-        return {"found": 0, "title_match": 0.0, "year_ok": None, "doi_ok": None, "note": "não encontrado"}
+        return {"found": 0, "title_match": 0.0, "year_ok": None, "doi_ok": None, "note": "not found"}
     sim = SequenceMatcher(None, norm_title(c["title"]), norm_title(r["title"])).ratio()
     year_ok = None if not (c["year"] and r["year"]) else int(abs(int(c["year"]) - int(r["year"])) <= 1)
     doi_ok = None if not (c["doi"] and r["doi"]) else int(norm_doi(c["doi"]) == norm_doi(r["doi"]))
     notes = []
     if doi_ok == 0 and norm_doi(r["doi"]).startswith("10.48550/arxiv"):
-        doi_ok = None  # a fonte unifica preprint e versão publicada; DOI do arXiv não é conflito
-        notes.append("fonte devolveu o DOI do preprint arXiv (mesmo trabalho)")
+        doi_ok = None  # the source unifies preprint and published version; an arXiv DOI is not a conflict
+        notes.append("the source returned the DOI of the arXiv preprint (same work)")
     if sim < TITLE_OK:
-        notes.append(f"título diverge ({sim:.2f}): {r['title'][:80]}")
+        notes.append(f"title differs ({sim:.2f}): {r['title'][:80]}")
     if year_ok == 0:
         notes.append(f"ano diverge ({c['year']} x {r['year']})")
     if doi_ok == 0:
@@ -49,16 +49,16 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
     ph = ",".join("?" * len(statuses))
     cands = con.execute(f"SELECT * FROM candidates WHERE status IN ({ph}) ORDER BY id", list(statuses)).fetchall()
     counts = {"verified": 0, "mismatch": 0, "unverified": 0}
-    failures = {s: 0 for s in sources}  # falhas seguidas por fonte
+    failures = {s: 0 for s in sources}  # consecutive failures per source
     for s in sources:
         if s in PREFETCH:
             try:
                 n = PREFETCH[s](cands, cache_dir)
                 if n:
-                    say(f"  {s}: {n} identificadores resolvidos em lote")
-            except Exception as e:  # noqa: BLE001  (sem o lote, segue um a um)
+                    say(f"  {s}: {n} identifiers resolved in batch")
+            except Exception as e:  # noqa: BLE001  (without the batch, goes one by one)
                 obs.error("verify.prefetch", e, source=s, candidates=len(cands))
-                say(f"  {s}: consulta em lote falhou ({str(e)[:120]}); sigo um a um")
+                say(f"  {s}: batch lookup failed ({str(e)[:120]}); going one by one")
     for c in cands:
         rows = []
         for s in sources:
@@ -69,13 +69,13 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
                 failures[s] = 0
             except Exception as e:  # noqa: BLE001
                 con.execute("INSERT OR REPLACE INTO refcheck(candidate_id,source,found,note) VALUES(?,?,NULL,?)",
-                            (c["id"], s, f"erro: {type(e).__name__}: {str(e)[:150]}"))
+                            (c["id"], s, f"error: {type(e).__name__}: {str(e)[:150]}"))
                 obs.error("verify.lookup", e, source=s, candidate_id=c["id"])
-                say(f"  #{c['id']} {s}: erro: {str(e)[:150]}")
+                say(f"  #{c['id']} {s}: error: {str(e)[:150]}")
                 failures[s] += 1
                 if failures[s] == MAX_FAILURES:
                     obs.error("verify.source_off", e, source=s)
-                    say(f"  {s}: {MAX_FAILURES} falhas seguidas; deixo de consultar nesta execução ({str(e)[:120]})")
+                    say(f"  {s}: {MAX_FAILURES} consecutive failures; I stop querying it in this run ({str(e)[:120]})")
                 continue
             cmp = _compare(c, r)
             rows.append(cmp)
@@ -96,7 +96,7 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
 
 
 def status_map(con) -> dict[int, str]:
-    """Status final por candidato a partir de refcheck (para export)."""
+    """Final status per candidate from refcheck (for export)."""
     by: dict[int, list] = {}
     for r in con.execute("SELECT candidate_id, found, title_match, year_ok FROM refcheck WHERE found IS NOT NULL"):
         by.setdefault(r["candidate_id"], []).append(r)

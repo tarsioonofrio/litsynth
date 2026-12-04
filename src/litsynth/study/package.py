@@ -1,4 +1,4 @@
-"""`study package`: um zip arquivável do estudo, com banco, respostas das bases, chamadas aos modelos, saídas, manifesto e hashes."""
+"""`study package`: an archivable zip of the study, with database, database responses, model calls, outputs, manifest and hashes."""
 import hashlib
 import json
 import re
@@ -33,7 +33,7 @@ def _protocols(con, table: str, study: str) -> list[dict]:
 
 
 def _traceability(con, study: str, calls: list[dict]) -> dict:
-    """Quantas linhas apontam para as chamadas que as produziram, e se essas chamadas estão no registro."""
+    """How many rows point to the calls that produced them, and whether those calls are in the record."""
     known = {c["id"] for c in calls}
     out, missing = {}, set()
     for table in TRACED:
@@ -57,9 +57,9 @@ def _pdfs(con, root: Path) -> list[dict]:
 
 
 def _dependencies() -> dict[str, str]:
-    """Versões das bibliotecas em uso (o extrator de PDF, por exemplo, muda o texto que o modelo lê)."""
+    """Versions of the libraries in use (the PDF extractor, for example, changes the text the model reads)."""
     out = {}
-    for installed in ("litsynth", names.OLD):  # instalação feita antes da troca de nome
+    for installed in ("litsynth", names.OLD):  # installation made before the name change
         try:
             wanted = metadata.requires(installed) or []
             break
@@ -78,7 +78,7 @@ def _dependencies() -> dict[str, str]:
 
 
 def _recorded(con, root: Path, study: str) -> dict:
-    """Respostas das bases e embeddings gravados, e quantas consultas apontam para as suas respostas."""
+    """Saved database responses and embeddings, and how many queries point to their responses."""
     responses = record.read_lines(record.responses_path(root))
     linked = {}
     for table in ("query_runs", "snow_runs", "cite_runs"):
@@ -96,19 +96,19 @@ def _recorded(con, root: Path, study: str) -> dict:
 
 def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Path:
     if not con.execute("SELECT 1 FROM protocols WHERE study=?", (study,)).fetchone():
-        raise SystemExit(f"litsynth: o estudo '{study}' não tem protocolo aprovado; não há o que arquivar.")
+        raise SystemExit(f"litsynth: the study '{study}' has no approved protocol; there is nothing to archive.")
     toml = names.config(root)
     config = toml.read_text() if toml.exists() else ""
     try:
         models = tomllib.loads(config).get("models", {})
     except tomllib.TOMLDecodeError as e:
         obs.error("study.package.config", e)
-        raise SystemExit(f"litsynth: {toml} inválido: {e}") from e
+        raise SystemExit(f"litsynth: invalid {toml}: {e}") from e
     out = root / "outputs" / "packages"
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path, n = out / f"{study}-{stamp}.zip", 1
-    while path.exists():  # um pacote nunca substitui outro
+    while path.exists():  # a package never replaces another
         n += 1
         path = out / f"{study}-{stamp}-{n}.zip"
     calls = record.read_calls(root)
@@ -127,7 +127,7 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
         copy = Path(tmp) / names.database(root).name
         target = sqlite3.connect(copy)
         try:
-            con.backup(target)  # cópia consistente mesmo com o banco em uso
+            con.backup(target)  # consistent copy even with the database in use
         finally:
             target.close()
         add(copy, copy.name)
@@ -143,7 +143,7 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
         if with_pdfs:
             for r in con.execute("SELECT candidate_id, path FROM pdfs WHERE status='ok'"):
                 p = Path(r["path"]) if Path(r["path"]).is_absolute() else root / r["path"]
-                # o HTML do arXiv ao lado do PDF é o texto que os modelos leram
+                # the arXiv HTML beside the PDF is the text the models read
                 for q in (p, p.with_suffix(".html"), p.with_suffix(".nohtml")):
                     if q.is_file():
                         add(q, f"pdfs/{r['candidate_id']}/{q.name}")
@@ -172,16 +172,16 @@ def build(con, root: Path, study: str, with_pdfs: bool = False, say=print) -> Pa
     obs.event("study_package", path=str(path), files=len(sums), calls=len(calls), sha256=record.sha256(path))
     missing = manifest["traceability"]["calls_referenced_but_not_recorded"]
     changed = [x["candidate_id"] for x in pdfs if x["unchanged"] is False or not x["present"]]
-    say(f"  {len(sums)} arquivos, {len(calls)} chamadas a modelos, {manifest['database_responses']['total']} respostas das bases")
+    say(f"  {len(sums)} files, {len(calls)} model calls, {manifest['database_responses']['total']} database responses")
     old = [t for t, v in manifest["database_responses"]["runs"].items() if v["linked_to_responses"] < v["rows"]]
     if old:
-        say(f"  AVISO: há consultas sem a resposta gravada ({', '.join(old)}): feitas com uma versão anterior")
+        say(f"  WARNING: there are queries without the saved response ({', '.join(old)}): made with an earlier version")
     if not calls:
-        say("  AVISO: não há chamadas registradas (estudo feito com uma versão anterior); o pacote não traz prompts nem respostas")
+        say("  WARNING: there are no recorded calls (study made with an earlier version); the package brings no prompts or responses")
     if missing:
-        say(f"  AVISO: {len(missing)} chamadas citadas no banco não estão no registro")
+        say(f"  WARNING: {len(missing)} calls cited in the database are not in the record")
     if changed:
-        say(f"  AVISO: PDFs ausentes ou alterados desde o download (ids): {changed[:20]}")
-    say(f"  SHA-256 do pacote (guarde à parte): {record.sha256(path)}")
-    say("  Contém o banco inteiro do projeto, o chat, trechos dos artigos e respostas das bases: confira licenças antes de compartilhar.")
+        say(f"  WARNING: PDFs missing or changed since the download (ids): {changed[:20]}")
+    say(f"  SHA-256 of the package (keep it separately): {record.sha256(path)}")
+    say("  It contains the whole project database, the chat, excerpts of the articles and database responses: check licenses before sharing.")
     return path

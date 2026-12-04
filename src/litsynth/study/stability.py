@@ -1,7 +1,7 @@
-"""`study stability FASE`: repete uma amostra com os modelos e mede quanto as respostas mudam.
+"""`study stability PHASE`: repeats a sample with the models and measures how much the answers change.
 
-Roda o mesmo código da etapa numa cópia do banco em que as respostas da amostra foram apagadas; o estudo não é alterado.
-As repetições ficam na tabela `stability` (e as chamadas no registro). Mede estabilidade, não acerto.
+Runs the same code as the step on a copy of the database in which the sample's answers were erased; the study is not changed.
+The repetitions are kept in the `stability` table (and the calls in the record). It measures stability, not correctness.
 """
 import json
 import random
@@ -38,7 +38,7 @@ def _version(con, study: str, p: Protocol, phase: str) -> str:
 
 
 def values(con, study: str, phase: str, version: str, ids: set[int]) -> dict[tuple, tuple]:
-    """{(artigo, item, papel): (valor, citação conferida, modelo, chamadas)} das respostas atuais."""
+    """{(article, item, role): (value, quote checked, model, calls)} of the current answers."""
     out: dict[tuple, tuple] = {}
     if phase in screen.PHASES:
         for cid, by in screen.decisions(con, study, phase, version).items():
@@ -51,7 +51,7 @@ def values(con, study: str, phase: str, version: str, ids: set[int]) -> dict[tup
         for cid, rows in answers.load(con, study, phase, version, role).items():
             if cid in ids:
                 for item, a in sorted(rows.items()):
-                    # na classificação a unidade é a faceta: o conjunto de categorias escolhidas
+                    # in classification the unit is the facet: the set of chosen categories
                     unit = item.split(":", 1)[0] if phase == "classification" else item
                     grouped.setdefault((cid, unit, role), []).append(a)
     for key, rows in grouped.items():
@@ -61,7 +61,7 @@ def values(con, study: str, phase: str, version: str, ids: set[int]) -> dict[tup
 
 
 def _complete(con, study: str, p: Protocol, phase: str, version: str) -> list[int]:
-    """Os artigos da etapa; falha se ela não terminou (a repetição julgaria também os que faltam)."""
+    """The articles of the step; fails if it is not finished (the repetition would also judge the missing ones)."""
     if phase in screen.PHASES:
         ids = [r["id"] for r in screen.eligible(con, study, phase, p)]
         d = screen.decisions(con, study, phase, version)
@@ -73,7 +73,7 @@ def _complete(con, study: str, p: Protocol, phase: str, version: str) -> list[in
         have = answers.load(con, study, phase, version)
         done = [c for c in ids if c in have]
     if not ids or len(done) < len(ids):
-        raise SystemExit(f"litsynth: termine a etapa '{phase}' antes de medir a estabilidade ({len(done)} de {len(ids)} artigos).")
+        raise SystemExit(f"litsynth: finish the step '{phase}' before measuring stability ({len(done)} of {len(ids)} articles).")
     return ids
 
 
@@ -99,14 +99,14 @@ def _again(con, study: str, p: Protocol, models: dict, phase: str, version: str,
 def run(con, root: Path, study: str, p: Protocol, models: dict, phase: str, runs: int = 2, sample: int = 20, say=print,
         workers: int = screen.WORKERS) -> Path:
     if runs < 1 or sample < 1:
-        raise SystemExit("litsynth: --runs e --sample precisam ser positivos.")
+        raise SystemExit("litsynth: --runs and --sample must be positive.")
     version = _version(con, study, p, phase)
     ids = _complete(con, study, p, phase, version)
     chosen = sorted(random.Random(p.seed).sample(ids, min(sample, len(ids))))
     experiment = time.strftime("%Y-%m-%d %H:%M:%S")
     while con.execute("SELECT 1 FROM stability WHERE study=? AND experiment=?", (study, experiment)).fetchone():
         experiment += "+"
-    say(f"  estabilidade de '{phase}': {len(chosen)} artigos, {runs} repetições com os modelos (as chamadas têm custo)")
+    say(f"  stability of '{phase}': {len(chosen)} articles, {runs} repetitions with the models (the calls have a cost)")
 
     def keep(rep: int, got: dict) -> None:
         con.executemany(
@@ -118,7 +118,7 @@ def run(con, root: Path, study: str, p: Protocol, models: dict, phase: str, runs
     keep(0, values(con, study, phase, version, set(chosen)))
     with tempfile.TemporaryDirectory(prefix="litsynth-stability-") as tmp:
         for rep in range(1, runs + 1):
-            say(f"  repetição {rep} de {runs}")
+            say(f"  repetition {rep} of {runs}")
             copy = copy_database(con, Path(tmp) / f"{rep}.db")
             try:
                 _again(copy, study, p, models, phase, version, chosen, workers, say)
@@ -129,7 +129,7 @@ def run(con, root: Path, study: str, p: Protocol, models: dict, phase: str, runs
 
 
 def summarize(rows: list) -> dict:
-    """Por papel: unidades comparáveis, iguais em todas as execuções, concordância média entre pares e as que mudaram."""
+    """Per role: comparable units, equal in all runs, mean pairwise agreement and the ones that changed."""
     reps = sorted({r["rep"] for r in rows})
     units: dict[tuple, dict[int, str]] = {}
     for r in rows:
@@ -137,7 +137,7 @@ def summarize(rows: list) -> dict:
     out: dict[str, dict] = {}
     for (role, cid, item), by in sorted(units.items()):
         s = out.setdefault(role, {"units": 0, "same": 0, "agree": 0, "pairs": 0, "missing": 0, "changed": []})
-        if len(by) < len(reps):  # sem resposta em alguma execução (falha, ou desempate que só houve numa delas)
+        if len(by) < len(reps):  # no answer in some run (failure, or a tie-break that happened in only one of them)
             s["missing"] += 1
         if len(by) < 2:
             continue
@@ -153,7 +153,7 @@ def summarize(rows: list) -> dict:
 
 
 def report(con, root: Path, study: str) -> Path:
-    """Resultado da última medição de cada etapa."""
+    """Result of the last measurement of each step."""
     L = [f"# Stability of the model answers: {study}", "",
          "A sample of papers was judged again with the same step of the tool. Run 0 is the answer stored in the study. This "
          "measures how much repeated model calls change the result, **not** whether the answers are right.", ""]

@@ -59,7 +59,7 @@ def test_bundle_is_self_contained_and_leaks_nothing(proj):
         path = debugbundle.build(proj, cfg, exc=e)
     text = path.read_text()
     assert SECRET not in text and "p4ssw0rd-hunter2" not in text
-    for marker in ("## 1. Contexto", "## 2. Exceção", "## 3. Doctor", "## 5. Banco de dados", "## 8. Eventos de erro", "Traceback", "fetch.direct"):
+    for marker in ("## 1. Context", "## 2. Exception", "## 3. Doctor", "## 5. Database", "## 8. Error events", "Traceback", "fetch.direct"):
         assert marker in text
     assert oct(path.stat().st_mode)[-3:] == "600"
 

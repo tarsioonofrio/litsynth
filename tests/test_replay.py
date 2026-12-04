@@ -259,7 +259,7 @@ def test_estabilidade_mede_sem_alterar_o_estudo(world):
     assert "## title" in text and "## classification" in text and "(100%) | 100%" in text
     assert con.execute("SELECT count(*) FROM stability WHERE rep=1 AND calls IS NOT NULL").fetchone()[0]
     con.execute("DELETE FROM answers WHERE kind='quality'")
-    with pytest.raises(SystemExit, match="termine a etapa"):
+    with pytest.raises(SystemExit, match="finish the step"):
         stability.run(con, root, "main", p, MODELS, "quality", 1, 1, quiet)
 
 
