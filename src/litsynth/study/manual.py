@@ -26,7 +26,7 @@ HOW = {
     "ieee": ["On the results page, use Export (or Download) and take all the results, as CSV, or citations with abstract in "
              "BibTeX or RIS.",
              "If the site exports only part at a time, export each part: all the files are read together."],
-    "acm": ["On the results page, select the results, then Export Citations, in BibTeX.",
+    "acm": ["On the results page, select the results, then Export Citations, in BibTeX (a .bib file; not the RSS button).",
             "The site exports one page at a time: set 50 results per page and export every page."],
 }
 
@@ -114,7 +114,8 @@ def _bibtex(text: str) -> list[dict]:
     start, name = re.compile(r"@\s*(\w+)\s*\{"), re.compile(r"[\s,]*([\w:.-]+)\s*=\s*")
     while m := start.search(text, pos):
         pos = m.end()
-        if m[1].lower() in ("comment", "preamble", "string"):
+        kind = m[1].lower()
+        if kind in ("comment", "preamble", "string"):
             continue
         comma = text.find(",", pos)
         if comma < 0:
@@ -129,7 +130,7 @@ def _bibtex(text: str) -> list[dict]:
             authors.append(f"{first.strip()} {last.strip()}".strip())
         out.append({"title": fields.get("title", ""), "authors": "; ".join(a for a in authors if a), "year": fields.get("year"),
                     "venue": fields.get("journal") or fields.get("booktitle") or "", "doi": fields.get("doi"),
-                    "abstract": fields.get("abstract", "")})
+                    "abstract": fields.get("abstract", ""), "volume": kind == "proceedings"})
     return out
 
 
@@ -174,6 +175,9 @@ def parse(content: bytes, source: str) -> list[dict]:
         found = _ris(text)
     elif re.search(r"(?m)^\s*@\s*\w+\s*\{", text):
         found = _bibtex(text)
+    elif re.search(r"<(rdf:RDF|rss|feed)[\s>]", text[:2000]):
+        raise ValueError("this is the RSS feed of the search, which has no abstracts and few authors; export the citations instead "
+                         "(ACM: select the results, Export Citations, BibTeX)")
     elif text.lstrip().startswith("<"):
         raise ValueError("this is a web page, not an export of results")
     else:
@@ -220,17 +224,25 @@ def read(paths: list[Path], source: str) -> tuple[list[dict], list[tuple[Path, b
 
 # ---------------------------------------------------------------- study
 
+def articles(items: list[dict]) -> list[dict]:
+    """Without the entries for whole proceedings volumes (@proceedings: the book of a conference, not a study). They count
+    in the comparison with the total of the website, and are not imported."""
+    return [it for it in items if not it.get("volume")]
+
 def save(con, study: str, p, q, items: list[dict], files: list[tuple[Path, bytes]], total: int) -> int:
     """Records one manual search as a run of the query: files, records, hits. `total` is what the website showed. Returns new records."""
-    kept = items[:p.pilot] if p.pilot else items
+    kept = articles(items)
+    volumes = len(items) - len(kept)
+    kept = kept[:p.pilot] if p.pilot else kept
     with record.collect_responses() as got:
         for path, content in files:
             reply = SimpleNamespace(content=content, headers={"content-type": "text/plain"}, status_code=200)
             record.response(q.source, "FILE", path.name, {"original_sha256": hashlib.sha256(content).hexdigest()}, None, reply)
     ids: list[int] = []
     new, _ = add_candidates(con, kept, ids)
-    run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses) VALUES(?,?,?,?,?,1,?,?)",
-                      (study, q.source, q.query, total, len(kept), p.pilot, record.dumped(got))).lastrowid
+    run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,note) VALUES(?,?,?,?,?,1,?,?,?)",
+                      (study, q.source, q.query, total, len(kept), p.pilot, record.dumped(got),
+                       json.dumps({"volumes": volumes}) if volumes else None)).lastrowid
     con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
     con.commit()
     obs.event("manual_search_imported", source=q.source, total=total, retrieved=len(kept), files=len(files), new=new)
@@ -245,7 +257,7 @@ def recorded(root: Path, source: str, ids: list[str], pilot: int = 0) -> list[di
         if i not in saved:
             raise record.ReplayMiss(f"export file {i} is not in the record")
         items += parse(gzip.decompress(record.body_path(root, saved[i]["sha256"]).read_bytes()), source)
-    items = _unique(items)
+    items = articles(_unique(items))
     return items[:pilot] if pilot else items
 
 
@@ -263,8 +275,10 @@ def limitations(con, study: str, queries: list) -> list[str]:
             out.append(f"- {NAMES[q.source]} was searched through its Metadata API ({r['ts'][:10]}). Study packages leave those "
                        "responses out (IEEE API terms), so a replay from a package cannot check this search.")
             continue
-        gap = (f" The count shown by the website and the records imported differ ({r['total']} and {r['retrieved']})."
-               if r["total"] != r["retrieved"] and not r["pilot"] else "")
+        volumes = json.loads(r["note"]).get("volumes", 0) if r["note"] else 0
+        gap = (f" {volumes} entries for whole proceedings volumes (not studies) were left out." if volumes else "") + (
+            f" The count shown by the website and the entries in the files differ ({r['total']} and {r['retrieved'] + volumes})."
+            if r["total"] != r["retrieved"] + volumes and not r["pilot"] else "")
         out.append(f"- {NAMES[q.source]} was searched by a person on its website; the exported results were imported on {r['ts'][:10]} "
                    f"({r['retrieved']} records; the files are kept in the study record). The tool cannot verify the query and filters "
                    f"used on the website, and cannot repeat this search by itself.{gap}")

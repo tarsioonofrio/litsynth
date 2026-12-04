@@ -172,7 +172,9 @@ def import_export(con, study: str, p, args: list[str], total: int, force: bool) 
         raise SystemExit(f"litsynth: nothing imported: {len(items)} records read from {len(files)} files; give --total with the number "
                          "the website showed. If it differs, export what is missing, or repeat with --force (the report declares it).")
     new = manual.save(con, study, p, q, items, files, total)
-    return f"{manual.NAMES[source]}: {len(items)} records imported, {new} new. Query: {q.query}"
+    kept = len(manual.articles(items))
+    volumes = f" ({len(items) - kept} proceedings volumes left out)" if kept < len(items) else ""
+    return f"{manual.NAMES[source]}: {kept} records imported{volumes}, {new} new. Query: {q.query}"
 
 
 def run(con, root: Path, cfg: dict, argv: list[str], request: str = "", say=print) -> None:

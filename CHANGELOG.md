@@ -4,6 +4,7 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- Manual import: whole proceedings volumes (`@proceedings`) are left out and declared; an RSS feed is refused with an explanation.
 - **IEEE Xplore through its API** when `IEEE_API_KEY` is set (otherwise by hand on the website; also offered when the API refuses). Read IEEE's API terms. Study packages leave the raw IEEE responses out.
 - Fixed: the plan screen did not list the Crossref and MDPI queries.
 - **Crossref and MDPI as databases, on request** (no key; MDPI through Crossref). Crossref has no boolean search: one search per combination of terms, the most relevant works are examined (`crossref_top`) and the query is applied by the program to title and abstract; the reports declare that it is not exhaustive.

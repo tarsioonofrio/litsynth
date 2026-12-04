@@ -31,6 +31,8 @@ def test_the_three_formats():
     assert (c["title"], c["year"], c["doi"], c["venue"]) == ("Third paper", 2022, "10.1109/3", "IEEE Access")
     d = manual.parse(RIS.encode(), "ieee")[0]
     assert (d["authors"], d["year"], d["abstract"]) == ("Richard Roe", 2021, "Long abstract")
+    with pytest.raises(ValueError, match="RSS feed"):
+        manual.parse(b'<?xml version="1.0"?>\n<rdf:RDF xmlns="http://purl.org/rss/1.0/"><item/></rdf:RDF>', "acm")
     for bad in (b"<!DOCTYPE html><p>blocked", b"a,b\n1,2\n", b"@article{k, title={cut"):
         with pytest.raises(ValueError):
             manual.parse(bad, "acm")
@@ -143,3 +145,21 @@ def test_auto_stops_for_the_person_and_goes_on(tmp_path, monkeypatch):
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
     assert "not in this estimate" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
+
+
+def test_proceedings_volumes_count_for_the_total_and_are_left_out(tmp_path):
+    p = make(methods=["mapping"], human_check=False, queries=[{"source": "acm", "query": "softmax"}])
+    con = setup(tmp_path, p)
+    obs.init(tmp_path, "test")
+    p = protocol.require(con, "main")
+    f = tmp_path / "acm.bib"
+    f.write_text(BIB + "@proceedings{v, title = {CF: Proceedings of X}, year = {2024}, abstract = {All the papers.}}\n")
+    said = commands.import_export(con, "main", p, ["acm", str(f)], 3, False)
+    assert "2 records imported (1 proceedings volumes left out)" in said
+    run, = search.runs(con, "main", p)
+    assert (run["total"], run["retrieved"]) == (3, 2) and manual.was_manual(run)
+    assert not con.execute("SELECT 1 FROM candidates WHERE title LIKE '%Proceedings of X'").fetchone()
+    line = "\n".join(protocol.amendments(con, "main"))
+    assert "1 entries for whole proceedings volumes" in line and "differ" not in line
+    ids = [x["id"] for x in record.read_lines(record.responses_path(tmp_path))]
+    assert len(manual.recorded(tmp_path, "acm", ids)) == 2

@@ -592,7 +592,8 @@ records the files.
   records are screened and read, and the reports are written again.
 - **At the search stage** `/auto` shows the link with the query (and opens it in your browser, when there is one), you export the
   results into the folder it indicates (`exports/<study>/...`), press Enter and type the number of results the site showed.
-- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX;
+- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and
+declared);
   it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
   the ACM link searches all fields, and the site does not show more than the first 2000 results.
 - **Without the guide:** `study import ieee|acm FILES-or-FOLDER --total N`.

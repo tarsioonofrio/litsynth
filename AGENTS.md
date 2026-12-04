@@ -127,7 +127,9 @@
 - IEEE Xplore and ACM (user request, 04/12/2026: search them without an API; `study/manual.py`): searched by the person on the
   website and imported from the exported files. Their terms forbid robots: never fetch, scrape or drive these sites for search.
   They enter a plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`; reports declare the manual search.
-  Links and export steps were not verified on the live sites on that date.
+  Checked with the user's downloads on 04/12/2026: the IEEE link and its CSV export (4 records, all with DOI and abstract) and the
+  ACM link, years included. ACM BibTeX export (17 entries: 6 articles, all with authors, DOI and abstract, and 11
+  `@proceedings` volumes, which are left out). The RSS feed is refused (user decision on that date: not to use it).
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise by hand
   (`manual.by_hand`). Keep the raw IEEE responses out of study packages, and the key out of URLs in messages. Not yet run against the

@@ -1277,8 +1277,11 @@ class Guide:
             if not items:
                 self.say("  No result read yet." + ("" if problems else f" Put .bib, .ris or .csv files in {where}."))
                 continue
-            bare = sum(not it["abstract"].strip() for it in items)
-            self.say(f"  Read {len(items)} records from {len(files)} file(s)" + (f"; {bare} without abstract (I look for them by DOI)." if bare else "."))
+            kept = manual.articles(items)
+            bare = sum(not it["abstract"].strip() for it in kept)
+            self.say(f"  Read {len(items)} entries from {len(files)} file(s)"
+                     + (f"; {len(items) - len(kept)} are whole proceedings volumes, which I leave out" if len(kept) < len(items) else "")
+                     + (f"; {bare} without abstract (I look for them by DOI)." if bare else "."))
             if problems:
                 self.say("  Fix or remove the files above and press Enter again.")
                 continue
@@ -1292,7 +1295,7 @@ class Guide:
                             ).strip().lower() not in ("accept", "aceitar"):
                     continue
             new = manual.save(self.con, study, p, q, items, files, int(total))
-            self.say(f"  {name}: {len(items)} records imported, {new} new.")
+            self.say(f"  {name}: {len(kept)} records imported, {new} new.")
             return True
 
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
