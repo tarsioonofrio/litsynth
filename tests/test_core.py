@@ -12,7 +12,7 @@ def test_quote_accepts_hyphenation_and_rejects_fabrication():
     pages = ["We propose a 16-bit fixed-point softmax unit imple-\nmented in 28 nm CMOS at 1 GHz.", "x"]
     assert quote_in_pdf("a 16-bit fixed-point softmax unit implemented in 28 nm CMOS", pages, 1) == 1
     assert quote_in_pdf("an 8-bit floating softmax unit implemented in 7 nm technology", pages, 1) is None
-    assert quote_in_pdf("curta", pages, 1) is None  # citação curta demais não vale como evidência
+    assert quote_in_pdf("curta", pages, 1) is None  # a quote that is too short does not count as evidence
 
 
 def test_skeleton_is_example_not_schema():

@@ -1,4 +1,4 @@
-"""/auto: um comando conduz o estudo inteiro, pausa, retoma e pede só as decisões."""
+"""/auto: one command conducts the whole study, pauses, resumes and asks only for the decisions."""
 import json
 
 import pytest
@@ -9,13 +9,13 @@ from test_methods import SENT, add_pdfs, make, screening, setup
 
 
 class User:
-    """Responde pelo tipo de pergunta; `stop_at` simula a pausa na n-ésima conferência."""
+    """Answers by the kind of question; `stop_at` simulates a pause at the n-th check."""
 
     def __init__(self, stop_at=None, wrong=False):
         self.asked, self.stop_at, self.wrong, self.samples = [], stop_at, wrong, 0
 
     def __call__(self, prompt):
-        assert len(self.asked) < 200, "o guia está repetindo a mesma pergunta"
+        assert len(self.asked) < 200, "the guide is repeating the same question"
         self.asked.append(prompt)
         if "article be included" in prompt or "answer correct" in prompt:
             self.samples += 1
@@ -61,11 +61,11 @@ def world(tmp_path, monkeypatch, p):
     monkeypatch.setattr(mapping, "chat_model", mapper)
 
 
-def test_um_comando_do_protocolo_ao_relatorio(tmp_path, monkeypatch):
+def test_one_command_from_protocol_to_report(tmp_path, monkeypatch):
     p = make(methods=["mapping", "snowballing"])
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
-    con.execute("DELETE FROM protocols")  # ainda por aprovar
+    con.execute("DELETE FROM protocols")  # still to be approved
     cfg = CFG
     said: list[str] = []
     first = User(stop_at=1)
@@ -80,10 +80,10 @@ def test_um_comando_do_protocolo_ao_relatorio(tmp_path, monkeypatch):
     assert user.samples >= 3 and not list((tmp_path / "outputs" / "main").glob("sample_*.csv"))
     n = len(user.asked)
     guide.run(con, tmp_path, cfg, ask=user, say=said.append)
-    assert len(user.asked) == n  # concluído: não pergunta mais nada
+    assert len(user.asked) == n  # finished: asks nothing else
 
 
-def test_amostra_reprovada_pode_seguir_e_fica_registrada(tmp_path, monkeypatch):
+def test_failed_sample_may_proceed_and_is_recorded(tmp_path, monkeypatch):
     p = make(methods=["mapping", "snowballing"])
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
@@ -93,7 +93,7 @@ def test_amostra_reprovada_pode_seguir_e_fica_registrada(tmp_path, monkeypatch):
     assert guide.forced(con, "main") and "FAILED" in (tmp_path / "outputs" / "main" / "flow.md").read_text()
 
 
-def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
+def test_new_study_and_stage_that_does_not_advance(tmp_path, monkeypatch):
     p = make(methods=["mapping", "snowballing"])
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
@@ -114,7 +114,7 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
 
     monkeypatch.setattr(screen, "chat_model", broken)
     monkeypatch.setattr(recovery, "chat_model", broken)
-    # pedido, aprovação, início da busca (estimativa), confirmação da triagem, pausa na falha
+    # request, approval, start of the search (estimate), screening confirmation, pause on failure
     replies = iter(["minha pergunta; não pode faltar: Seed paper about softmax units", "a", "", "", "p"])
     said: list[str] = []
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
@@ -123,7 +123,7 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
     assert "trying again once" in text and "did not finish" in text and said[-1] == guide.RESUME
 
 
-def test_mudanca_no_protocolo_pede_motivo(tmp_path, monkeypatch):
+def test_protocol_change_asks_reason(tmp_path, monkeypatch):
     p = make(methods=["mapping", "snowballing"])
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
@@ -136,7 +136,7 @@ def test_mudanca_no_protocolo_pede_motivo(tmp_path, monkeypatch):
 
 
 def _many(tmp_path, monkeypatch, **kw):
-    """Estudo triado por título com mais artigos do que o limite do protocolo."""
+    """Study screened by title with more articles than the protocol limit."""
     p = make(methods=["mapping"], known_papers=[], human_check=False, checkpoint=2,
              queries=[{"source": "openalex", "query": '"softmax"'}], **kw)
     world(tmp_path, monkeypatch, p)
@@ -156,17 +156,17 @@ def _many(tmp_path, monkeypatch, **kw):
     return p, con
 
 
-def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, monkeypatch):
+def test_large_volume_stops_and_cuts_by_year_without_rescreening(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     assert guide.state(con, tmp_path, "main") == ("checkpoint", "4")
     said: list[str] = []
 
     def nobody(prompt):
-        if "Where to go?" in prompt:  # o resultado da busca vem antes; segue até a parada de volume
+        if "Where to go?" in prompt:  # the search result comes first; goes on to the volume stop
             return ""
         raise EOFError
 
-    guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # sem ninguém para responder: pausa, não segue
+    guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # nobody to answer: pauses, does not go on
     assert said[-1] == guide.RESUME and not con.execute("SELECT 1 FROM pdfs").fetchone()
     assert any("from 2025 on: 2" in x for x in said) and any("What is missing" in x for x in said)
     replies = iter(["a", "2025"])
@@ -180,7 +180,7 @@ def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, mo
     assert guide.state(con, tmp_path, "main") == ("fetch", None)
 
 
-def test_volume_aceito_nao_pergunta_de_novo_e_criterio_novo_volta_para_aprovacao(tmp_path, monkeypatch):
+def test_accepted_volume_not_asked_again_and_new_criterion_returns_to_approval(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "s", say=lambda *a: None)
     g.step("main", "checkpoint", "4")
@@ -199,11 +199,11 @@ def test_volume_aceito_nao_pergunta_de_novo_e_criterio_novo_volta_para_aprovacao
     g.step("main", "checkpoint", "4")
     assert guide.state(con, tmp_path, "main") == ("approve", "changed") and g.changes[-1].startswith(protocol.POST_HOC)
     draft = json.loads((tmp_path / "outputs" / "main" / "protocol.json").read_text())
-    assert draft["checkpoint"] == 2  # o ajuste do Advisor não mexe nos limites
+    assert draft["checkpoint"] == 2  # the Advisor adjustment does not touch the limits
     assert guide.oversize(con, "main", p.model_copy(update={"checkpoint": 0})) is None
 
 
-def test_advisor_recomenda_o_tamanho_da_redacao_e_a_pessoa_decide(tmp_path, monkeypatch):
+def test_advisor_recommends_writing_size_and_person_decides(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     p = p.model_copy(update={"methods": ["review"]})
     (tmp_path / "outputs" / "main" / "protocol.json").write_text(p.model_dump_json())

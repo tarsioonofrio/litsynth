@@ -1,4 +1,4 @@
-"""Estudo inteiro com bases e modelos falsos na fronteira da rede: registro, evidência, PRISMA, repetição e estabilidade."""
+"""Whole study with fake databases and models at the network boundary: record, evidence, PRISMA, replay and stability."""
 import json
 import os
 import re
@@ -33,7 +33,7 @@ def add_pdfs(con, folder, ids):
         d = pymupdf.open()
         page = d.new_page()
         page.insert_text((40, 60), SENT)
-        for k in range(3):  # texto suficiente para virar um trecho indexado
+        for k in range(3):  # enough text to become an indexed excerpt
             page.insert_text((40, 90 + 20 * k), f"Further details of experiment {k} on paper {i} with the softmax unit.")
         d.save(pdf)
         con.execute("INSERT OR REPLACE INTO pdfs(candidate_id,path,status,source,sha256) VALUES(?,?,'ok','x',?)",
@@ -42,7 +42,7 @@ def add_pdfs(con, folder, ids):
 
 
 def database(method, url, **kw):
-    """OpenAlex (busca) e Semantic Scholar (snowballing)."""
+    """OpenAlex (search) and Semantic Scholar (snowballing)."""
     params = kw.get("params") or {}
     if "openalex" in url:
         assert params.get("api_key") == "segredo-openalex"
@@ -145,13 +145,13 @@ def world(tmp_path, monkeypatch):
     slr.extract(con, "main", p, MODELS, quiet)
     mapping.report(con, tmp_path, "main", p, MODELS, quiet)
     slr.report(con, tmp_path, "main", p, {"models": CFG}, quiet)
-    mapping.report(con, tmp_path, "main", p, MODELS, quiet)  # flow e evidence refletem o estado final
+    mapping.report(con, tmp_path, "main", p, MODELS, quiet)  # flow and evidence reflect the final state
     slr.report(con, tmp_path, "main", p, {"models": CFG}, quiet)
     return tmp_path, con, p, state
 
 
 def rows(path):
-    """Contagens da tabela de resumo do replay.md: {rótulo: (iguais, diferentes, não verificáveis)}."""
+    """Counts of the summary table of replay.md: {label: (same, different, not verifiable)}."""
     out = {}
     for stage, label in replay.LABEL.items():
         m = re.search(rf"^\| {re.escape(label)} \| (\S+) \| (\S+) \| (\S+) \|$", path.read_text(), re.M)
@@ -159,7 +159,7 @@ def rows(path):
     return out
 
 
-def test_respostas_das_bases_ficam_gravadas_sem_segredos_e_ligadas(world):
+def test_database_responses_recorded_without_secrets_and_linked(world):
     root, con, p, _ = world
     entries = record.read_lines(record.responses_path(root))
     assert {x["source"] for x in entries} == {"openalex", "semanticscholar"}
@@ -173,12 +173,12 @@ def test_respostas_das_bases_ficam_gravadas_sem_segredos_e_ligadas(world):
     first = len(entries)
     p2 = p.model_copy(update={"queries": p.queries})
     con.execute("DELETE FROM query_runs")
-    search.run_queries(con, root / "cache", "main", p2, quiet)  # veio do cache: a linha aponta para a resposta original
+    search.run_queries(con, root / "cache", "main", p2, quiet)  # came from the cache: the row points to the original answer
     again = json.loads(con.execute("SELECT responses FROM query_runs").fetchone()[0])
     assert again and len(record.read_lines(record.responses_path(root))) == first
 
 
-def test_numeros_ligam_a_evidencia_e_prisma(world):
+def test_numbers_link_to_evidence_and_prisma(world):
     root, con, p, _ = world
     out = protocol.folder(root, "main")
     page = (out / "evidence.html").read_text()
@@ -189,7 +189,7 @@ def test_numeros_ligam_a_evidencia_e_prisma(world):
         assert found, name
         linked |= found
     assert linked <= anchors, linked - anchors
-    assert "r\\|\\*" in (out / "evidence.md").read_text() and "r|*" in page  # texto de artigo não vira marcação
+    assert "r\\|\\*" in (out / "evidence.md").read_text() and "r|*" in page  # article text does not become markup
     assert 'href="evidence.html#c0-0"' in (out / "mapping.html").read_text() or 'href="evidence.html#c0-1"' in (out / "mapping.html").read_text()
     text = (out / "prisma.md").read_text()
     assert all(f"| {i} | " in text for i in ("1", "7", "16a", "27")) and '"softmax" AND "hardware"' in text
@@ -198,7 +198,7 @@ def test_numeros_ligam_a_evidencia_e_prisma(world):
     assert '<h2 id="x-1">T</h2>' in render("## T {#x-1}", out)
 
 
-def test_repeticao_do_projeto_e_do_pacote(world):
+def test_replay_of_project_and_package(world):
     root, con, p, state = world
     calls = state["calls"]
     before = {f.name: f.read_bytes() for f in protocol.folder(root, "main").glob("*.md")}
@@ -223,10 +223,10 @@ def test_repeticao_do_projeto_e_do_pacote(world):
     assert got["reports"][0] > 5
 
     got = rows(replay.run(con, root, "main", package.build(con, root, "main", say=quiet), quiet).with_suffix(".md"))
-    assert got["answers"][2] > 0 and got["texts"][2] > 0 and got["search"][1:] == (0, 0)  # sem PDFs não dá para conferir
+    assert got["answers"][2] > 0 and got["texts"][2] > 0 and got["search"][1:] == (0, 0)  # without PDFs it cannot be checked
 
 
-def test_repeticao_aponta_o_que_foi_alterado(world):
+def test_replay_points_out_changes(world):
     root, con, p, _ = world
     bundle = package.build(con, root, "main", say=quiet)
     con.execute("UPDATE decisions SET decision='exclude' WHERE phase='title' AND role='A' AND decision='include'")
@@ -245,11 +245,11 @@ def test_repeticao_aponta_o_que_foi_alterado(world):
         replay.run(con, root, "outro", bundle, quiet)
 
 
-def test_estabilidade_mede_sem_alterar_o_estudo(world):
+def test_stability_measures_without_altering_the_study(world):
     root, con, p, state = world
     dump = lambda: [tuple(r) for r in con.execute("SELECT * FROM answers ORDER BY kind, candidate_id, item, role")]  # noqa: E731
     before = dump()
-    state["category"] = "lookup"  # o modelo "muda de ideia" nas repetições
+    state["category"] = "lookup"  # the model "changes its mind" in the repetitions
     path = stability.run(con, root, "main", p, MODELS, "classification", 2, 1, quiet)
     assert dump() == before
     text = path.read_text()
@@ -263,25 +263,25 @@ def test_estabilidade_mede_sem_alterar_o_estudo(world):
         stability.run(con, root, "main", p, MODELS, "quality", 1, 1, quiet)
 
 
-def test_repeticoes_da_estabilidade_nao_confundem_a_conferencia(world):
+def test_stability_repetitions_do_not_confuse_the_check(world):
     root, con, p, state = world
     state["category"] = "lookup"
-    stability.run(con, root, "main", p, MODELS, "classification", 1, 50, quiet)  # mesmos prompts, respostas diferentes
+    stability.run(con, root, "main", p, MODELS, "classification", 1, 50, quiet)  # same prompts, different answers
     got = rows(replay.run(con, root, "main", None, quiet).with_suffix(".md"))
     assert got["answers"][1] == 0 and got["answers"][0] > 0
 
 
-def test_comandos():
+def test_commands():
     assert commands.parser().parse_args(["stability", "title", "--runs", "3", "--sample", "5"]).runs == 3
     assert commands.parser().parse_args(["replay", "x.zip"]).args == ["x.zip"]
 
 
-def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkeypatch):
+def test_writing_discusses_the_best_and_keeps_all_in_tables(world, monkeypatch):
     from litsynth.agents import survey
     root, con, p, _ = world
     waiting = [r[0] for r in con.execute("SELECT candidate_id FROM decisions WHERE phase='title' AND role='final' "
                                          "AND decision='include' AND candidate_id NOT IN (SELECT candidate_id FROM pdfs)")]
-    add_pdfs(con, root, waiting)  # o achado do snowballing também passa pela leitura completa
+    add_pdfs(con, root, waiting)  # the snowballing find also goes through full reading
     screen.screen(con, "main", p, "fulltext", MODELS, quiet)
     slr.quality(con, "main", p, MODELS, quiet)
     slr.extract(con, "main", p, MODELS, quiet)
@@ -307,13 +307,13 @@ def test_redacao_discute_so_os_melhores_e_mantem_todos_nas_tabelas(world, monkey
     assert got["answers"][1] == 0 and got["reports"][1] == 0
 
 
-def test_deep_set_e_deterministico():
+def test_deep_set_is_deterministic():
     papers = [{"id": 1, "year": 2024}, {"id": 2, "year": 2026}, {"id": 3, "year": 2025}, {"id": 4, "year": None}]
     assert slr.deep_set(papers, {1: 2.0, 2: 1.0, 3: 1.0, 4: 1.0}, 3) == [1, 2, 3]
     assert slr.deep_set(papers, {}, 0) is None and slr.deep_set(papers, {}, 4) is None
 
 
-def test_fichas_em_paralelo_saem_na_ordem_dos_artigos(tmp_path, monkeypatch):
+def test_parallel_cards_come_in_article_order(tmp_path, monkeypatch):
     import threading
     import time
     from litsynth.agents import survey
@@ -328,7 +328,7 @@ def test_fichas_em_paralelo_saem_na_ordem_dos_artigos(tmp_path, monkeypatch):
             running[0] += 1
             peak[0] = max(peak[0], running[0])
         n = int(user.split("PAPER: p")[1].split(" ")[0])
-        time.sleep(0.02 * (8 - n))  # os últimos respondem primeiro
+        time.sleep(0.02 * (8 - n))  # the last ones answer first
         with lock:
             running[0] -= 1
         if n == 3:
@@ -344,4 +344,4 @@ def test_fichas_em_paralelo_saem_na_ordem_dos_artigos(tmp_path, monkeypatch):
     got = w.notes(papers, frame)
     assert list(got) == [f"P{i}" for i in (1, 2, 4, 5, 6, 7)] and peak[0] == survey.NOTE_WORKERS and len(w.skipped) == 1
     w.skipped.clear()
-    assert list(w.notes(papers, frame)) == list(got)  # as fichas guardadas não voltam ao modelo
+    assert list(w.notes(papers, frame)) == list(got)  # the saved cards do not go back to the model

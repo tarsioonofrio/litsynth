@@ -1,4 +1,4 @@
-"""setup, update, versão, tamanho do trabalho e modo piloto."""
+"""setup, update, version, size of the work and pilot mode."""
 import re
 import subprocess
 import tomllib
@@ -17,7 +17,7 @@ def make(**kw):
     return protocol.Protocol(**(base | kw))
 
 
-def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
+def test_setup_saves_keys_hidden_and_preserves(tmp_path, monkeypatch):
     env = tmp_path / "real.env"
     env.write_text("# meu arquivo\nSCOPUS=ja-tenho\nELSEVIER_API_KEY=\n")
     link = tmp_path / "env"
@@ -48,7 +48,7 @@ def test_setup_grava_chaves_sem_mostrar_e_preserva(tmp_path, monkeypatch):
     assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:haiku" and models["browser"] == "qwen3.8-27b"
 
 
-def test_setup_instala_navegador_quando_falta(monkeypatch):
+def test_setup_installs_missing_browser(monkeypatch):
     from litsynth.tools import chrome
 
     def missing():
@@ -92,20 +92,20 @@ def test_update(tmp_path, monkeypatch):
     assert "v9.9.9" in update.version()
 
 
-def test_versao_igual_no_pacote_e_no_changelog():
+def test_same_version_in_package_and_changelog():
     root = Path(__file__).resolve().parents[1]
     assert tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"] == __version__
     assert re.search(rf"^## {re.escape(__version__)}\b", (root / "CHANGELOG.md").read_text(), re.M)
 
 
-def test_tamanho_do_trabalho():
+def test_size_of_the_work():
     text = "\n".join(workload.estimate(make(methods=["review"], quality=["a"] * 5, extraction=["b"] * 4), 1000))
     assert "title and abstract screening: 100" in text and "full-text screening: 30 to 30" not in text and "quality scores: 50 to 150" in text
     assert "up to 25 records" in "\n".join(workload.estimate(make(pilot=25), 1000))
     assert "cannot be estimated" in workload.estimate(make(), 0)[0]
 
 
-def test_piloto_corta_declara_e_nao_vale_como_busca_completa(tmp_path, monkeypatch):
+def test_pilot_cuts_declares_and_is_not_a_complete_search(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
 
     def page(query, pos):
@@ -119,10 +119,10 @@ def test_piloto_corta_declara_e_nao_vale_como_busca_completa(tmp_path, monkeypat
     assert "PILOT RUN" in flow.write_flow(con, tmp_path, "main", pilot).read_text()
     full = make(max_per_query=100)
     assert not search.runs(con, "main", full) and not search.records(con, "main", full)
-    assert search.run_queries(con, tmp_path / "c", "main", full, lambda s: None)["with_problem"] == 1  # acima do limite
+    assert search.run_queries(con, tmp_path / "c", "main", full, lambda s: None)["with_problem"] == 1  # above the limit
 
 
-def test_auto_alterna_piloto_e_mostra_tamanho(tmp_path, monkeypatch):
+def test_auto_toggles_pilot_and_shows_size(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     (protocol.folder(tmp_path, "main") / "protocol.json").write_text(make().model_dump_json())
     monkeypatch.setattr(search, "count", lambda q: 800)

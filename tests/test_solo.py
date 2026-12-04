@@ -1,4 +1,4 @@
-"""Projeto sem revisor: um avaliador, sem desempate, Advisor confere citações e os relatórios declaram."""
+"""Project without a reviewer: one assessor, no tie-break, the Advisor checks quotes and the reports declare it."""
 import pytest
 
 from litsynth import accounts, backends, project
@@ -10,7 +10,7 @@ from test_methods import SENT, add_pdfs, make, screening, setup
 SOLO = {"A": "A", "B": "none", "C": "C"}
 
 
-def test_escolha_na_criacao_so_com_um_programa(tmp_path):
+def test_choice_at_creation_with_one_program(tmp_path):
     one = {"claude": "ok", "codex": "no-cli", "opencode": "no-cli"}
     models = accounts.choose_models(one)[0]
     assert accounts.offer_solo(one, models, lambda q: "")["reviewer"] != "none"
@@ -25,7 +25,7 @@ def test_escolha_na_criacao_so_com_um_programa(tmp_path):
         backends.run("none", [{"role": "user", "content": "oi"}])
 
 
-def test_triagem_com_um_avaliador_sem_desempate(tmp_path, monkeypatch):
+def test_screening_with_one_assessor_no_tie_break(tmp_path, monkeypatch):
     p = make(methods=["review"], human_check=False, queries=[{"source": "openalex", "query": '"softmax"'}])
     con = setup(tmp_path, p)
     for i in (2, 3):
@@ -49,7 +49,7 @@ def test_triagem_com_um_avaliador_sem_desempate(tmp_path, monkeypatch):
     assert any("3 records were decided by a single model" in x for x in protocol.amendments(con, "main"))
 
 
-def test_qualidade_com_um_avaliador_e_conferencia_pelo_advisor(tmp_path, monkeypatch):
+def test_quality_with_one_assessor_and_advisor_check(tmp_path, monkeypatch):
     p = make(methods=["review"], human_check=False, queries=[{"source": "openalex", "query": '"softmax"'}])
     con = setup(tmp_path, p)
     rows = [dict(con.execute("SELECT * FROM candidates").fetchone())]
@@ -75,12 +75,12 @@ def test_qualidade_com_um_avaliador_e_conferencia_pelo_advisor(tmp_path, monkeyp
     assert any("Quality assessment: 1 studies" in x for x in protocol.amendments(con, "main"))
 
 
-def test_estimativa_sem_segundo_voto():
+def test_estimate_without_second_vote():
     need = {"title": {"A": 10, "B": 10, "C": 1}, "quality": {"A": 5, "B": 5}, "writing": {"A": 3, "B": 2, "C": 1}}
     assert estimate.without_reviewer(need) == {"title": {"A": 10}, "quality": {"A": 5}, "writing": {"A": 3, "C": 3}}
 
 
-def test_revisao_inteira_sem_revisor_e_replay(tmp_path, monkeypatch):
+def test_whole_review_without_reviewer_and_replay(tmp_path, monkeypatch):
     p = make(methods=["review"], human_check=False, queries=[{"source": "openalex", "query": '"softmax"'}], known_papers=[])
     con = setup(tmp_path, p)
     screening(monkeypatch)

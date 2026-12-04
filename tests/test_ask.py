@@ -1,4 +1,4 @@
-"""/ask: busca por embeddings, citações conferidas e o que cada modelo pode ver."""
+"""/ask: search by embeddings, checked quotes and what each model may see."""
 import pymupdf
 import pytest
 
@@ -18,7 +18,7 @@ def fake_embed(texts, batch=32):
 def world(tmp_path, monkeypatch):
     p = make()
     con, _ = prepared(tmp_path, monkeypatch, p)
-    for i in (1, 2):  # os PDFs do exemplo têm uma frase só, curta demais para virar trecho
+    for i in (1, 2):  # the example PDFs have a single sentence, too short to become an excerpt
         d = pymupdf.open()
         page = d.new_page()
         page.insert_text((40, 60), SENT)
@@ -44,7 +44,7 @@ def world(tmp_path, monkeypatch):
     return tmp_path, con, cfg, sent
 
 
-def test_responde_com_citacao_conferida_e_marca_a_inventada(world):
+def test_answers_with_checked_quote_and_marks_the_invented_one(world):
     root, con, cfg, sent = world
     said: list[str] = []
     text = ask.ask(con, root, cfg, "What is the latency of softmax?", say=said.append)
@@ -52,14 +52,14 @@ def test_responde_com_citacao_conferida_e_marca_a_inventada(world):
     assert "2. Inventado. [NOT CHECKED]" in text and "this sentence is not in any paper" not in text
     assert "The excerpts do not answer: energia" in text and "https://doi.org/10." in text
     assert sent["Guidance"][0] == "ADV" and sent["Reply"][0] == "CAND" and "Verdicts" not in sent
-    assert SENT not in sent["Guidance"][1]  # o Advisor não vê o texto dos artigos
+    assert SENT not in sent["Guidance"][1]  # the Advisor does not see the article text
     assert "CAUTIONS: compare same node" in sent["Reply"][1]
     assert any("indexing the text of 2 articles" in s for s in said)
-    assert con.execute("SELECT count(*) FROM chat").fetchone()[0] == 0  # fora do histórico do Advisor
+    assert con.execute("SELECT count(*) FROM chat").fetchone()[0] == 0  # outside the Advisor history
     assert con.execute("SELECT count(*) FROM asks").fetchone()[0] == 1
 
 
-def test_segunda_pergunta_usa_o_indice_e_a_anterior_so_o_candidate_ve_a_resposta(world):
+def test_second_question_uses_index_and_only_candidate_sees_previous_answer(world):
     root, con, cfg, sent = world
     ask.ask(con, root, cfg, "softmax?", say=lambda s: None)
     said: list[str] = []
@@ -72,7 +72,7 @@ def test_segunda_pergunta_usa_o_indice_e_a_anterior_so_o_candidate_ve_a_resposta
     assert "PREVIOUS CONVERSATION" not in sent["Reply"][1]
 
 
-def test_resumos_so_apontam_artigos_fora_da_resposta(world):
+def test_abstracts_only_point_to_articles_outside_the_answer(world):
     root, con, cfg, sent = world
     p = make()
     excluded = [r for r in screen.eligible(con, "main", "title", p) if r["title"] == "Unrelated application"]
@@ -82,19 +82,19 @@ def test_resumos_so_apontam_artigos_fora_da_resposta(world):
     assert "abstract of Unrelated" not in sent["Reply"][1]
 
 
-def test_sem_texto_completo_avisa(world):
+def test_warns_without_full_text(world):
     root, con, cfg, _ = world
     con.execute("DELETE FROM pdfs")
     with pytest.raises(SystemExit, match="full text"):
         ask.ask(con, root, cfg, "x?", say=lambda s: None)
 
 
-def test_citacao_tolera_hifenizacao_e_exige_tamanho():
+def test_quote_tolerates_hyphenation_and_requires_length():
     assert ask.found("an accelerator for transformers", "We propose an acceler- ator for transformers.")
     assert not ask.found("short", "short text") and not ask.found("a sentence that was never written", "other text")
 
 
-def test_pergunta_do_chat_vai_como_foi_escrita(tmp_path, monkeypatch):
+def test_chat_question_goes_as_written(tmp_path, monkeypatch):
     got = []
     monkeypatch.setattr(ask, "ask", lambda con, root, cfg, q, study, check, new: got.append((q, study, check, new)))
 

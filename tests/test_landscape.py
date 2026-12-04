@@ -1,4 +1,4 @@
-"""Panorama do levantamento e a parada depois de cada estudo."""
+"""Overview of the survey and the stop after each study."""
 import gzip
 import json
 
@@ -27,7 +27,7 @@ def world(tmp_path, monkeypatch):
     return tmp_path, con, p
 
 
-def test_panorama_calculado_do_banco_e_das_respostas_gravadas(world):
+def test_overview_computed_from_database_and_recorded_responses(world):
     root, con, p = world
     path = landscape.build(con, root, "main", p, "base" if p.queries else "snowball", lambda s: None)
     text = path.read_text()
@@ -37,11 +37,11 @@ def test_panorama_calculado_do_banco_e_das_respostas_gravadas(world):
     page = path.with_suffix(".html").read_text()
     assert 'class="viz chart"' in page and "<b>FPGA</b>" not in page and "<img " not in page
     assert any("Keywords: " in x and "Softmax" in x for x in landscape.summary(out, path.stem.split("-")[1]))
-    (out / "figures" / f"{path.stem}-countries.svg").write_text("<svg/>")  # dados e figura divergem: mostra a imagem
+    (out / "figures" / f"{path.stem}-countries.svg").write_text("<svg/>")  # data and figure diverge: shows the image
     assert report_html.write(path).read_text().count('<img class="fit"') == 1
 
 
-def test_mapa_de_temas_agrupa_e_e_interativo(world):
+def test_topic_map_groups_and_is_interactive(world):
     root, con, p = world
     for i in range(10, 22):
         word = "softmax" if i % 2 else "latency"
@@ -60,7 +60,7 @@ def test_mapa_de_temas_agrupa_e_e_interativo(world):
     assert len(spec["points"]) == len(rows) and len(spec["groups"]) >= 3
 
 
-def test_sem_embeddings_o_resto_do_panorama_sai(world, monkeypatch):
+def test_without_embeddings_the_rest_of_the_overview_comes_out(world, monkeypatch):
     root, con, p = world
 
     def broken(texts):
@@ -72,7 +72,7 @@ def test_sem_embeddings_o_resto_do_panorama_sai(world, monkeypatch):
     assert "Theme map not available" in path.read_text() and any("no topic map" in s for s in said)
 
 
-def test_resultado_do_estudo_para_e_so_pergunta_uma_vez(world):
+def test_study_result_stops_and_asks_only_once(world):
     root, con, p = world
     replies, menus, said = iter(["p"]), [], []
 
@@ -87,12 +87,12 @@ def test_resultado_do_estudo_para_e_so_pergunta_uma_vez(world):
     assert ("=== Triagem das bases concluída ===" if p.queries else "=== Snowballing finished ===") in text
     assert "Panorama: " in text and "continue (facets)" in menus[0]
     replies = iter(["x", ""])
-    g.milestone("main", "facets", None)  # pausou: pergunta de novo; Enter segue
-    g.milestone("main", "facets", None)  # já visto
+    g.milestone("main", "facets", None)  # paused: asks again; Enter goes on
+    g.milestone("main", "facets", None)  # already seen
     assert len(menus) == 3
 
 
-def test_pedido_de_mudanca_no_resultado_volta_para_o_protocolo(world, monkeypatch):
+def test_change_request_at_result_returns_to_protocol(world, monkeypatch):
     root, con, p = world
     asked = []
     g = guide.Guide(con, root, CFG, ask=lambda prompt: "só depois de 2024", say=lambda *a: None)
@@ -109,7 +109,7 @@ def test_study_explore(world):
     assert "landscape-" in said[-1] and "landscape-" in (root / "outputs" / "main" / "report.md").read_text()
 
 
-def test_homonimos_separados_e_plural_junto(world):
+def test_homonyms_apart_and_plurals_together(world):
     root, con, p = world
     path = landscape.build(con, root, "main", p, "base" if p.queries else "snowball", lambda s: None)
     names = [r[0] for r in json.loads((path.parent / "figures" / f"{path.stem}-authors.json").read_text())["rows"]]
@@ -118,13 +118,13 @@ def test_homonimos_separados_e_plural_junto(world):
 
 
 def fake_refs(rows):
-    """2 e 3 citam o 1; todos citam um trabalho de fora."""
+    """2 and 3 cite 1; all cite an outside work."""
     seed = {"title": "Seed paper about softmax units", "doi": "10.1/seed", "year": 2023}
     outside = {"title": "A classic work everybody cites", "year": 2017, "doi": "10.5/classic"}
     return {r["id"]: {"refs": [*([] if r["id"] == 1 else [seed]), outside]} for r in rows}
 
 
-def test_rede_de_citacoes_de_todo_o_levantamento(world, monkeypatch):
+def test_citation_network_of_the_whole_survey(world, monkeypatch):
     root, con, p = world
     asked = []
 
@@ -145,7 +145,7 @@ def test_rede_de_citacoes_de_todo_o_levantamento(world, monkeypatch):
     assert asked == [3] and con.execute("SELECT count(*) FROM candidates").fetchone()[0] == before
 
 
-def test_base_que_falha_e_declarada_e_pedida_de_novo(world, monkeypatch):
+def test_failing_database_is_declared_and_requested_again(world, monkeypatch):
     root, con, p = world
     down = {"on": True}
 
@@ -163,7 +163,7 @@ def test_base_que_falha_e_declarada_e_pedida_de_novo(world, monkeypatch):
     assert "2 citation links" in landscape.build(con, root, "main", p, scope, said.append).read_text()
 
 
-def test_lote_grande_demais_e_dividido(monkeypatch):
+def test_too_large_batch_is_split(monkeypatch):
     sizes = []
 
     class Reply:
@@ -187,6 +187,6 @@ def test_lote_grande_demais_e_dividido(monkeypatch):
     assert sizes == [4, 2, 1, 1, 2, 1, 1] and len(got) == 4 and len(got[0]["refs"]) == 3
 
 
-def test_sobrenome_nas_duas_grafias():
+def test_surname_in_both_spellings():
     assert [landscape.family(x) for x in ("Xiao G.; Lin J.", "Guangxuan Xiao; Ji Lin", "Van Der Berg J.-P.", "", None)] == \
         ["Xiao", "Xiao", "Van Der Berg", "?", "?"]

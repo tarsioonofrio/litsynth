@@ -1,4 +1,4 @@
-"""Mudar os critérios descarta a triagem: a aprovação avisa, pede confirmação e permite desfazer."""
+"""Changing the criteria discards the screening: approval warns, asks for confirmation and allows undoing."""
 
 from litsynth.db import connect
 from litsynth.study import edit, guide, protocol
@@ -18,7 +18,7 @@ def make(tmp_path):
     return con, p, folder / "protocol.json"
 
 
-def test_conta_o_que_se_perde_e_mostra_os_campos(tmp_path):
+def test_counts_what_is_lost_and_shows_the_fields(tmp_path):
     con, p, path = make(tmp_path)
     assert edit.lost_decisions(con, "main", p, p.model_copy(update={"research_questions": ["r1", "r2"]})) == 1
     assert edit.lost_decisions(con, "main", p, p.model_copy(update={"extraction": ["novo item"]})) == 0
@@ -27,7 +27,7 @@ def test_conta_o_que_se_perde_e_mostra_os_campos(tmp_path):
     assert edit.criteria_changes(p, new) == ["inclusion"] and set(edit.changed_fields(p, new)) == {"inclusion", "extraction"}
 
 
-def test_revert_volta_ao_aprovado_e_guarda_o_rascunho(tmp_path):
+def test_revert_returns_to_approved_and_keeps_the_draft(tmp_path):
     con, p, path = make(tmp_path)
     path.write_text(p.model_copy(update={"inclusion": ["outra"]}).model_dump_json(indent=2))
     assert protocol.revert(con, tmp_path, "main") == 1
@@ -35,13 +35,13 @@ def test_revert_volta_ao_aprovado_e_guarda_o_rascunho(tmp_path):
     assert "outra" in path.with_name("protocol.json.bak").read_text()
 
 
-def test_aprovar_com_critério_mudado_pede_confirmacao_e_r_desfaz(tmp_path, monkeypatch):
+def test_approving_changed_criteria_asks_confirmation_and_r_undoes(tmp_path, monkeypatch):
     con, p, path = make(tmp_path)
     path.write_text(p.model_copy(update={"research_questions": ["r1", "r2"]}).model_dump_json(indent=2))
     monkeypatch.setattr(guide.Guide, "count", lambda self, q: (10, []))
     monkeypatch.setattr(guide.Guide, "show_summary", lambda *a, **k: None)
     said, menus = [], []
-    answers = iter(["a", "", "r", "a"])  # aprova -> não confirma -> desfaz -> aprova sem mudanças
+    answers = iter(["a", "", "r", "a"])  # approve -> do not confirm -> undo -> approve without changes
 
     def request(self, prompt, options):
         menus.append(dict(options))

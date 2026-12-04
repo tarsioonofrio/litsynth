@@ -1,4 +1,4 @@
-"""Do texto do usuário ao plano: coleta e análise inferidas, string e sementes literais, tudo confirmado numa tela."""
+"""From the user's text to the plan: collection and analysis inferred, literal string and seeds, all confirmed on one screen."""
 import pytest
 
 from litsynth.db import connect
@@ -20,7 +20,7 @@ def model_returns(monkeypatch, **kw):
     return seen
 
 
-def test_conversao_da_string():
+def test_string_conversion():
     assert querystring.convert(STRING, "scopus") == f"TITLE-ABS-KEY({STRING})"
     assert querystring.convert(STRING, "openalex") == '(softmax OR "linear attention") AND (hardware OR FPGA) NOT survey'
     got = querystring.convert('a AND ("b c" OR d) AND NOT e', "arxiv")
@@ -36,14 +36,14 @@ def test_conversao_da_string():
     assert querystring.looks_like_query('("a") AND ("b")') and not querystring.looks_like_query("quero A e B")
 
 
-def test_string_do_usuario_vale_sobre_a_do_modelo(tmp_path, monkeypatch):
+def test_user_string_prevails_over_the_model(tmp_path, monkeypatch):
     model_returns(monkeypatch, user_queries=[STRING, '("inventada") AND ("pelo modelo")'])
     path = protocol.propose(tmp_path, "main", None, f"USER: quero um mapeamento com snowballing. String: {STRING}", "m")
     p = protocol.Protocol.model_validate_json(path.read_text())
     assert p.user_queries == [STRING] and p.methods == ["mapping", "snowballing"]
     assert {q.source for q in p.queries} == {"scopus", "openalex", "arxiv"} and all(q.origin == "string" for q in p.queries)
     assert [q.query for q in p.queries if q.source == "scopus"] == [f"TITLE-ABS-KEY({STRING})"]
-    # ajuste que não toca na busca mantém a string; ajuste que a altera passa a ser proposta do Advisor
+    # an adjustment that does not touch the search keeps the string; one that changes it becomes an Advisor proposal
     model_returns(monkeypatch, user_queries=[], queries=[q.model_dump() for q in p.queries])
     same = protocol.Protocol.model_validate_json(protocol.propose(tmp_path, "main", None, "USER: tire surveys", "m", previous=p).read_text())
     assert same.user_queries == [STRING] and all(q.origin == "string" for q in same.queries)
@@ -52,14 +52,14 @@ def test_string_do_usuario_vale_sobre_a_do_modelo(tmp_path, monkeypatch):
     assert new.user_queries == [] and [q.origin for q in new.queries] == [""]
 
 
-def test_analise_padrao_e_so_snowballing(tmp_path, monkeypatch):
+def test_default_analysis_and_snowballing_only(tmp_path, monkeypatch):
     model_returns(monkeypatch, methods=["snowballing"], queries=[], known_papers=["Paper Semente Dado"])
     path = protocol.propose(tmp_path, "main", None, "USER: só snowballing a partir de Paper Semente Dado", "m")
     p = protocol.Protocol.model_validate_json(path.read_text())
     assert p.methods == ["snowballing", "review"] and p.queries == [] and p.known_papers == ["Paper Semente Dado"]
 
 
-def test_tela_de_confirmacao(tmp_path, monkeypatch):
+def test_confirmation_screen(tmp_path, monkeypatch):
     model_returns(monkeypatch, user_queries=[STRING], known_papers=["Efficient Attention Paper"])
     monkeypatch.setattr(search, "count", lambda q: 10)
     text = f"quero um mapeamento da área, semente: Efficient Attention Paper. Minha string: {STRING}"
@@ -73,7 +73,7 @@ def test_tela_de_confirmacao(tmp_path, monkeypatch):
     assert "ADAPTED" not in screen
 
 
-def test_string_ampla_demais_nao_e_trocada_sem_perguntar(tmp_path, monkeypatch):
+def test_too_broad_string_is_not_replaced_without_asking(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     p = protocol.Protocol(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
                           queries=[{"source": "openalex", "query": '"a"', "origin": "string"}], max_per_query=5, user_queries=['"a"'])

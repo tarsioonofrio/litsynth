@@ -1,4 +1,4 @@
-"""Snowballing com o Scopus como fonte primária (API falsa)."""
+"""Snowballing with Scopus as the primary source (fake API)."""
 import httpx
 import pytest
 
@@ -22,7 +22,7 @@ def entry(n):
     return {"eid": f"2-s2.0-{n}", "dc:title": f"Indexed softmax paper number {n}", "dc:description": "abstract", "prism:coverDate": "2022-01-01"}
 
 
-def test_referencias_paginadas_e_nao_resolvidas(monkeypatch):
+def test_paginated_and_unresolved_references(monkeypatch):
     refs = [{"scopus-eid": f"2-s2.0-{i}", "title": f"Indexed softmax paper number {i}"} for i in range(1, 51)]
     refs.append({"scopus-eid": "2-s2.0-99", "sourcetitle": "An unresolved reference about softmax"})
     starts = []
@@ -53,7 +53,7 @@ def test_referencias_paginadas_e_nao_resolvidas(monkeypatch):
     assert snowball.scopus_neighbours({"eid": "2-s2.0-500", "title": "x"}, "backward", 2000) is None
 
 
-def test_citacoes_com_cursor_e_artigo_fora_do_scopus(monkeypatch):
+def test_citations_with_cursor_and_article_outside_scopus(monkeypatch):
     def search(params, url=scopus.URL):
         if params["query"].startswith("REF("):
             return results([entry(1)], 2, "b") if params["cursor"] == "*" else results([entry(2)], 2, "c")
@@ -64,7 +64,7 @@ def test_citacoes_com_cursor_e_artigo_fora_do_scopus(monkeypatch):
     assert snowball.scopus_neighbours({"doi": "10.1/none", "title": "A preprint nobody indexed"}, "forward", 100) is None
 
 
-def test_sem_ano_nao_duplica(tmp_path):
+def test_no_year_no_duplicate(tmp_path):
     con = setup(tmp_path, make(methods=["snowballing"]))
     con.execute("INSERT INTO candidates(id,title,year) VALUES(50,'Same softmax title',2021)")
     ids = []
@@ -95,7 +95,7 @@ def run(con, p, **kw):
     return snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None, **kw)
 
 
-def test_scopus_atende_sozinho(tmp_path, monkeypatch):
+def test_scopus_serves_alone(tmp_path, monkeypatch):
     p, con, asked = world(tmp_path, monkeypatch, lambda c, d, n: [])
     res = run(con, p)
     assert "failures" not in res and not asked and snowball.expanded(con, "main") == {(1, "backward"), (1, "forward")}
@@ -104,7 +104,7 @@ def test_scopus_atende_sozinho(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("problem", ["absent", "denied"])
-def test_alternativas_quando_o_scopus_nao_tem(tmp_path, monkeypatch, problem):
+def test_alternatives_when_scopus_lacks(tmp_path, monkeypatch, problem):
     def fn(c, d, n):
         if problem == "denied":
             raise snowball.NoAccess("401")
@@ -117,7 +117,7 @@ def test_alternativas_quando_o_scopus_nao_tem(tmp_path, monkeypatch, problem):
     assert ("access denied" if problem == "denied" else "paper or list not available") in text
 
 
-def test_falha_passageira_nao_troca_de_fonte(tmp_path, monkeypatch):
+def test_transient_failure_does_not_switch_source(tmp_path, monkeypatch):
     monkeypatch.setattr(snowball, "RETRY_WAITS", (0, 0))
     calls, down = [], {"on": True}
 
@@ -134,7 +134,7 @@ def test_falha_passageira_nao_troca_de_fonte(tmp_path, monkeypatch):
     assert "failures" not in run(con, p) and not asked
 
 
-def test_falha_aceita_usa_alternativas(tmp_path, monkeypatch):
+def test_accepted_failure_uses_alternatives(tmp_path, monkeypatch):
     def fn(c, d, n):
         raise RuntimeError("429")
 
@@ -145,7 +145,7 @@ def test_falha_aceita_usa_alternativas(tmp_path, monkeypatch):
     assert "failure accepted" in flow.write_flow(con, tmp_path, "main", p).read_text()
 
 
-def test_sem_chave_o_scopus_nao_e_consultado(monkeypatch):
+def test_no_key_scopus_not_queried(monkeypatch):
     monkeypatch.setattr(snowball, "PRIMARY", {"scopus": None})
     assert list(snowball.primary()) == ["scopus"]
     monkeypatch.delenv("ELSEVIER_API_KEY")

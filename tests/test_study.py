@@ -1,4 +1,4 @@
-"""Estudos com método: protocolo, busca completa, resumos, triagem com desempate, amostra e fluxo (sem rede nem modelos)."""
+"""Studies with a method: protocol, complete search, abstracts, screening with tie-break, sample and flow (no network or models)."""
 import csv
 
 import pytest
@@ -35,7 +35,7 @@ def fake_pages(monkeypatch, totals):
     monkeypatch.setattr(search, "PAGES", {s: page(s) for s in totals})
 
 
-def test_protocolo_congela_e_exige_motivo(tmp_path):
+def test_protocol_freezes_and_requires_reason(tmp_path):
     con = connect(tmp_path / "x.db")
     with pytest.raises(SystemExit, match="incomplete"):
         approve(con, tmp_path, make(inclusion=[], queries=[{"source": "arxiv", "query": "(softmax"}]))
@@ -51,7 +51,7 @@ def test_protocolo_congela_e_exige_motivo(tmp_path):
     assert protocol.parse_methods("SLR, mapeamento") == ["review", "mapping"]
 
 
-def test_advisor_nao_inventa_artigos_conhecidos(tmp_path, monkeypatch):
+def test_advisor_does_not_invent_known_articles(tmp_path, monkeypatch):
     monkeypatch.setattr(protocol, "chat_model", lambda *a, **k: make(known_papers=["Real Paper", "Invented Paper"], sample_min=1,
                                                                      year_to=0, research_questions=["MQ1: Which?"]))
     path = protocol.propose(tmp_path, "main", ["mapping"], "start from Real Paper please", "m")
@@ -59,7 +59,7 @@ def test_advisor_nao_inventa_artigos_conhecidos(tmp_path, monkeypatch):
     assert p.known_papers == ["Real Paper"] and p.sample_min == 30 and p.year_to is None and p.research_questions == ["Which?"]
 
 
-def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
+def test_complete_search_without_silent_cut(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     fake_pages(monkeypatch, {"scopus": 10, "openalex": 6, "arxiv": 50})
     p = make(max_per_query=20)
@@ -74,7 +74,7 @@ def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
     assert search.run_queries(con, tmp_path / "cache", "main", p, said.append)["complete_queries"] == 3
 
 
-def test_resumos_por_fonte(tmp_path, monkeypatch):
+def test_abstracts_by_source(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     for i in (1, 2, 3):
         con.execute("INSERT INTO candidates(id,title,doi,abstract) VALUES(?,?,?,'')", (i, f"t{i}", f"10.1/{i}"))
@@ -88,7 +88,7 @@ def test_resumos_por_fonte(tmp_path, monkeypatch):
     assert res == {"fetched": {"a": 1, "c": 1}, "without_abstract": 1, "total": 3}
 
 
-def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
+def test_screening_tie_break_sample_and_flow(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     fake_pages(monkeypatch, {"scopus": 12, "openalex": 4, "arxiv": 4})
     p = make()
@@ -101,7 +101,7 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
         calls.append((name, schema.__name__))
         if schema is screen.Votes:
             got = [int(x.split("]")[0]) for x in user.split("[id ")[1:]]
-            # ids pares incluídos; o revisor B diverge no id 1
+            # even ids included; reviewer B diverges on id 1
             return schema(votes=[screen.Vote(id=i, decision="include" if i % 2 == 0 or (name == "B" and i == 1) else "exclude",
                                              criterion="E1", reason="r") for i in got] + [screen.Vote(id=999, decision="include")])
         return schema(decision="include", reason="desempate")
@@ -124,11 +124,11 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="missing valid answers"):
         screen.check_sample(con, "main", "title", p, path)
     truth = {c: screen.decisions(con, "main", "title", p.criteria_hash())[c]["final"]["decision"] for c in ids}
-    with path.open("w", newline="") as fh:  # como uma planilha em pt-BR salvaria
+    with path.open("w", newline="") as fh:  # as a spreadsheet in some locales would save
         w = csv.writer(fh, delimiter=";")
         w.writerows([table[0]] + [[r[0], truth[int(r[0])][0], *r[2:]] for r in table[1:]])
     assert screen.check_sample(con, "main", "title", p, path)["passed"]
-    assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["articles"] == 0  # ainda sem PDFs
+    assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["articles"] == 0  # no PDFs yet
     text = unlinked(flow.write_flow(con, tmp_path, "main", p).read_text())
     assert "| Unique records | 12 |" in text and "| Duplicates removed | 8 |" in text and "| Full texts not retrieved | 7 |" in text
     assert "NOT FOUND" in text and "passed" in text
@@ -136,14 +136,14 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
     con.execute("INSERT INTO candidates(id,title,year,source) VALUES(99,'Late paper',2024,'x')")
     con.execute("INSERT INTO hits VALUES((SELECT max(id) FROM query_runs),99)")
     screen.screen(con, "main", p, "title", models, lambda *a: None)
-    assert screen.unchecked(con, "main", "title", p) == [0]  # artigo novo pede amostra própria
+    assert screen.unchecked(con, "main", "title", p) == [0]  # a new article asks for its own sample
     again = list(csv.reader(screen.draw_sample(con, tmp_path, "main", "title", p).open()))
     assert [r[0] for r in again[1:]] == ["99"]
-    changed = make(exclusion=["Other."])  # critérios novos invalidam as decisões antigas
+    changed = make(exclusion=["Other."])  # new criteria invalidate the old decisions
     assert flow.numbers(con, "main", changed)["phases"]["title"]["decided"] == 0
 
 
-def test_comando_com_argumento_errado_nao_derruba(tmp_path):
+def test_wrong_argument_does_not_crash(tmp_path):
     con = connect(tmp_path / "x.db")
     with pytest.raises(SystemExit, match="invalid choice"):
         commands.run(con, tmp_path, {}, ["bogus"])
@@ -151,7 +151,7 @@ def test_comando_com_argumento_errado_nao_derruba(tmp_path):
         commands.run(con, tmp_path, {}, ["search"])
 
 
-def test_correcoes_do_protocolo_aparecem_nas_limitacoes(tmp_path):
+def test_protocol_fixes_appear_in_limitations(tmp_path):
     p = make(methods=["mapping"], research_questions=["r"], inclusion=["i"], exclusion=["e"],
              queries=[{"source": "openalex", "query": '"a"'}, {"source": "arxiv", "query": "abs:a"}])
     con = connect(tmp_path / "x.db")

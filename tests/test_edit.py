@@ -1,4 +1,4 @@
-"""study set: edição genérica do protocol.json e do facets.json, com validação, versão e confirmação no chat."""
+"""study set: generic editing of protocol.json and facets.json, with validation, version and confirmation in the chat."""
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +9,7 @@ from litsynth.study import commands, edit, mapping, protocol
 from test_guide import _many
 
 
-def test_muda_qualquer_campo_e_grava_versao_com_motivo(tmp_path, monkeypatch):
+def test_changes_any_field_and_saves_a_version_with_reason(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
 
     def do(field, value, reason=""):
@@ -31,7 +31,7 @@ def test_muda_qualquer_campo_e_grava_versao_com_motivo(tmp_path, monkeypatch):
     assert saved == protocol.require(con, "main")
 
 
-def test_recusa_sem_gravar_nada(tmp_path, monkeypatch):
+def test_refuses_without_saving_anything(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     path = tmp_path / "outputs" / "main" / "protocol.json"
     before = path.read_text() if path.exists() else None
@@ -49,7 +49,7 @@ def test_recusa_sem_gravar_nada(tmp_path, monkeypatch):
         edit.apply(con, tmp_path, "main", "volume", "9")
 
 
-def test_no_chat_as_aspas_sao_literais_e_a_proposta_mostra_antes_e_depois(tmp_path, monkeypatch, capsys):
+def test_chat_quotes_are_literal_and_proposal_shows_before_and_after(tmp_path, monkeypatch, capsys):
     p, con = _many(tmp_path, monkeypatch)
     query = '("a b" OR "c") AND "d"'
     got = commands.parser().parse_args(edit.words(f"/study set perguntas.1 {query} --study main --reason 'por quê'"))
@@ -64,7 +64,7 @@ def test_no_chat_as_aspas_sao_literais_e_a_proposta_mostra_antes_e_depois(tmp_pa
     assert "checkpoint: 11" in chat._system(con, {"name": "x"}, tmp_path)
 
 
-def test_facetas_viram_versao_nova_quando_ja_aprovadas(tmp_path, monkeypatch):
+def test_approved_facets_become_a_new_version(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     path = mapping.draft_path(tmp_path, "main")
     path.write_text(mapping.Scheme(facets=[mapping.Facet(name="Platform", categories=["FPGA", "ASIC"])]).model_dump_json())
@@ -78,7 +78,7 @@ def test_facetas_viram_versao_nova_quando_ja_aprovadas(tmp_path, monkeypatch):
     assert protocol.latest(con, "main")[0] == 1
 
 
-def test_comandos_colados_rodam_um_por_linha_e_param_no_erro(tmp_path, monkeypatch, capsys):
+def test_pasted_commands_run_line_by_line_and_stop_on_error(tmp_path, monkeypatch, capsys):
     p, con = _many(tmp_path, monkeypatch)
     c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "s", history=lambda: [])
     chat._handle(c, "/study set volume 5\n/study set detalhe 3\n")

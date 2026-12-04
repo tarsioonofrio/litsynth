@@ -1,4 +1,4 @@
-"""Seleção por prioridade: o modelo pontua, o código ordena e corta, a pessoa decide."""
+"""Priority selection: the model scores, the code sorts and cuts, the person decides."""
 import json
 from types import SimpleNamespace
 
@@ -27,7 +27,7 @@ def models(monkeypatch):
     return seen
 
 
-def test_escolhe_os_mais_importantes_e_declara_a_regra(tmp_path, monkeypatch):
+def test_picks_the_most_important_and_declares_the_rule(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     seen = models(monkeypatch)
     replies = iter(["m", "hardware measurements", "a"])
@@ -48,7 +48,7 @@ def test_escolhe_os_mais_importantes_e_declara_a_regra(tmp_path, monkeypatch):
     assert "priority selection rule changed" in text and "| Full texts sought | [2]" in text
     assert (out / "selection.csv").read_text().count("\n") == 5
 
-    # mudar a quantidade e forçar não chama modelo de novo; quem fica sem nota é pontuado antes de seguir
+    # changing the quantity and forcing does not call the model again; whoever has no score is scored before going on
     n = len(seen)
     guide.ask_selection(con, "main")
     assert guide.state(con, tmp_path, "main") == ("select", None)
@@ -63,7 +63,7 @@ def test_escolhe_os_mais_importantes_e_declara_a_regra(tmp_path, monkeypatch):
     assert guide.state(con, tmp_path, "main") == ("fetch", None)
 
 
-def test_excluido_na_leitura_abre_vaga_para_o_proximo(tmp_path, monkeypatch):
+def test_excluded_at_reading_opens_a_slot(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     models(monkeypatch)
     replies = iter(["m", "", "a"])
@@ -74,14 +74,14 @@ def test_excluido_na_leitura_abre_vaga_para_o_proximo(tmp_path, monkeypatch):
     assert first == {3, 4}
     screen._save(con, "main", "fulltext", new.criteria_hash(), 3, "final", "C",
                  screen.Ruling(decision="exclude", criterion="E1", reason="x"))
-    assert {1, 2, 3, 4} - select.deferred(con, "main", new) == {2, 4, 3}  # 3 saiu da disputa: continua no registro como excluído
+    assert {1, 2, 3, 4} - select.deferred(con, "main", new) == {2, 4, 3}  # 3 left the contest: stays in the record as excluded
     assert flow.numbers(con, "main", new)["phases"]["fulltext"]["not_prioritised"] == 1
-    con.execute("INSERT INTO pdfs(candidate_id,status,error) VALUES(4,'failed','sem acesso')")  # sem texto: abre vaga
+    con.execute("INSERT INTO pdfs(candidate_id,status,error) VALUES(4,'failed','sem acesso')")  # no text: opens a slot
     assert {1, 2, 3, 4} - select.deferred(con, "main", new) == {1, 2, 3, 4}
     assert flow.numbers(con, "main", new)["phases"]["fulltext"]["not_retrieved"] >= 1
 
 
-def test_replay_confere_as_notas_nas_respostas_gravadas(tmp_path, monkeypatch):
+def test_replay_checks_scores_in_recorded_answers(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     answers.save(con, "main", select.KIND, "v", 1, "final", "A", [{"item": "RQ1", "value": "2", "calls": '["c1"]'}])
     answers.save(con, "main", select.KIND, "v", 2, "final", "A", [{"item": "RQ1", "value": "2", "calls": '["c1"]'}])
@@ -92,7 +92,7 @@ def test_replay_confere_as_notas_nas_respostas_gravadas(tmp_path, monkeypatch):
     assert [row[1] for row in found.rows] == [replay.SAME, replay.DIFF]
 
 
-def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatch, capsys):
+def test_changes_the_year_by_command_and_confirmed_proposal(tmp_path, monkeypatch, capsys):
     p, con = _many(tmp_path, monkeypatch)
     edit.apply(con, tmp_path, "main", "anos", "2025")
     assert protocol.require(con, "main").year_from == 2025 and len(screen.included(con, "main", protocol.require(con, "main"))[0]) == 2
@@ -100,7 +100,7 @@ def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatc
         edit.apply(con, tmp_path, "main", "anos", "ontem")
     reply = "Posso tirar o recorte.\n\nPROPOSTA: /study set anos todos"
     c = SimpleNamespace(con=con, root=tmp_path, cfg={"models": {}}, ask=lambda q: "", history=lambda: [])
-    chat.offer(c, reply)  # Enter não confirma
+    chat.offer(c, reply)  # Enter does not confirm
     assert protocol.require(con, "main").year_from == 2025
     c.ask = lambda q: "s"
     chat.offer(c, reply)
@@ -116,12 +116,12 @@ def test_muda_o_ano_pelo_comando_e_pela_proposta_confirmada(tmp_path, monkeypatc
     assert protocol.latest(con, "main")[0] == before
 
 
-def test_troca_de_modelo_fica_registrada_e_o_replay_usa_o_modelo_de_cada_resposta(tmp_path, monkeypatch):
+def test_model_change_is_recorded_and_replay_uses_each_answers_model(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     asked: list[str] = []
     g = guide.Guide(con, tmp_path, CFG, ask=lambda q: asked.append(q) or "cota esgotada", say=lambda *a: None)
     g.note_models()
-    assert not asked and not protocol.amendments(con, "main")  # primeiro registro: não é troca
+    assert not asked and not protocol.amendments(con, "main")  # first record: it is not a change
     g.cfg = {"models": CFG["models"] | {"advisor": "C2"}}
     g.note_models()
     g.note_models()

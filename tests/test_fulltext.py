@@ -1,4 +1,4 @@
-"""HTML do arXiv: conversão, download na versão do PDF, trechos e conferência de citações."""
+"""arXiv HTML: conversion, download at the PDF version, excerpts and quote checking."""
 import httpx
 import pymupdf
 
@@ -24,7 +24,7 @@ def make_pdf(path, text):
     d.save(path)
 
 
-def test_conversao():
+def test_conversion():
     t = fulltext.html_to_text(HTML)
     assert "## 1 Cost" in t and "grows as $1/c^{r}$ with the ratio. Second sentence." in t
     assert "| Method | 2x | 2x |\n| Method | A\\|B | win 16 |" in t
@@ -32,7 +32,7 @@ def test_conversao():
     assert fulltext.html_to_text("<html><body><p>login</p></body></html>") == ""
 
 
-def test_download_na_versao_do_pdf(tmp_path, monkeypatch):
+def test_download_at_the_pdf_version(tmp_path, monkeypatch):
     pdf = tmp_path / "arxiv_2502.14051.pdf"
     make_pdf(pdf, "arXiv:2502.14051v3 [cs.LG] short body")
     urls = []
@@ -49,7 +49,7 @@ def test_download_na_versao_do_pdf(tmp_path, monkeypatch):
     assert not fulltext.ensure(str(other)) and len(urls) == 1
 
 
-def test_sem_html_marca_e_falha_de_rede_nao(tmp_path, monkeypatch):
+def test_missing_html_is_marked_but_network_failure_is_not(tmp_path, monkeypatch):
     pdf = tmp_path / "arxiv_2302.04542.pdf"
     make_pdf(pdf, "body")
 
@@ -62,7 +62,7 @@ def test_sem_html_marca_e_falha_de_rede_nao(tmp_path, monkeypatch):
     assert not fulltext.ensure(str(pdf)) and pdf.with_suffix(".nohtml").exists() and fulltext.text(str(pdf)) is None
 
 
-def test_indexacao_troca_para_html(tmp_path, monkeypatch):
+def test_indexing_switches_to_html(tmp_path, monkeypatch):
     pdf = tmp_path / "arxiv_2502.00001.pdf"
     make_pdf(pdf, "The storage of our method grows quickly. " * 3)
     monkeypatch.setattr(index, "embed", lambda xs: [[1.0, 0.0] for _ in xs])
@@ -80,7 +80,7 @@ def test_indexacao_troca_para_html(tmp_path, monkeypatch):
     assert len(chunks) > 1 and all(l in rows for c in chunks for l in c.split("\n"))
 
 
-def test_citacao_no_pdf_ou_no_html():
+def test_quote_in_pdf_or_html():
     pages = ["intro", "The storage of our method grows as 1/cr with the ratio."]
     html = fulltext.html_to_text(HTML)
     q = "The storage of our method grows as $1/c^{r}$ with the ratio."

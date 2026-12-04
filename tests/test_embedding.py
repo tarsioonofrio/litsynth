@@ -1,4 +1,4 @@
-"""Troca do modelo de embeddings: atalho openai:, reindexação e limite de taxa."""
+"""Changing the embedding model: openai: shortcut, reindexing and rate limit."""
 import httpx
 import pytest
 
@@ -6,14 +6,14 @@ from litsynth import embed, index, project
 from litsynth.db import connect
 
 
-def test_atalho_openai():
+def test_openai_shortcut():
     local = {"base_url": "http://localhost:11435/v1", "model": "bge-m3", "api_key_env": ""}
     assert project.embedding_settings(local) == ("http://localhost:11435/v1", "bge-m3", "")
     assert project.embedding_settings(local | {"model": "openai:text-embedding-3-large"}) == (
         "https://api.openai.com/v1", "text-embedding-3-large", "OPENAI_API_KEY")
 
 
-def test_troca_de_modelo_reindexa(tmp_path, monkeypatch):
+def test_model_change_reindexes(tmp_path, monkeypatch):
     monkeypatch.setattr(index, "document_chunks", lambda p: [(1, "x" * 100)])
     monkeypatch.setattr(index, "embed", lambda xs: [[1.0] * (2 if index._model() == "bge-m3" else 3) for _ in xs])
     monkeypatch.setenv("EMBED_MODEL", "bge-m3")
@@ -21,13 +21,13 @@ def test_troca_de_modelo_reindexa(tmp_path, monkeypatch):
     for cid in (1, 2):
         con.execute("INSERT INTO candidates(id,title) VALUES(?,?)", (cid, f"t{cid}"))
         index.index_candidate(con, cid, "a.pdf")
-    con.execute("UPDATE chunks SET model=NULL")  # banco de versão anterior
+    con.execute("UPDATE chunks SET model=NULL")  # database from a previous version
     assert index.is_indexed(con, 1, "a.pdf")
     monkeypatch.setenv("EMBED_MODEL", "text-embedding-3-large")
     assert not index.is_indexed(con, 1, "a.pdf")
     with pytest.raises(RuntimeError, match="bge-m3"):
         index.search_all(con, "q")
-    index.index_candidate(con, 1, "a.pdf")  # reindexar um só não pode misturar os modelos
+    index.index_candidate(con, 1, "a.pdf")  # reindexing only one cannot mix the models
     assert index.is_indexed(con, 1, "a.pdf") and not index.is_indexed(con, 2, "a.pdf")
     assert [h["candidate_id"] for h in index.search_all(con, "q")] == [1]
     assert index.search_chunks(con, 1, "q")
@@ -35,7 +35,7 @@ def test_troca_de_modelo_reindexa(tmp_path, monkeypatch):
         index.search_chunks(con, 2, "q")
 
 
-def test_limite_de_taxa(monkeypatch):
+def test_rate_limit(monkeypatch):
     replies = [(429, {"error": "rate"}), (200, {"data": [{"index": 0, "embedding": [1.0]}]})]
     sleeps = []
 

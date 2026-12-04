@@ -1,4 +1,4 @@
-"""/auto autônomo: poucas informações, o plano, o início de cada etapa e o relatório, sem conferência artigo por artigo."""
+"""Autonomous /auto: little information, the plan, the start of each stage and the report, without article-by-article checking."""
 from litsynth.agents import survey
 from litsynth.study import guide, mapping, overview, protocol, recovery, screen, search, slr, snowball
 
@@ -6,7 +6,7 @@ from test_guide import CFG, world
 from test_methods import SENT, make, setup
 
 
-def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
+def test_from_plan_to_report_with_one_confirmation(tmp_path, monkeypatch):
     p = make(methods=["mapping", "snowballing"], human_check=False)
     world(tmp_path, monkeypatch, p)
     con = setup(tmp_path, p)
@@ -17,7 +17,7 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
         menus.append(prompt)
         if "[a] start" in prompt:
             return "a"
-        # fora o plano, só o início das etapas e o resultado de cada estudo concluído
+        # besides the plan, only the start of the stages and the result of each finished study
         assert "Enter to start" in prompt or "Where to go?" in prompt, prompt
         return ""
 
@@ -25,7 +25,7 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
     text = "\n".join(said)
     assert "[a] start" in menus[0] and "[c] I want to check samples" in menus[0]
     starts = [x for x in said if x.startswith("\nBefore starting")]
-    # este estudo parte só do conjunto inicial: não há etapa de bases
+    # this study starts from the start set only: there is no database stage
     results = [x for x in menus if "Where to go?" in x]
     assert results and "=== Snowballing finished ===" in text
     assert len(starts) == len(menus) - 1 - len(results) and "the snowballing" in starts[0] and "the mapping" in starts[-1]
@@ -44,7 +44,7 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
     assert report.startswith("# Automated mapping")
 
 
-def test_busca_ampla_e_corrigida_sem_perguntar(tmp_path, monkeypatch):
+def test_broad_search_is_fixed_without_asking(tmp_path, monkeypatch):
     p = make(methods=["mapping"], human_check=False, max_per_query=5,
              queries=[{"source": "arxiv", "query": "abs:softmax"}])
     con = setup(tmp_path, p)
@@ -64,16 +64,16 @@ def test_busca_ampla_e_corrigida_sem_perguntar(tmp_path, monkeypatch):
     assert len(search.runs(con, "main", now)) == 1
 
 
-def test_correcoes_automaticas_so_as_seguras():
+def test_only_safe_automatic_fixes():
     options = [("usar a consulta sugerida", {"q": 1}), ("modo piloto", {"pilot": 25}), ("retirar esta consulta", {"x": 1}),
                ("seguir sem a base scopus", {"y": 1})]
     assert guide.Guide.automatic_fix("too_many", True, options) == options[0]
-    assert guide.Guide.automatic_fix("auth", False, options) is None  # retirar a base por falha de acesso só a pessoa escolhe
-    assert guide.Guide.automatic_fix("too_many", False, options[1:]) is None  # não vira piloto nem aumenta limite sozinho
+    assert guide.Guide.automatic_fix("auth", False, options) is None  # only the person chooses to drop a database because of an access failure
+    assert guide.Guide.automatic_fix("too_many", False, options[1:]) is None  # does not become a pilot nor raise a limit by itself
     assert guide.Guide.automatic_fix("network", False, options[1:]) is None
 
 
-def test_poucas_informacoes_no_inicio(tmp_path, monkeypatch):
+def test_little_information_at_the_start(tmp_path, monkeypatch):
     seen = {}
 
     def propose(root, study, methods, request, model, log=None, previous=None):
@@ -86,7 +86,7 @@ def test_poucas_informacoes_no_inicio(tmp_path, monkeypatch):
     assert (tmp_path / "outputs" / "main" / "request.txt").read_text().startswith("USER: softmax")
 
 
-def test_slr_sem_conferencia_declara_e_nao_se_diz_sistematica(tmp_path, monkeypatch):
+def test_unchecked_slr_declares_it_and_does_not_call_itself_systematic(tmp_path, monkeypatch):
     from test_methods import prepared
 
     p = make(methods=["review"], human_check=False, known_papers=["Seed paper about softmax units"])
@@ -97,7 +97,7 @@ def test_slr_sem_conferencia_declara_e_nao_se_diz_sistematica(tmp_path, monkeypa
     assert "No human verification" in threats and "random samples" not in threats
 
 
-def test_sementes_saem_do_texto_e_nada_e_inventado(tmp_path, monkeypatch):
+def test_seeds_come_from_the_text_and_nothing_is_invented(tmp_path, monkeypatch):
     text = ("USER: softmax em hardware. Não podem faltar:\n- Efficient Attention: Attention with Linear Complex-\nities (2021)\n"
             "- https://arxiv.org/abs/2009.14794v4\n- doi 10.1145/ABC.123\nASSISTANT: talvez Paper Que O Advisor Sugeriu Sozinho")
     wanted = ["Efficient Attention: Attention with Linear Complexities", "arXiv:2009.14794", "10.1145/abc.123"]
@@ -107,7 +107,7 @@ def test_sementes_saem_do_texto_e_nada_e_inventado(tmp_path, monkeypatch):
     assert protocol.Protocol.model_validate_json(path.read_text()).known_papers == wanted
 
 
-def test_sementes_entram_mesmo_sem_snowballing(tmp_path, monkeypatch):
+def test_seeds_enter_even_without_snowballing(tmp_path, monkeypatch):
     p = make(methods=["mapping"], human_check=False, known_papers=["arXiv:2009.14794"],
              queries=[{"source": "arxiv", "query": "abs:softmax"}])
     con = setup(tmp_path, p)
@@ -117,13 +117,13 @@ def test_sementes_entram_mesmo_sem_snowballing(tmp_path, monkeypatch):
     assert guide.state(con, tmp_path, "main") == ("start_set", None)
     assert snowball.start_set(con, "main", p, lambda s: None) == 0
     assert 7 in [r["id"] for r in search.records(con, "main", p)] and guide.state(con, tmp_path, "main") == ("screen", "title")
-    assert search.known_found(con, "main", p) == [("arXiv:2009.14794", False)]  # a consulta não achou, e isso é dito
+    assert search.known_found(con, "main", p) == [("arXiv:2009.14794", False)]  # the query did not find it, and that is said
     con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) VALUES('main',1,7,'forward','x',1,1,'')")
     con.execute("INSERT INTO snow_links VALUES(last_insert_rowid(), 99)")
     assert 99 not in [r["id"] for r in search.records(con, "main", p)]
 
 
-def test_pausar_antes_da_etapa_nao_gasta_e_pergunta_de_novo(tmp_path, monkeypatch):
+def test_pausing_before_a_stage_spends_nothing_and_asks_again(tmp_path, monkeypatch):
     p = make(methods=["mapping"], human_check=False, queries=[{"source": "arxiv", "query": "abs:softmax"}])
     con = setup(tmp_path, p)
     monkeypatch.setattr(search, "count", lambda q: 120)
@@ -144,7 +144,7 @@ def test_pausar_antes_da_etapa_nao_gasta_e_pergunta_de_novo(tmp_path, monkeypatc
     assert "## 1. Database search" in doc and "| arxiv | `abs:softmax` | 1 |" in doc and "| Unique records | 1 |" in doc
 
 
-def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
+def test_review_has_its_own_section_and_estimate(tmp_path, monkeypatch):
     from litsynth.study import estimate
     from test_methods import prepared
 
@@ -159,7 +159,7 @@ def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
 
 
 def _answers(*first):
-    """Responde as paradas em ordem; o que não foi previsto pausa."""
+    """Answers the stops in order; whatever was not foreseen pauses."""
     replies, asked = iter(first), []
 
     def ask(prompt):
@@ -169,7 +169,7 @@ def _answers(*first):
     return ask, asked
 
 
-def test_limitar_antes_da_busca_refaz_a_conta_e_grava_no_protocolo(tmp_path, monkeypatch):
+def test_limiting_before_the_search_recounts_and_saves_in_the_protocol(tmp_path, monkeypatch):
     p = make(methods=["mapping"], human_check=False, queries=[{"source": "arxiv", "query": "abs:softmax"}])
     con = setup(tmp_path, p)
     monkeypatch.setattr(search, "count", lambda q: 2000)
@@ -184,11 +184,11 @@ def test_limitar_antes_da_busca_refaz_a_conta_e_grava_no_protocolo(tmp_path, mon
     assert "a number to limit" in asked[0] and "Enter to start with at most 50 articles" in asked[2]
     now = protocol.require(con, "main")
     assert now.selection_limit == 50 and "Set before screening" in protocol.render(con, "main")
-    # confirmado o limite, a busca não é perguntada de novo
+    # once the limit is confirmed, the search is not asked again
     assert sum(x.startswith("\nBefore starting the database search") for x in said) == 1
 
 
-def test_limitar_com_registros_triados_abre_a_selecao(tmp_path, monkeypatch):
+def test_limiting_with_screened_records_opens_the_selection(tmp_path, monkeypatch):
     from test_methods import prepared
 
     con, models = prepared(tmp_path, monkeypatch, make(human_check=False))
@@ -199,11 +199,11 @@ def test_limitar_com_registros_triados_abre_a_selecao(tmp_path, monkeypatch):
     g = guide.Guide(con, tmp_path, CFG, ask=ask, say=lambda s: None)
     try:
         g.gate("main", p, "quality", None)
-        raise AssertionError("devia recalcular o passo")
+        raise AssertionError("should recompute the step")
     except guide.Replan:
         pass
     assert chosen == [1] and len(asked) == 2
-    ask, asked = _answers("7", "")  # na triagem por resumo não há quantidade a escolher
+    ask, asked = _answers("7", "")  # in abstract screening there is no quantity to choose
     g = guide.Guide(con, tmp_path, CFG, ask=ask, say=lambda s: None)
     try:
         g.gate("main", p, "screen", "title")

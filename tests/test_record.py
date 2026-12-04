@@ -1,4 +1,4 @@
-"""Registro de pesquisa: chamadas, ligação com as linhas do banco, histórico, versões, cache do mapeamento e pacote."""
+"""Research record: calls, link with the database rows, history, versions, mapping cache and package."""
 import csv
 import hashlib
 import json
@@ -15,7 +15,7 @@ from test_backends import _fake
 from test_methods import SENT, make, prepared
 
 
-def test_chamada_registra_prompt_resposta_modelo_e_falha(tmp_path, monkeypatch):
+def test_call_records_prompt_answer_model_and_failure(tmp_path, monkeypatch):
     obs.init(tmp_path, "teste")
     monkeypatch.setenv("ELSEVIER_API_KEY", "segredo-muito-secreto")
     _fake(tmp_path, monkeypatch, """
@@ -39,7 +39,7 @@ print(json.dumps({"type": "result", "is_error": False, "result": "resposta"}))""
     assert "segredo-muito-secreto" not in record.calls_path(tmp_path).read_text()
 
 
-def test_linhas_do_banco_apontam_para_as_chamadas_e_refazer_nao_apaga(tmp_path):
+def test_database_rows_point_to_calls_and_redo_does_not_erase(tmp_path):
     obs.init(tmp_path, "teste")
     con = connect(tmp_path / "x.db")
 
@@ -68,13 +68,13 @@ def test_linhas_do_banco_apontam_para_as_chamadas_e_refazer_nao_apaga(tmp_path):
             con.execute(sql)
 
 
-def test_banco_antigo_ganha_colunas_e_historico_do_que_ja_tinha(tmp_path):
+def test_old_database_gains_columns_and_history(tmp_path):
     old = sqlite3.connect(tmp_path / "x.db")
     old.execute("CREATE TABLE survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT)")
     old.execute("INSERT INTO survey VALUES('k', 'note', '\"antiga\"', 't')")
     old.commit()
     old.close()
-    for _ in range(2):  # reabrir não repete a cópia
+    for _ in range(2):  # reopening does not repeat the copy
         con = connect(tmp_path / "x.db")
     rows = con.execute("SELECT op, data FROM history WHERE tbl='survey'").fetchall()
     assert [r["op"] for r in rows] == ["snapshot"] and json.loads(rows[0]["data"])["key"] == "k"
@@ -105,7 +105,7 @@ def _mapped(tmp_path, monkeypatch):
     return p, con, models, asked
 
 
-def test_mapeamento_repete_o_relatorio_e_guarda_as_versoes(tmp_path, monkeypatch):
+def test_mapping_repeats_the_report_and_keeps_versions(tmp_path, monkeypatch):
     obs.init(tmp_path, "teste")
     p, con, models, asked = _mapped(tmp_path, monkeypatch)
     quiet = lambda s: None  # noqa: E731
@@ -113,7 +113,7 @@ def test_mapeamento_repete_o_relatorio_e_guarda_as_versoes(tmp_path, monkeypatch
     first = path.read_text()
     assert mapping.report(con, tmp_path, "main", p, models, quiet).read_text() == first and len(asked) == 1
     versions = path.parent / "versions"
-    assert len(list(versions.iterdir())) == 1  # nada mudou: nenhuma cópia a mais
+    assert len(list(versions.iterdir())) == 1  # nothing changed: no extra copy
     second = mapping.report(con, tmp_path, "main", p, models, quiet, fresh=True).read_text()
     assert len(asked) == 2 and second != first
     kept = sorted(versions.iterdir())
@@ -125,7 +125,7 @@ def test_mapeamento_repete_o_relatorio_e_guarda_as_versoes(tmp_path, monkeypatch
     assert json.loads(row["calls"])[0] in {c["id"] for c in record.read_calls(tmp_path)} and row["model"]
 
 
-def test_pacote_com_manifesto_e_hashes(tmp_path, monkeypatch):
+def test_package_with_manifest_and_hashes(tmp_path, monkeypatch):
     obs.init(tmp_path, "teste")
     p, con, models, _ = _mapped(tmp_path, monkeypatch)
     mapping.report(con, tmp_path, "main", p, models, lambda s: None)
@@ -153,6 +153,6 @@ def test_pacote_com_manifesto_e_hashes(tmp_path, monkeypatch):
         package.build(con, tmp_path, "outro")
 
 
-def test_comandos():
+def test_commands():
     a = commands.parser().parse_args(["package", "--pdfs"])
     assert a.action == "package" and a.pdfs

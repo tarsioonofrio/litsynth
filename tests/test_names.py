@@ -1,4 +1,4 @@
-"""Projetos, variáveis e relatórios do nome antigo (lit-review) continuam valendo no litsynth."""
+"""Projects, variables and reports of the old name (lit-review) keep working in litsynth."""
 import tomllib
 import zipfile
 
@@ -9,7 +9,7 @@ from litsynth.study import commands, package, protocol, slr
 from test_guide import _many
 
 
-def test_projeto_novo_usa_o_nome_novo_e_o_antigo_continua(tmp_path):
+def test_new_project_uses_the_new_name_and_old_one_keeps_working(tmp_path):
     new = project.init(tmp_path / "novo")
     assert (new / "litsynth.toml").exists() and (new / "litsynth.db").exists()
     old = project.init(tmp_path / "antigo")
@@ -17,13 +17,13 @@ def test_projeto_novo_usa_o_nome_novo_e_o_antigo_continua(tmp_path):
     (old / "litsynth.db").rename(old / "lit-review.db")
     assert project.find_root(old / "outputs") == old and project.load(old)["name"] == "antigo"
     assert names.database(old).name == "lit-review.db" and names.config(old).name == "lit-review.toml"
-    (old / "lit-review.db").unlink()  # projeto antigo sem banco: não cria um com o outro nome
+    (old / "lit-review.db").unlink()  # old project without a database: does not create one with the other name
     connect(names.database(old)).close()
     assert (old / "lit-review.db").exists() and not (old / "litsynth.db").exists()
     assert tomllib.loads(names.config(old).read_text())["name"] == "antigo"
 
 
-def test_variaveis_e_pastas_antigas(tmp_path, monkeypatch):
+def test_old_variables_and_folders(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("LITSYNTH_ENV", raising=False)
     monkeypatch.delenv("LIT_REVIEW_ENV", raising=False)
@@ -38,14 +38,14 @@ def test_variaveis_e_pastas_antigas(tmp_path, monkeypatch):
     assert names.getenv("CHROME") == "/y"
 
 
-def test_comando_antigo_chama_o_mesmo_programa():
+def test_old_command_calls_the_same_program():
     import lit_review.cli
 
     import litsynth.cli
     assert lit_review.cli.main is litsynth.cli.main
 
 
-def test_pacote_de_projeto_antigo_guarda_os_nomes_do_projeto(tmp_path, monkeypatch):
+def test_old_project_package_keeps_the_project_names(tmp_path, monkeypatch):
     p, con = _many(tmp_path, monkeypatch)
     (tmp_path / "lit-review.toml").write_text('[models]\nadvisor = "A"\n')
     target = connect(tmp_path / "lit-review.db")
@@ -57,7 +57,7 @@ def test_pacote_de_projeto_antigo_guarda_os_nomes_do_projeto(tmp_path, monkeypat
         assert {"lit-review.db", "lit-review.toml"} <= set(z.namelist())
 
 
-def test_slr_continua_aceito_e_vira_review(tmp_path):
+def test_slr_is_still_accepted_and_becomes_review(tmp_path):
     p = protocol.Protocol(methods=["slr", "mapping"], question="q")
     assert p.methods == ["review", "mapping"] and protocol.parse_methods("SLR, revisão") == ["review"]
     assert p.summary_key() == protocol.Protocol(methods=["review", "mapping"], question="q").summary_key()

@@ -1,4 +1,4 @@
-"""Download dos PDFs: o que falhou não é tentado de novo, a editora que só falha fica de lado e os que faltam vão para uma lista."""
+"""PDF download: what failed is not tried again, a publisher that only fails is set aside and the missing ones go to a list."""
 import types
 
 import pytest
@@ -36,22 +36,22 @@ def world(tmp_path, monkeypatch):
     return tmp_path, con, p, calls
 
 
-def test_falha_nao_e_repetida_e_editora_que_so_falha_fica_de_lado(world):
+def test_failure_not_repeated_and_failing_publisher_set_aside(world):
     root, con, p, calls = world
     cfg = {"browser": {"max_steps": 1, "min_interval_s": 0}}
     (root / "outputs" / "main").mkdir(parents=True)
     res = commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
-    # 5 falhas seguidas da 10.1016 fecham a editora: os outros 2 não são tentados; o da outra editora baixa
+    # 5 failures in a row of 10.1016 close the publisher: the other 2 are not tried; the one from the other publisher downloads
     assert calls.count("10.1109/y.8") == 1 and sum(c.startswith("10.1016") for c in calls) == commands.SKIP_AFTER
     assert res["downloaded_now"] == 1 and res["missing"] == 7 and res["included_by_title"] == 8
     skipped = con.execute("SELECT error FROM pdfs WHERE error LIKE 'skipped%'").fetchall()
     assert len(skipped) == 2
     lista = (root / "outputs" / "main" / "missing_pdfs.csv").read_text()
     assert "Paper 1" in lista and "https://doi.org/10.1016/x.1" in lista and "1.pdf" in lista and "Paper 8" not in lista
-    # segunda passada: nada novo para tentar
+    # second pass: nothing new to try
     calls.clear()
     again = commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
     assert calls == [] and again["missing"] == 7
-    # --force repete os que falharam
+    # --force repeats the ones that failed
     commands.fetch_included(con, root, cfg, "main", p, lambda s: None, retry=True)
     assert len(calls) == commands.SKIP_AFTER

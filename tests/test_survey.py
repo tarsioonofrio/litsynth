@@ -1,4 +1,4 @@
-"""Revisão completa com modelos falsos: citações, conferência, montagem e retomada."""
+"""Complete review with fake models: citations, checking, assembly and resumption."""
 import json
 import re
 
@@ -11,7 +11,7 @@ from litsynth.task import Task
 SENT = "Our separable kernel reaches 12.5% lower perplexity on the frozen model."
 
 
-def test_citacoes_e_numeros():
+def test_citations_and_numbers():
     text, bad = survey.clean_citations("A [P1, P2]. B [@P9] . C [@P1; @P9].", {"P1", "P2"})
     assert text == "A [@P1; @P2]. B. C [@P1]." and bad == ["P9", "P9"]
     out, order = survey.number_citations("x [@P7] y [@P3; @P7]")
@@ -20,19 +20,19 @@ def test_citacoes_e_numeros():
     assert survey.unsupported_numbers("at 1.5 GHz", "runs at 11.5 GHz") == ["1.5"]
 
 
-def test_formulas_e_celulas():
+def test_formulas_and_cells():
     assert survey.dollar_math("a \\(x^2\\) b".replace("\\\\", "\\")) == "a $x^2$ b"
     assert survey.dollar_math(r"\[" + "\ny\n" + r"\]") == "$$\ny\n$$"
     assert survey._cell("um dois três quatro", 12) == "um dois …"
 
 
-def test_referencias_removidas_do_texto():
+def test_references_removed_from_text():
     pages = ["intro " * 200, "body\nReferences\n[1] Someone", "Appendix A\nproof"]
     t = survey.body_text(pages)
     assert "Someone" not in t and "proof" in t
 
 
-def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
+def test_review_end_to_end(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     for i, title in enumerate(["Separable kernels for attention", "Hardware softmax unit", "Unrelated vision application"], 1):
         pdf = tmp_path / f"{i}.pdf"
@@ -77,7 +77,7 @@ def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
 
     def fake_stream(model, messages, meta=None, **kw):
         system, user = messages[0]["content"], messages[1]["content"]
-        assert model == "c"  # o Advisor nunca escreve
+        assert model == "c"  # the Advisor never writes
         if system == survey.REVISE_SYS:
             revisions.append(user)
             return "## Invented section\n\nRevised with the caveat [@P1; @P55].\nDOUBT: still unsure"
@@ -115,10 +115,10 @@ def test_revisao_de_ponta_a_ponta(tmp_path, monkeypatch):
     assert heads.index(next(h for h in heads if "Comparative analysis" in h)) < heads.index(next(h for h in heads if "Conclusion" in h))
     n = len(calls)
     survey.write_survey(con, tmp_path, task, models, say=lambda *a: None)
-    assert len(calls) == n  # tudo veio do cache
+    assert len(calls) == n  # everything came from the cache
 
 
-def test_documento_grande_e_lido_em_partes_e_falha_preserva_o_texto(tmp_path, monkeypatch):
+def test_large_document_read_in_parts_and_failure_keeps_text(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     seen: list[str] = []
 
@@ -141,12 +141,12 @@ def test_documento_grande_e_lido_em_partes_e_falha_preserva_o_texto(tmp_path, mo
     assert out == "## One\n\nAlpha text that is long.\n\n## Two\n\nShorter." and "was not applied" in w.editor_warnings[0]
 
 
-def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
+def test_advisor_asks_structure_and_candidate_reorganizes(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     doc = ("## Abstract\n\nShort.\n\n## Linear units\n\nLinear [@P1].\n\n## Lookup units\n\nLookup [@P2].\n\n"
            "### Synthesis\n\nBoth are cheap [@P2].\n\n## Conclusion\n\nDone.")
     plans = [
-        {"sections": [{"heading": "Abstract", "blocks": [1]}], "removed": [2, 3, 4, 5]},  # perderia artigos: recusado
+        {"sections": [{"heading": "Abstract", "blocks": [1]}], "removed": [2, 3, 4, 5]},  # would lose articles: refused
         {"sections": [{"heading": "Abstract", "blocks": [1]},
                       {"heading": "Hardware units", "blocks": [3, 2], "write": "Compare them [P1] [P2]."},
                       {"heading": "Conclusion", "blocks": [5]}], "removed": [4]},
@@ -175,13 +175,13 @@ def test_advisor_pede_estrutura_e_o_candidate_reorganiza(tmp_path, monkeypatch):
                    "Compared side by side [@P1; @P2].\n\n## Conclusion\n\nDone.")
     assert w.stats["restructured"] == 1 and not w.editor_warnings
 
-    plans[:] = [{"sections": [{"heading": "Summary", "blocks": [1, 2, 3, 4, 5]}]}]  # renomeia o resumo: sempre recusado
+    plans[:] = [{"sections": [{"heading": "Summary", "blocks": [1, 2, 3, 4, 5]}]}]  # renames the abstract: always refused
     con.execute("DELETE FROM survey")
     asked.clear()
     assert w.whole(doc, notes, {"P1", "P2"}) == doc and "requested structure change was not applied" in w.editor_warnings[-1]
 
 
-def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
+def test_new_text_rewriting_the_section_stays_out():
     from litsynth.agents import survey
 
     old = ("### Units\n\n" + " ".join(f"word{i}" for i in range(60)) + "\n\n| P1 (5.0) | RTL synthesis and simulation with normalized "
@@ -195,7 +195,7 @@ def test_texto_novo_que_reescreve_a_secao_fica_de_fora():
     assert survey._whole_lines(text, 1000) == text
 
 
-def test_ajustes_por_trecho_e_linguagem_de_rascunho(tmp_path, monkeypatch):
+def test_passage_adjustments_and_drafting_language(tmp_path, monkeypatch):
     from litsynth.agents import survey
 
     assert survey._block_numbers("Keep B9 and absorb B12. B10–B11 stay.") == {9, 10, 11, 12}

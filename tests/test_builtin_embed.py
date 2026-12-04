@@ -1,4 +1,4 @@
-"""Embeddings embutidos (FastEmbed): escolha, padrão de projeto novo e erros, sem baixar modelo."""
+"""Built-in embeddings (FastEmbed): choice, default of a new project and errors, without downloading a model."""
 import tomllib
 
 import pytest
@@ -6,7 +6,7 @@ import pytest
 from litsynth import embed, embed_builtin, project
 
 
-def test_projeto_novo_usa_o_embutido(tmp_path):
+def test_new_project_uses_the_builtin(tmp_path):
     cfg = tomllib.loads(project.CONFIG.format(name="x"))
     assert project.embedding_settings(cfg["embedding"]) == ("", "builtin:bge-m3-int8", "")
     assert project.embedding_settings({"model": "builtin"}) == ("", embed_builtin.DEFAULT, "")
@@ -17,7 +17,7 @@ def test_projeto_novo_usa_o_embutido(tmp_path):
         project.embedding_settings({"model": "builtin:outro"})
 
 
-def test_detecta_modelo_baixado(tmp_path, monkeypatch):
+def test_detects_downloaded_model(tmp_path, monkeypatch):
     monkeypatch.setenv("LITSYNTH_MODELS", str(tmp_path))
     assert not embed_builtin.downloaded("builtin:bge-m3")
     d = tmp_path / "models--BAAI--bge-m3" / "onnx_snapshots" / "abc" / "onnx"
@@ -26,7 +26,7 @@ def test_detecta_modelo_baixado(tmp_path, monkeypatch):
     assert embed_builtin.downloaded("builtin:bge-m3") and not embed_builtin.downloaded("builtin")
 
 
-def test_embutido_nao_usa_rede_http(monkeypatch):
+def test_builtin_uses_no_http(monkeypatch):
     class Engine:
         def embed(self, texts, batch_size):
             import numpy as np

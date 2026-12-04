@@ -1,4 +1,4 @@
-"""Snowballing, mapeamento e SLR com bases e modelos falsos."""
+"""Snowballing, mapping and SLR with fake databases and models."""
 import csv
 import re
 import xml.etree.ElementTree as ET
@@ -44,7 +44,7 @@ def screening(monkeypatch):
 
 
 def fill(con, root, p, phase):
-    """Preenche a amostra concordando com os modelos."""
+    """Fills in the sample agreeing with the models."""
     path = screen.draw_sample(con, root, "main", phase, p)
     batch = screen.next_batch(con, "main", phase, p)
     d = screen.decisions(con, "main", phase, p.criteria_hash())
@@ -64,7 +64,7 @@ def add_pdfs(con, tmp_path, ids):
     con.commit()
 
 
-def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
+def test_snowballing_to_saturation_and_resume(tmp_path, monkeypatch):
     p = make(methods=["snowballing"])
     con = setup(tmp_path, p)
     screening(monkeypatch)
@@ -83,17 +83,17 @@ def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
     monkeypatch.setattr(snowball, "SOURCES", {"a": source("a"), "b": source("b")})
     quiet = lambda *a: None  # noqa: E731
     with pytest.raises(SystemExit, match="without .* screening"):
-        snowball.iterate(con, "main", p, say=quiet)  # o conjunto inicial também é triado
+        snowball.iterate(con, "main", p, say=quiet)  # the start set is screened too
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, quiet)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
     assert res["iteration"] == 1 and res["new_articles"] == 3 and res["failures"] == [(1, "forward", "b")]
     assert commands.next_step(con, tmp_path, "main").startswith(("study abstracts", "study screen title"))
     assert snowball.expanded(con, "main") == {(1, "backward")}
     fail["on"] = False
-    res = snowball.iterate(con, "main", p, from_title=True, say=quiet)  # termina a mesma iteração, sem exigir triagem antes
+    res = snowball.iterate(con, "main", p, from_title=True, say=quiet)  # finishes the same iteration, without requiring screening first
     assert res["iteration"] == 1 and "failures" not in res and res["new_articles"] == 3
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, quiet)
-    fill(con, tmp_path, p, "title")  # rodada 0
+    fill(con, tmp_path, p, "title")  # round 0
     assert screen.unchecked(con, "main", "title", p) == [1]
     assert fill(con, tmp_path, p, "title").name == "sample_title_it1.csv" and not screen.unchecked(con, "main", "title", p)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
@@ -105,7 +105,7 @@ def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
     assert "## Snowballing" in text and "| Duplicates removed | 0 |" in text
 
 
-def test_falha_aceita_vira_lacuna(tmp_path, monkeypatch):
+def test_accepted_failure_becomes_a_gap(tmp_path, monkeypatch):
     p = make(methods=["snowballing"])
     con = setup(tmp_path, p)
     screening(monkeypatch)
@@ -122,7 +122,7 @@ def test_falha_aceita_vira_lacuna(tmp_path, monkeypatch):
 
 
 def prepared(tmp_path, monkeypatch, p):
-    """Três artigos triados até o texto completo (um excluído no título)."""
+    """Three articles screened up to full text (one excluded by title)."""
     con = setup(tmp_path, p)
     screening(monkeypatch)
     ids = []
@@ -144,7 +144,7 @@ def prepared(tmp_path, monkeypatch, p):
     return con, m
 
 
-def test_analise_exige_triagem_completa(tmp_path, monkeypatch):
+def test_analysis_requires_complete_screening(tmp_path, monkeypatch):
     p = make()
     con, models = prepared(tmp_path, monkeypatch, p)
     con.execute("INSERT INTO candidates(id,title,year,source) VALUES(9,'Late snowball paper',2024,'x')")
@@ -154,7 +154,7 @@ def test_analise_exige_triagem_completa(tmp_path, monkeypatch):
             fn()
 
 
-def test_mapeamento(tmp_path, monkeypatch):
+def test_mapping(tmp_path, monkeypatch):
     p = make()
     con, models = prepared(tmp_path, monkeypatch, p)
     scheme = mapping.Scheme(facets=[mapping.Facet(name="Technique", categories=["lookup table", "linear"]),
@@ -200,7 +200,7 @@ def test_mapeamento(tmp_path, monkeypatch):
         mapping.approve(con, tmp_path, "main")
 
 
-def test_slr_ate_a_sintese(tmp_path, monkeypatch):
+def test_slr_up_to_synthesis(tmp_path, monkeypatch):
     p = make()
     con, models = prepared(tmp_path, monkeypatch, p)
     quiet = lambda *a: None  # noqa: E731
@@ -216,7 +216,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     monkeypatch.setattr(slr, "chat_model", model)
     seen = []
 
-    def forgetful(name, system, user, schema, **kw):  # a primeira resposta vem incompleta
+    def forgetful(name, system, user, schema, **kw):  # the first answer comes incomplete
         out = model(name, system, user, schema, **kw)
         if schema is slr.Grades and not seen:
             seen.append(1)
@@ -225,7 +225,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
 
     monkeypatch.setattr(slr, "chat_model", forgetful)
     assert slr.quality(con, "main", p, models, quiet)["assessed"] == 2
-    assert slr.scores(con, "main", p) == {1: 1.0, 2: 1.0}  # sim x não: sem desempate, conta a mais baixa
+    assert slr.scores(con, "main", p) == {1: 1.0, 2: 1.0}  # yes x no: no tie-break, the lower one counts
     res = slr.extract(con, "main", p, models, quiet)
     assert res["extracted"] == 2 and res["unconfirmed_values"] == 0
     with pytest.raises(SystemExit, match="sample"):
@@ -269,7 +269,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
                      "disagreed on 2 of 4 answers (2 between yes and no)", "### F1: energy reduction",
                      "No quantitative pooling", "Data extraction — Human verification sample: not completed"):
         assert expected in doc, expected
-    assert "disagreed on 2 of 4" in doc.split("## Abstract")[1].split("\n## ")[0]  # frase calculada, no resumo
+    assert "disagreed on 2 of 4" in doc.split("## Abstract")[1].split("\n## ")[0]  # computed sentence, in the abstract
     assert "Appendix B" not in doc and "included or undecided" not in doc and "flow.md" in doc
     assert "@P" not in doc and any("STUDY QUALITY" in x and "P1=1" in x for x in prompts)
     assert (tmp_path / "outputs" / "main" / "quality.csv").exists() and not (tmp_path / "outputs" / "review.md").exists()
@@ -284,7 +284,7 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
     assert "No human verification" in doc.split("## ")[0] and any("never call this work a systematic review" in x for x in prompts)
 
 
-def test_amostra_cobre_artigos_novos(tmp_path):
+def test_sample_covers_new_articles(tmp_path):
     p = make(sample_min=100)
     con = connect(tmp_path / "x.db")
     row = [{"item": "Q1", "value": "yes", "verified": True}]
@@ -303,7 +303,7 @@ def test_amostra_cobre_artigos_novos(tmp_path):
     assert [r[0] for r in again[1:]] == ["2"]
 
 
-def test_protocolo_por_metodo(tmp_path):
+def test_protocol_by_method(tmp_path):
     assert "quality" in " ".join(make(quality=[]).problems())
     assert not make(methods=["snowballing"], queries=[], research_questions=[]).problems()
     assert "database queries" in " ".join(make(queries=[], known_papers=[]).problems())

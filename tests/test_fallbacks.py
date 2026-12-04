@@ -12,7 +12,7 @@ async def _serve(handler):
 
 
 def _tunnel(status: bytes) -> bytes:
-    """Abre um CONNECT para um destino de eco através do encaminhador, com um upstream que responde `status`."""
+    """Opens a CONNECT to an echo destination through the forwarder, with an upstream that answers `status`."""
     async def run():
         async def upstream(r, w):
             await r.readuntil(b"\r\n\r\n")
@@ -41,18 +41,18 @@ def _tunnel(status: bytes) -> bytes:
     return asyncio.run(run())
 
 
-def test_proxy_403_conecta_direto():
+def test_proxy_403_connects_directly():
     out = _tunnel(b"403 Forbidden")
     assert b" 200 " in out and out.endswith(b"ola")
 
 
-def test_proxy_407_nao_contorna():
+def test_proxy_407_is_not_bypassed():
     assert b" 407 " in _tunnel(b"407 Proxy Authentication Required")
 
 
 
 
-def test_verify_desliga_fonte_que_falha(tmp_path, monkeypatch):
+def test_verify_disables_failing_source(tmp_path, monkeypatch):
     con = connect(tmp_path / "x.db")
     for i in range(6):
         con.execute("INSERT INTO candidates(title,status,source) VALUES(?,?,?)", (f"t{i}", "include", "x"))
@@ -67,7 +67,7 @@ def test_verify_desliga_fonte_que_falha(tmp_path, monkeypatch):
     assert len(calls) == verify.MAX_FAILURES
 
 
-def test_autocomplete_dos_comandos():
+def test_command_autocomplete():
     from litsynth.chat import suggestions
     names = lambda t: [s[0] for s in suggestions(t)]
     assert "run" in names("/") and names("/ap") == ["approve"]
@@ -79,7 +79,7 @@ def test_autocomplete_dos_comandos():
     assert names("texto /ru") == [] and names("/a\nb") == []
 
 
-def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
+def test_s2_batch_feeds_the_lookup_cache(tmp_path, monkeypatch):
     from litsynth.tools.search import semanticscholar as s2
     calls = []
 
@@ -109,10 +109,10 @@ def test_s2_lote_alimenta_o_cache_do_lookup(tmp_path, monkeypatch):
     assert s2.lookup(cands[0], tmp_path)["title"] == "T DOI:10.1/a(b)"
     assert s2.lookup(cands[1], tmp_path)["found"]
     assert s2.cached(cands[0], tmp_path) and not s2.cached(cands[2], tmp_path)
-    assert s2.prefetch(cands, tmp_path) == 0  # tudo em cache
+    assert s2.prefetch(cands, tmp_path) == 0  # everything cached
 
 
-def test_s2_espera_de_verdade_depois_de_429(monkeypatch):
+def test_s2_really_waits_after_429(monkeypatch):
     from litsynth.tools.search import semanticscholar as s2
     slept, answers = [], [429, 429, 200]
     monkeypatch.setattr(s2, "throttle", lambda *a: None)
@@ -124,7 +124,7 @@ def test_s2_espera_de_verdade_depois_de_429(monkeypatch):
     assert s2._request("GET", "/x").status_code == 429 and slept == list(s2.BACKOFF)
 
 
-def test_fetch_doi_do_arxiv_e_preprint_por_titulo(tmp_path, monkeypatch):
+def test_fetch_arxiv_doi_and_preprint_by_title(tmp_path, monkeypatch):
     from litsynth.tools import fetch as f
     got = []
     monkeypatch.setattr(f, "fetch_arxiv", lambda aid, d: got.append(aid) or {"status": "ok", "source": "arxiv"})
@@ -142,7 +142,7 @@ def test_fetch_doi_do_arxiv_e_preprint_por_titulo(tmp_path, monkeypatch):
     assert res["status"] == "pending" and "paywall" in res["error"]
 
 
-def test_fetch_reabre_o_navegador_que_caiu(tmp_path, monkeypatch):
+def test_fetch_reopens_the_crashed_browser(tmp_path, monkeypatch):
     from litsynth.tools.fetch.browser import BrowserAgent
     monkeypatch.setenv("LITSYNTH_NO_AUTOSTART", "1")
     agent = BrowserAgent()

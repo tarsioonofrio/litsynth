@@ -1,4 +1,4 @@
-"""Erros no /auto: repetir o passageiro sozinho, correção proposta pelo Advisor e aplicada só com a escolha do usuário."""
+"""Errors in /auto: retry the transient one alone, fix proposed by the Advisor and applied only with the user's choice."""
 import httpx
 import pytest
 
@@ -50,7 +50,7 @@ def drive(con, tmp_path, replies, cfg=None):
     return g, said, menus
 
 
-def test_classificacao():
+def test_classification():
     def status(code):
         r = httpx.Response(code, request=httpx.Request("GET", "http://x"))
         return httpx.HTTPStatusError("x", request=r.request, response=r)
@@ -60,7 +60,7 @@ def test_classificacao():
     assert recovery.classify(RuntimeError("OpenAlex: cota diária esgotada (429)")) == "quota"
 
 
-def test_falha_passageira_repete_sozinha(tmp_path, monkeypatch):
+def test_transient_failure_retries_alone(tmp_path, monkeypatch):
     con = setup(tmp_path)
     pages(monkeypatch, {}, {"arxiv": [httpx.ConnectError("caiu")]})
     g, said, menus = drive(con, tmp_path, [])
@@ -69,11 +69,11 @@ def test_falha_passageira_repete_sozinha(tmp_path, monkeypatch):
     assert any("trying again in 10s" in s for s in said)
 
 
-def test_advisor_restringe_consulta_ate_caber_e_usuario_so_escolhe(tmp_path, monkeypatch):
+def test_advisor_narrows_query_until_it_fits_and_user_only_chooses(tmp_path, monkeypatch):
     con = setup(tmp_path)
     narrow = '("softmax approximation") AND (FPGA)'
     pages(monkeypatch, {BIG: 5000, '("softmax") AND (FPGA)': 900, narrow: 40})
-    proposals = iter(['("softmax") AND (FPGA', '("softmax") AND (FPGA)', narrow])  # sintaxe ruim, grande demais, boa
+    proposals = iter(['("softmax") AND (FPGA', '("softmax") AND (FPGA)', narrow])  # bad syntax, too large, good
     seen = []
 
     def model(name, system, user, schema, **kw):
@@ -92,7 +92,7 @@ def test_advisor_restringe_consulta_ate_caber_e_usuario_so_escolhe(tmp_path, mon
     assert len(search.runs(con, "main", p)) == 2 and len(menus) == 1
 
 
-def test_sem_advisor_ainda_ha_opcoes_e_sem_acesso_retira_a_base(tmp_path, monkeypatch):
+def test_without_advisor_there_are_still_options_and_no_access_drops_database(tmp_path, monkeypatch):
     con = setup(tmp_path)
 
     def denied():
@@ -112,7 +112,7 @@ def test_sem_advisor_ainda_ha_opcoes_e_sem_acesso_retira_a_base(tmp_path, monkey
     assert any("litsynth setup" in s for s in said)
 
 
-def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
+def test_switches_model_when_the_stage_fails(tmp_path, monkeypatch):
     con = setup(tmp_path)
     (tmp_path / "litsynth.toml").write_text('[models]\nadvisor = "claude:sonnet"\ncandidate = "opencode:opencode-go/deepseek-v4.1-flash"\n')
     monkeypatch.setattr(accounts, "detect", lambda: {"claude": "ok", "codex": "no-login", "opencode": "ok"})
@@ -125,7 +125,7 @@ def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
     assert 'candidate = "claude:haiku"' in (tmp_path / "litsynth.toml").read_text() and g.models["A"] == "claude:haiku"
 
 
-def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkeypatch):
+def test_openalex_sends_key_in_both_flows_and_explains_401(tmp_path, monkeypatch):
     import httpx
     from litsynth.study import search
     from litsynth.tools.search import common, openalex
@@ -141,7 +141,7 @@ def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkey
     monkeypatch.setattr(common.httpx, "request", api)
     monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
     monkeypatch.setenv("OPENALEX_API_KEY", "segredo-openalex")
-    _, info = openalex.search("softmax", tmp_path)  # busca do fluxo antigo (/run)
+    _, info = openalex.search("softmax", tmp_path)  # search of the old flow (/run)
     search._openalex_get({"filter": "x"})
     assert [x["api_key"] for x in sent] == ["segredo-openalex"] * 2
     assert "segredo-openalex" not in str(info) and all("segredo-openalex" not in f.read_text() for f in tmp_path.rglob("*.json"))

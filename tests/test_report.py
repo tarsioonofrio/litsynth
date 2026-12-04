@@ -1,4 +1,4 @@
-"""Relatórios em HTML e grafo de citações."""
+"""HTML reports and citation graph."""
 import base64
 import csv
 import hashlib
@@ -14,7 +14,7 @@ from litsynth.study import charts, citations, commands, mapping, search, snowbal
 from test_methods import make, prepared
 
 
-def test_html_escapa_conteudo_e_so_embute_imagens_da_pasta(tmp_path):
+def test_html_escapes_content_and_embeds_only_folder_images(tmp_path):
     (tmp_path / "figures").mkdir()
     (tmp_path / "figures" / "years.svg").write_text("<svg/>")
     (tmp_path.parent / "segredo.svg").write_text("<svg>segredo</svg>")
@@ -23,7 +23,7 @@ def test_html_escapa_conteudo_e_so_embute_imagens_da_pasta(tmp_path):
                   "[fluxo](flow.md)\n\n![ok](figures/years.svg) ![fora](../segredo.svg) ![web](https://x.test/a.svg)\n\n"
                   "| a | b |\n|---|---|\n| $x^2$ | 2 |\n\n## B\n\n$$\\frac{1}{2}$$\n\nCusta $5 e $10.\n\n## C\n")
     out = report_html.write(md).read_text()
-    assert out.count("<script") == 1 and f"<script>{report_html.SCRIPT}</script>" in out  # só o nosso
+    assert out.count("<script") == 1 and f"<script>{report_html.SCRIPT}</script>" in out  # only ours
     assert "<img src=x" not in out and 'href="javascript' not in out
     assert out.count("data:image/svg+xml;base64,") == 1 and 'src="https' not in out and "segredo.svg" not in out
     assert 'href="flow.html"' in out and "<math" in out and "Custa $5 e $10." in out
@@ -45,7 +45,7 @@ def graph_world(tmp_path, monkeypatch):
     return p, con
 
 
-def test_grafo_entre_incluidos_sem_mexer_na_selecao(tmp_path, monkeypatch):
+def test_graph_among_included_without_touching_selection(tmp_path, monkeypatch):
     p, con = graph_world(tmp_path, monkeypatch)
     before = con.execute("SELECT count(*) FROM candidates").fetchone()[0], len(search.records(con, "main", p))
     lines = "\n".join(citations.build(con, tmp_path, "main", p, lambda *a: None))
@@ -64,11 +64,11 @@ def test_grafo_entre_incluidos_sem_mexer_na_selecao(tmp_path, monkeypatch):
     page = (out / "citations.html").read_text()
     assert 'class="viz graph"' in page and page.count('class="edge"') == 1 and page.count('data-id=') == 2
     assert data_of(page)["charts"]["c1"]["edges"] == [[2, 1]]
-    monkeypatch.setattr(snowball, "SOURCES", {n: None for n in snowball.SOURCES})  # não busca de novo
+    monkeypatch.setattr(snowball, "SOURCES", {n: None for n in snowball.SOURCES})  # does not fetch again
     citations.build(con, tmp_path, "main", p, lambda *a: None)
 
 
-def test_falha_do_scopus_fica_pendente(tmp_path, monkeypatch):
+def test_scopus_failure_stays_pending(tmp_path, monkeypatch):
     p, con = graph_world(tmp_path, monkeypatch)
     down = {"on": True}
 
@@ -85,7 +85,7 @@ def test_falha_do_scopus_fica_pendente(tmp_path, monkeypatch):
     assert "obtained for 2 of 2" in text and "pending" not in text
 
 
-def test_listas_do_snowballing_sao_reaproveitadas(tmp_path, monkeypatch):
+def test_snowballing_lists_are_reused(tmp_path, monkeypatch):
     p, con = graph_world(tmp_path, monkeypatch)
     for parent, direction, child in ((1, "forward", 2), (2, "backward", 1), (1, "backward", 3)):
         run = con.execute("INSERT INTO snow_runs(study,iteration,parent_id,direction,source,found,complete,note) "
@@ -98,11 +98,11 @@ def test_listas_do_snowballing_sao_reaproveitadas(tmp_path, monkeypatch):
     assert [(a, b) for a, b, _ in g["edges"]] == [(2, 1)]
 
 
-def test_comando_graph():
+def test_graph_command():
     assert "graph" in commands.ACTIONS and hasattr(mapping, "citations")
 
 
-def test_citacoes_referencias_e_chaves_internas(tmp_path):
+def test_citations_references_and_internal_keys(tmp_path):
     md = tmp_path / "review.md"
     md.write_text("# T\n\n## Abstract\n\nShort [1, 2].\n\n## 1. Introduction\n\n### Introduction\n\nP21 reports gains (P22); Tesla P21 is a GPU, "
                   "and P99 is unknown [7].\n\n### Fused units (P21)\n\n| Study (score) | X |\n|---|---|\n| P21 (4.5) | see P22 |\n\n"
@@ -116,14 +116,14 @@ def test_citacoes_referencias_e_chaves_internas(tmp_path):
     assert 'id="ref-1"' in body and 'class="ref"' in body and 'class="abstract"' in body and 'class="check"' in body
     assert 'href="https://doi.org/10.1145/12.34(5)"' in body and 'href="https://arxiv.org/abs/2401.01234v2"' in body
     assert "[1] A. Silva, One, V (2025). " in body and ">Crossref</a>" in body and ">Google Scholar</a>" in body and ">Scopus</a>" not in body
-    assert "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # sem par, fica como está
+    assert "Tesla P21 is a GPU" in body and "P99 is unknown [7]" in body  # without a pair, stays as is
     assert body.count("Introduction</h") == 1 and "Fused units</h3>" in body and "see P22" in body
-    assert md.read_text().count("P21 reports") == 1  # o Markdown não muda
+    assert md.read_text().count("P21 reports") == 1  # the Markdown does not change
     (tmp_path / "slr.md").write_text("# antiga\n")
     assert report_html.rebuild(tmp_path) == [tmp_path / "review.html"] and not (tmp_path / "slr.html").exists()
 
 
-def test_chaves_soltas_viram_citacao_na_redacao():
+def test_loose_keys_become_citations_in_writing():
     from litsynth.agents import survey
 
     text = "## Units (P3)\nP3 beats [@P4; @P3] on a Tesla P4.\n| P4 (5.0) | P3 |\n"
@@ -131,7 +131,7 @@ def test_chaves_soltas_viram_citacao_na_redacao():
     assert got == "## Units\n[@P3] beats [@P4; @P3] on a Tesla P4.\n| [@P4] (5.0) | P3 |\n"
 
 
-def test_sumario_legendas_faixas_e_material_suplementar(tmp_path):
+def test_toc_captions_ranges_and_supplement(tmp_path):
     (tmp_path / "lit-review.toml").write_text("")
     from litsynth.db import connect
 
@@ -165,7 +165,7 @@ def data_of(page: str) -> dict:
     return json.loads(re.search(r'<script type="application/json" id="lit-data">(.*?)</script>', page, re.S)[1])
 
 
-def test_so_o_nosso_script_e_autorizado_e_nao_fecha_o_bloco():
+def test_only_our_script_is_authorized_and_does_not_close_the_block():
     digest = base64.b64encode(hashlib.sha256(report_html.SCRIPT.encode()).digest()).decode()
     assert f"script-src 'sha256-{digest}'" in report_html.CSP and "unsafe-eval" not in report_html.CSP
     assert "</script" not in report_html.SCRIPT.lower() and "innerHTML" not in report_html.SCRIPT
@@ -190,7 +190,7 @@ def mapping_files(folder, title="Fast <script>alert(1)</script> engine"):
     return md
 
 
-def test_grafico_do_mapeamento_mostra_os_estudos_de_cada_marca(tmp_path):
+def test_mapping_chart_shows_the_studies_of_each_mark(tmp_path):
     md = mapping_files(tmp_path / "outputs" / "main")
     page = report_html.write(md).read_text()
     assert page.count('class="viz chart"') == 2 and "<img " not in page and page.count("<script") == 2
@@ -198,21 +198,21 @@ def test_grafico_do_mapeamento_mostra_os_estudos_de_cada_marca(tmp_path):
     data = data_of(page)
     first = data["charts"]["c1"]["marks"]
     assert [(m["label"], m["ids"]) for m in first] == [("FPGA", ["1", "2"]), ("ASIC", []), ("unverified", ["3"])]
-    assert data["studies"]["1"]["title"].startswith("Fast <script>")  # texto, inserido por textContent
+    assert data["studies"]["1"]["title"].startswith("Fast <script>")  # text, inserted through textContent
     assert data["quotes"]["1"]["Platform\tFPGA"] == ["we use </script> it", "4"]
-    assert "Platform\tunverified" not in data["quotes"].get("3", {})  # trecho não conferido não é mostrado
+    assert "Platform\tunverified" not in data["quotes"].get("3", {})  # an unchecked excerpt is not shown
     cross = data["charts"]["c2"]["marks"]
     assert cross[0]["label"] == "FPGA × Latency" and cross[0]["facets"] == [["Platform", "FPGA"], ["Metric", "Latency"]]
 
 
-def test_figura_que_os_dados_nao_reproduzem_fica_como_imagem(tmp_path):
+def test_figure_not_reproduced_by_data_stays_an_image(tmp_path):
     md = mapping_files(tmp_path / "outputs" / "main")
     (md.parent / "figures" / "platform.svg").write_text(charts.bars("Platform", [("FPGA", 9)]))
     page = report_html.write(md).read_text()
     assert page.count('class="viz chart"') == 1 and page.count('<img class="fit"') == 1
 
 
-def test_menu_liga_os_relatorios_e_open_refaz_o_html_antigo(tmp_path, monkeypatch):
+def test_menu_links_reports_and_open_redoes_old_html(tmp_path, monkeypatch):
     folder = tmp_path / "outputs" / "main"
     folder.mkdir(parents=True)
     for name in ("report", "slr", "review"):
@@ -230,7 +230,7 @@ def test_menu_liga_os_relatorios_e_open_refaz_o_html_antigo(tmp_path, monkeypatc
         viewer.show(tmp_path, "outro", None, said.append)
 
 
-def test_sem_tela_ou_por_ssh_nao_tenta_abrir(monkeypatch):
+def test_no_display_or_ssh_does_not_try_to_open(monkeypatch):
     monkeypatch.setattr(viewer.sys, "platform", "linux")
     monkeypatch.setattr(viewer.shutil, "which", lambda x: "/usr/bin/xdg-open")
     for var in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_CONNECTION"):

@@ -11,7 +11,7 @@ from litsynth import backends, llm, obs
 def test_parse():
     assert backends.parse("codex:gpt-6-luna@high") == ("codex", "gpt-6-luna", "high")
     assert backends.parse("opencode:opencode-go/deepseek-v4.1-flash") == ("opencode", "opencode-go/deepseek-v4.1-flash", None)
-    assert backends.parse("gemma4:26b") == ("local", "gemma4:26b", None)  # ':' de nome local não é provedor
+    assert backends.parse("gemma4:26b") == ("local", "gemma4:26b", None)  # ':' in a local name is not a provider
     assert backends.parse("local:qwen") == ("local", "qwen", None)
 
 
@@ -54,7 +54,7 @@ def test_run_failure_keeps_artifact(tmp_path, monkeypatch):
     assert list(tmp_path.glob("debug/artifacts/*backend-claude*/stderr.txt"))
 
 
-def test_repete_so_a_falha_de_partida(monkeypatch):
+def test_retries_only_the_startup_failure(monkeypatch):
     import pytest
 
     from litsynth import backends
@@ -74,7 +74,7 @@ def test_repete_so_a_falha_de_partida(monkeypatch):
         backends.run("opencode:x", [])
 
 
-def test_partidas_do_opencode_sao_escalonadas(monkeypatch):
+def test_opencode_starts_are_staggered(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
     from litsynth import backends
@@ -98,11 +98,11 @@ def test_partidas_do_opencode_sao_escalonadas(monkeypatch):
     assert clock[0] == before
 
 
-# ---------------------------------------------------------------- cota do Claude
+# ---------------------------------------------------------------- Claude quota
 
 @pytest.fixture
 def cota(monkeypatch):
-    """Estado limpo e relógio falso: esperar não demora."""
+    """Clean state and fake clock: waiting takes no time."""
     clock = [1000.0]
     monkeypatch.setattr(backends, "_quota", {"max": 0.8, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0})
     monkeypatch.setattr(backends.time, "time", lambda: clock[0])
@@ -123,7 +123,7 @@ print({json.dumps(json.dumps(event))})
 print(json.dumps({{"type": "result", "is_error": False, "result": "ok"}}))""")
 
 
-def test_espera_a_renovacao_quando_passa_do_limite(tmp_path, monkeypatch, cota, capsys):
+def test_waits_for_renewal_past_the_limit(tmp_path, monkeypatch, cota, capsys):
     _answer(tmp_path, monkeypatch, _event(used=0.85))
     assert backends.run("claude:x", [{"role": "user", "content": "oi"}]) == "ok" and cota[0] == 1000
     states = []
@@ -132,7 +132,7 @@ def test_espera_a_renovacao_quando_passa_do_limite(tmp_path, monkeypatch, cota, 
     assert capsys.readouterr().out.count("paused until") == 1
 
 
-def test_chat_nao_segura_e_outro_provedor_nao_espera(tmp_path, monkeypatch, cota):
+def test_chat_does_not_hold_and_other_provider_does_not_wait(tmp_path, monkeypatch, cota):
     backends._note_quota(_event(used=0.95)["rate_limit_info"])
     _answer(tmp_path, monkeypatch, _event(used=0.96))
     with backends.no_pause():
@@ -141,7 +141,7 @@ def test_chat_nao_segura_e_outro_provedor_nao_espera(tmp_path, monkeypatch, cota
     assert backends.run("codex:x", []) == "codex" and cota[0] == 1000
 
 
-def test_janela_esgotada_repete_depois_da_renovacao(monkeypatch, cota):
+def test_exhausted_window_repeats_after_renewal(monkeypatch, cota):
     calls = []
 
     def once(*a):
@@ -157,7 +157,7 @@ def test_janela_esgotada_repete_depois_da_renovacao(monkeypatch, cota):
 
 
 @pytest.mark.parametrize("kind, error", [("five_hour", backends._LimitReached), ("seven_day", backends.QuotaExhausted)])
-def test_recusa_por_cota_vira_erro_proprio(tmp_path, monkeypatch, cota, kind, error):
+def test_quota_refusal_becomes_its_own_error(tmp_path, monkeypatch, cota, kind, error):
     _fake(tmp_path, monkeypatch, f"""sys.stdin.read()
 print({json.dumps(json.dumps(_event("rejected", 1.0, 5000, kind)))})
 print(json.dumps({{"type": "result", "is_error": True, "result": "limit"}}))
@@ -166,7 +166,7 @@ sys.exit(1)""")
         backends._run_once("claude:x", [{"role": "user", "content": "oi"}])
 
 
-def test_interromper_acorda_quem_espera(cota, monkeypatch):
+def test_interrupting_wakes_the_waiting(cota, monkeypatch):
     backends._note_quota(_event(used=0.9, resets=10**9)["rate_limit_info"])
 
     def stop():
@@ -180,7 +180,7 @@ def test_interromper_acorda_quem_espera(cota, monkeypatch):
     assert "interrupted" in str(waiting.exception()) and not backends._stop.is_set()
 
 
-def test_semana_esgotada_para_a_etapa():
+def test_exhausted_week_stops_the_stage():
     from litsynth.study.screen import _parallel
 
     def work(_):
@@ -190,7 +190,7 @@ def test_semana_esgotada_para_a_etapa():
         _parallel(list(range(8)), work, lambda *a: None, lambda s: None, "x", 2)
 
 
-def test_limite_vem_do_projeto(tmp_path, monkeypatch, cota):
+def test_limit_comes_from_the_project(tmp_path, monkeypatch, cota):
     from litsynth import project
 
     root = project.init(tmp_path / "p")
@@ -202,7 +202,7 @@ def test_limite_vem_do_projeto(tmp_path, monkeypatch, cota):
         backends.set_quota(0)
 
 
-def test_uso_do_codex_vem_do_proprio_programa(tmp_path, monkeypatch):
+def test_codex_usage_comes_from_the_program(tmp_path, monkeypatch):
     exe = tmp_path / "fake-codex"
     exe.write_text(f"""#!{sys.executable}
 import json, sys
@@ -219,7 +219,7 @@ for line in sys.stdin:
     assert CODEX_USAGE(timeout=3) is None
 
 
-CODEX_USAGE = backends.codex_usage  # guardada antes de o conftest trocá-la
+CODEX_USAGE = backends.codex_usage  # kept before conftest replaces it
 
 
 @pytest.fixture
@@ -229,22 +229,22 @@ def outros(cota, monkeypatch):
     return cota
 
 
-def test_codex_pausa_no_limite_pelo_uso_informado(outros, monkeypatch):
+def test_codex_pauses_at_the_limit_by_reported_usage(outros, monkeypatch):
     monkeypatch.setattr(backends, "codex_usage", lambda *a: (0.85, 3000.0) if outros[0] < 3000 else (0.0, 20000.0))
     monkeypatch.setattr(backends, "_run_once", lambda *a: "ok")
-    assert backends.run("codex:x", []) == "ok" and outros[0] >= 3000  # a nova consulta já mostra a janela renovada
+    assert backends.run("codex:x", []) == "ok" and outros[0] >= 3000  # the new query already shows the renewed window
     at = outros[0]
     assert backends.run("opencode:x", []) == "ok" and outros[0] == at
 
 
-def test_horario_de_volta_do_codex():
+def test_codex_return_time():
     got = backends.retry_time("You've hit your usage limit. ... try again at Dec 1st, 2026 12:17 AM.")
     assert time.localtime(got)[:5] == (2026, 12, 1, 0, 17)
     assert 7000 < backends.retry_time("try again in 2 hours 5 minutes") - time.time() < 7600
     assert backends.retry_time("usage limit") == 0
 
 
-def test_recusa_do_codex_espera_ou_para(outros, monkeypatch):
+def test_codex_refusal_waits_or_stops(outros, monkeypatch):
     monkeypatch.setattr(backends, "retry_time", lambda m: outros[0] + 1200)
     assert isinstance(backends._refusal("codex", "You've hit your usage limit"), backends._LimitReached)
     assert backends._others["codex"]["resets"] == outros[0] + 1200
@@ -254,7 +254,7 @@ def test_recusa_do_codex_espera_ou_para(outros, monkeypatch):
     assert backends._refusal("codex", "stream disconnected") is None
 
 
-def test_opencode_tenta_de_novo_e_desiste_depois_do_prazo(tmp_path, outros, monkeypatch):
+def test_opencode_retries_and_gives_up_after_deadline(tmp_path, outros, monkeypatch):
     error = ('{"type":"error","error":{"type":"provider.quota","message":"Insufficient balance. Top up at '
              'https://opencode.ai/console/wrk_secreto","status":402}}')
     _fake(tmp_path, monkeypatch, f"""sys.stdin.read()
