@@ -128,8 +128,8 @@ def test_espera_a_renovacao_quando_passa_do_limite(tmp_path, monkeypatch, cota, 
     assert backends.run("claude:x", [{"role": "user", "content": "oi"}]) == "ok" and cota[0] == 1000
     states = []
     assert backends.run("claude:x", [{"role": "user", "content": "oi"}], on_wait=lambda s, t: states.append(s)) == "ok"
-    assert cota[0] >= 5000 + backends.RESET_MARGIN and "pausado pela cota" in states[0]
-    assert capsys.readouterr().out.count("pausado até") == 1
+    assert cota[0] >= 5000 + backends.RESET_MARGIN and "paused by the quota" in states[0]
+    assert capsys.readouterr().out.count("paused until") == 1
 
 
 def test_chat_nao_segura_e_outro_provedor_nao_espera(tmp_path, monkeypatch, cota):
@@ -177,7 +177,7 @@ def test_interromper_acorda_quem_espera(cota, monkeypatch):
             waiting = pool.submit(backends._wait_for_quota)
             monkeypatch.setattr(backends, "cancel_check", None)
             stop()
-    assert "interrompida" in str(waiting.exception()) and not backends._stop.is_set()
+    assert "interrupted" in str(waiting.exception()) and not backends._stop.is_set()
 
 
 def test_semana_esgotada_para_a_etapa():
@@ -250,7 +250,7 @@ def test_recusa_do_codex_espera_ou_para(outros, monkeypatch):
     assert backends._others["codex"]["resets"] == outros[0] + 1200
     monkeypatch.setattr(backends, "retry_time", lambda m: outros[0] + 3 * 86400)
     stop = backends._refusal("codex", "You've hit your usage limit")
-    assert isinstance(stop, backends.QuotaExhausted) and "só volta em" in str(stop)
+    assert isinstance(stop, backends.QuotaExhausted) and "only comes back on" in str(stop)
     assert backends._refusal("codex", "stream disconnected") is None
 
 

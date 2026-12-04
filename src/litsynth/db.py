@@ -1,4 +1,4 @@
-"""SQLite do projeto: um arquivo, retomável, tudo registrado."""
+"""The project's SQLite: one file, resumable, everything recorded."""
 import sqlite3
 from pathlib import Path
 
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS refcheck(candidate_id INTEGER, source TEXT, found INT
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, role TEXT, content TEXT);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, stage TEXT,
   role TEXT, model TEXT, prompt TEXT, response TEXT, seconds REAL);
--- estudos com método (revisão, mapeamento, snowballing): protocolo, registros encontrados, decisões e amostras
+-- studies with a method (review, mapping, snowballing): protocol, records found, decisions and samples
 CREATE TABLE IF NOT EXISTS protocols(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS query_runs(id INTEGER PRIMARY KEY, study TEXT, source TEXT, query TEXT, total INTEGER, retrieved INTEGER,
@@ -38,40 +38,40 @@ CREATE TABLE IF NOT EXISTS samples(study TEXT, phase TEXT, crit TEXT, candidate_
 CREATE TABLE IF NOT EXISTS snow_runs(id INTEGER PRIMARY KEY, study TEXT, iteration INTEGER, parent_id INTEGER, direction TEXT,
   source TEXT, found INTEGER, complete INTEGER, note TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS snow_links(run_id INTEGER, candidate_id INTEGER, PRIMARY KEY(run_id, candidate_id));
--- referências dos incluídos buscadas só para o grafo de citações (não entram na seleção)
+-- references of the included ones fetched only for the citation graph (they do not enter the selection)
 CREATE TABLE IF NOT EXISTS cite_runs(id INTEGER PRIMARY KEY, study TEXT, paper_id INTEGER, source TEXT, found INTEGER,
   complete INTEGER, note TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS cite_refs(run_id INTEGER, doi TEXT, arxiv_id TEXT, eid TEXT, title TEXT, year INTEGER);
 CREATE TABLE IF NOT EXISTS schemes(id INTEGER PRIMARY KEY, study TEXT, version INTEGER, json TEXT, reason TEXT,
   ts TEXT DEFAULT CURRENT_TIMESTAMP);
--- classificação (mapeamento), qualidade e extração (revisão): uma linha por artigo, item e avaliador; version = hash do esquema
+-- classification (mapping), quality and extraction (review): one row per article, item and assessor; version = hash of the scheme
 CREATE TABLE IF NOT EXISTS answers(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, role TEXT, value TEXT,
   quote TEXT, page INTEGER, verified INTEGER, note TEXT, model TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(study, kind, version, candidate_id, item, role));
 CREATE TABLE IF NOT EXISTS checks(study TEXT, kind TEXT, version TEXT, candidate_id INTEGER, item TEXT, human INTEGER,
   ts TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(study, kind, version, candidate_id, item));
--- metadados usados na seleção por prioridade (citações nulas: não encontradas)
+-- metadata used in the priority selection (null citations: not found)
 CREATE TABLE IF NOT EXISTS metrics(candidate_id INTEGER PRIMARY KEY, citations INTEGER, source TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
--- modelo de cada papel ao longo do tempo (old nulo: o primeiro registrado)
+-- model of each role over time (null old: the first one recorded)
 CREATE TABLE IF NOT EXISTS model_changes(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, role TEXT, old TEXT, new TEXT,
   reason TEXT);
 CREATE TABLE IF NOT EXISTS survey(key TEXT PRIMARY KEY, kind TEXT, output TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
--- /ask: vetores de resumos e parágrafos (pelo hash do texto) e perguntas feitas, fora do histórico do chat
--- referências de todo o levantamento, buscadas em lote para o panorama (não mudam o estudo)
+-- references of the whole survey, fetched in batches for the overview (they do not change the study)
 CREATE TABLE IF NOT EXISTS batch_refs(candidate_id INTEGER, source TEXT, data TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY(candidate_id, source));
 CREATE TABLE IF NOT EXISTS preprints(candidate_id INTEGER PRIMARY KEY, state TEXT, arxiv_year INTEGER, arxiv_venue TEXT, venue TEXT,
   year INTEGER, doi TEXT, type TEXT, duplicate_of INTEGER, checked REAL);
+-- /ask: vectors of abstracts and paragraphs (by the hash of the text) and questions asked, outside the chat history
 CREATE TABLE IF NOT EXISTS text_vecs(sha TEXT, model TEXT, embedding BLOB, PRIMARY KEY(sha, model));
 CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, study TEXT, question TEXT, guidance TEXT,
   reply TEXT, sources TEXT);
--- repetições feitas para medir quanto as respostas mudam (study stability); não alteram o estudo
+-- repetitions made to measure how much the answers change (study stability); they do not alter the study
 CREATE TABLE IF NOT EXISTS stability(id INTEGER PRIMARY KEY, study TEXT, experiment TEXT, phase TEXT, version TEXT, rep INTEGER,
   candidate_id INTEGER, item TEXT, role TEXT, value TEXT, verified INTEGER, model TEXT, calls TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);
--- cópia de tudo o que foi gravado nas tabelas abaixo (gatilhos): o que é refeito não apaga o anterior; só cresce
+-- copy of everything written to the tables below (triggers): what is redone does not erase the previous; only grows
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, tbl TEXT, op TEXT, data TEXT);
-CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
-CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history só cresce'); END;
+CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history BEGIN SELECT RAISE(ABORT, 'history only grows'); END;
+CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history only grows'); END;
 """
 
 HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "survey", "metrics")
@@ -80,7 +80,7 @@ HISTORY = ("candidates", "decisions", "answers", "samples", "checks", "pdfs", "s
 MIGRATIONS = [("evidence", "reviewed", "INTEGER DEFAULT 0"), ("evidence", "note", "TEXT"), ("chunks", "model", "TEXT"), ("samples", "batch", "INTEGER DEFAULT 0"), ("query_runs", "pilot", "INTEGER DEFAULT 0"),
               ("decisions", "calls", "TEXT"), ("answers", "calls", "TEXT"), ("survey", "calls", "TEXT"),
               ("query_runs", "responses", "TEXT"), ("snow_runs", "responses", "TEXT"), ("cite_runs", "responses", "TEXT"),
-              ("snow_runs", "input", "TEXT"), ("cite_runs", "input", "TEXT")]  # input: campos do artigo usados na consulta
+              ("snow_runs", "input", "TEXT"), ("cite_runs", "input", "TEXT")]  # input: article fields used in the query
 
 
 def _keep_history(con: sqlite3.Connection) -> None:
@@ -94,9 +94,9 @@ def _keep_history(con: sqlite3.Connection) -> None:
                    f"VALUES('{table}', '{op.lower()}', {row('OLD.' if op == 'DELETE' else 'NEW.')}); END")
             if have.get(name) == sql:
                 continue
-            if name in have:  # a tabela ganhou colunas
+            if name in have:  # the table gained columns
                 con.execute(f"DROP TRIGGER {name}")
-            elif op == "INSERT":  # banco anterior ao histórico: guarda o estado atual
+            elif op == "INSERT":  # database older than the history: keeps the current state
                 con.execute(f"INSERT INTO history(tbl, op, data) SELECT '{table}', 'snapshot', {row('')} FROM {table}")
             con.execute(sql)
 
@@ -105,7 +105,7 @@ def connect(path: Path) -> sqlite3.Connection:
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
-    for table, col, decl in MIGRATIONS:  # bancos criados por versões anteriores
+    for table, col, decl in MIGRATIONS:  # databases created by previous versions
         if col not in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
     _keep_history(con)

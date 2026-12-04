@@ -1,11 +1,11 @@
-"""Modelos hosted pelos CLIs oficiais (assinaturas do usuário): `claude -p`, `codex exec` e `opencode run`.
+"""Hosted models through the official CLIs (the user's subscriptions): `claude -p`, `codex exec` and `opencode run`.
 
-Especificação do modelo no litsynth.toml: "provedor:modelo[@esforço]". Sem prefixo conhecido = endpoint local OpenAI-compatível.
-A cota de 5 h do Claude é respeitada: o CLI informa em cada chamada quanto da janela foi usado, e as chamadas seguintes esperam
-a renovação quando passa do limite ([quota] no litsynth.toml).
+Model specification in litsynth.toml: "provider:model[@effort]". Without a known prefix = local OpenAI-compatible endpoint.
+Claude's 5 h quota is respected: the CLI reports in each call how much of the window was used, and the following calls wait for
+the renewal when it passes the limit ([quota] in litsynth.toml).
 
-Aqui o CLI é só um "texto entra, texto sai": sem ferramentas, memórias, hooks, MCPs ou instruções do usuário, numa pasta vazia,
-porque o prompt contém texto NÃO CONFIÁVEL (abstracts e PDFs). `temperature` não é suportado por esses CLIs.
+Here the CLI is only "text goes in, text comes out": no tools, memories, hooks, MCPs or user instructions, in an empty folder,
+because the prompt contains UNTRUSTED text (abstracts and PDFs). `temperature` is not supported by these CLIs.
 """
 import contextlib
 import json
@@ -26,12 +26,12 @@ from . import names, obs, record
 
 PROVIDERS = ("claude", "codex", "opencode")
 FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
-# credenciais que os CLIs não precisam ver; chaves de API são removidas para o uso cair na assinatura, não em cobrança por token
+# credentials the CLIs do not need to see; API keys are removed so that usage falls on the subscription, not on per-token billing
 STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "PROXY_USER", "PROXY_PASS",
              "PUCRS_USER", "PUCRS_PASS", "ELSEVIER_API_KEY", "SCOPUS", "SEMANTIC_SCHOLAR_API_KEY", "SEMANTIC_SCHOLAR")
 TIMEOUT = 1800
-# cada `opencode run --standalone` abre o mesmo banco SQLite; partidas simultâneas davam "database is locked"
-STAGGER = {"opencode": 3.0}  # intervalo mínimo (s) entre partidas; depois de iniciadas, as chamadas seguem em paralelo
+# each `opencode run --standalone` opens the same SQLite database; simultaneous starts gave "database is locked"
+STAGGER = {"opencode": 3.0}  # minimum interval (s) between starts; once started, the calls go on in parallel
 _starting = threading.Lock()
 _started: dict[str, float] = {}
 
@@ -41,51 +41,51 @@ class BackendError(RuntimeError):
 
 
 class QuotaExhausted(BackendError):
-    """A cota semanal acabou: não adianta esperar nem tentar as próximas chamadas."""
+    """The weekly quota is over: no use waiting nor trying the next calls."""
 
 
 class _LimitReached(BackendError):
-    """A janela de 5 h acabou durante a chamada: dá para esperar e repetir."""
+    """The 5 h window ran out during the call: it is possible to wait and repeat."""
 
 
-# ---------------------------------------------------------------- cota das assinaturas
+# ---------------------------------------------------------------- subscription quota
 
-NO_REVIEWER = "none"  # [models] reviewer: sem segundo avaliador (escolha da pessoa, declarada nos relatórios)
+NO_REVIEWER = "none"  # [models] reviewer: without a second assessor (the person's choice, declared in the reports)
 
 
 def checker(models: dict) -> str:
-    """Quem confere citações e parágrafos: o Reviewer ou, sem ele, o Advisor. Aceita {"B", "C"} ou os nomes dos papéis."""
+    """Who checks quotes and paragraphs: the Reviewer or, without it, the Advisor. Accepts {"B", "C"} or the role names."""
     reviewer = models.get("B", models.get("reviewer"))
     return reviewer if reviewer != NO_REVIEWER else models.get("C", models.get("advisor"))
 
 
-QUOTA_DEFAULT = 80  # % da janela de 5 h a partir do qual as chamadas esperam; a sobra fica para o resto do seu uso
-RESET_MARGIN = 60  # segundos depois do horário informado de renovação
+QUOTA_DEFAULT = 80  # % of the 5 h window from which calls wait; the remainder is left for the rest of your usage
+RESET_MARGIN = 60  # seconds after the reported renewal time
 _quota = {"max": QUOTA_DEFAULT / 100, "used": 0.0, "resets": 0.0, "week": 0.0, "announced": 0.0}
 _quota_lock = threading.Lock()
-# Codex: o uso é perguntado ao próprio CLI. OpenCode Go: só se sabe pela recusa, que não diz quando a cota volta
+# Codex: usage is asked to the CLI itself. OpenCode Go: only known by the refusal, which does not say when the quota comes back
 _others = {"codex": {"used": 0.0, "resets": 0.0, "announced": 0.0, "checked": 0.0, "forced": 0.0, "since": 0.0},
            "opencode": {"used": 0.0, "resets": 0.0, "announced": 0.0, "checked": 0.0, "forced": 0.0, "since": 0.0}}
 LABELS = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode Go"}
-CHECK_EVERY = 60  # segundos entre perguntas de uso ao Codex
-PROBE = 900  # sem horário de volta: nova tentativa depois disto
-LONG = 5 * 3600 + 900  # volta mais distante que isto não é a janela de 5 h (semana ou mês): para em vez de esperar
-GIVE_UP = 5.5 * 3600  # sem horário de volta, desiste depois disto
-_stop = threading.Event()  # interrupção: acorda quem está esperando a cota dentro de um grupo de chamadas em paralelo
+CHECK_EVERY = 60  # seconds between usage questions to Codex
+PROBE = 900  # without a return time: new attempt after this
+LONG = 5 * 3600 + 900  # a return further than this is not the 5 h window (week or month): stops instead of waiting
+GIVE_UP = 5.5 * 3600  # without a return time, gives up after this
+_stop = threading.Event()  # interruption: wakes whoever is waiting for the quota inside a group of parallel calls
 _local = threading.local()
-cancel_check = None  # a tela põe aqui a função que levanta KeyboardInterrupt quando a pessoa pede para parar
+cancel_check = None  # the screen puts here the function that raises KeyboardInterrupt when the person asks to stop
 
 
 def set_quota(percent) -> None:
-    """Limite da janela de 5 h; 100 = só parar quando acabar."""
+    """Limit of the 5 h window; 100 = only stop when it runs out."""
     if not isinstance(percent, (int, float)) or not 0 < percent <= 100:
-        raise SystemExit("litsynth: [quota] five_hour no litsynth.toml deve ser um número entre 1 e 100")
+        raise SystemExit("litsynth: [quota] five_hour in litsynth.toml must be a number between 1 and 100")
     _quota["max"] = percent / 100
 
 
 @contextlib.contextmanager
 def no_pause():
-    """Chamadas em que a pessoa está esperando a resposta (chat, doctor): não seguram pelo limite; se acabou, dizem."""
+    """Calls in which the person is waiting for the answer (chat, doctor): they do not hold for the limit; if it is over, they say so."""
     previous = getattr(_local, "no_pause", False)
     _local.no_pause = True
     try:
@@ -101,7 +101,7 @@ def poll() -> None:
 
 @contextlib.contextmanager
 def pool(workers: int):
-    """Grupo de chamadas em paralelo que continua interrompível mesmo com chamadas paradas esperando a cota."""
+    """Group of parallel calls that stays interruptible even with calls stopped waiting for the quota."""
     ex = ThreadPoolExecutor(max_workers=workers)
     try:
         yield ex
@@ -116,7 +116,7 @@ def pool(workers: int):
 
 
 def completed(futures):
-    """Como `as_completed`, mas atende um pedido de interrupção enquanto espera."""
+    """Like `as_completed`, but serves an interruption request while waiting."""
     pending = set(futures)
     while pending:
         poll()
@@ -130,7 +130,7 @@ def when(ts: float) -> str:
 
 
 def codex_usage(timeout: float = 20) -> tuple[float, float] | None:
-    """(fração usada da janela de 5 h do Codex, quando renova), perguntando ao próprio CLI; não chama modelo nenhum."""
+    """(used fraction of Codex's 5 h window, when it renews), asking the CLI itself; calls no model."""
     exe = find_cli("codex")
     if not exe:
         return None
@@ -163,7 +163,7 @@ def codex_usage(timeout: float = 20) -> tuple[float, float] | None:
                     pass
                 p.wait()
         return window["usedPercent"] / 100, float(window["resetsAt"])
-    except (OSError, KeyError, TypeError, ValueError, queue.Empty) as e:  # a resposta tem dados da conta: não vai para o log
+    except (OSError, KeyError, TypeError, ValueError, queue.Empty) as e:  # the response has account data: it does not go to the log
         obs.event("codex_usage_unavailable", error=type(e).__name__)
         return None
 
@@ -193,7 +193,7 @@ def _refresh_codex() -> None:
 
 
 def _wait_for_quota(on_wait=None, provider: str = "claude") -> None:
-    """Antes de cada chamada: se a assinatura passou do limite (ou recusou), espera a renovação."""
+    """Before each call: if the subscription passed the limit (or refused), waits for the renewal."""
     if getattr(_local, "no_pause", False):
         return
     state = _quota if provider == "claude" else _others[provider]
@@ -211,19 +211,19 @@ def _wait_for_quota(on_wait=None, provider: str = "claude") -> None:
         if announce:
             obs.event("quota_pause", provider=provider, used=used, limit=limit, resets=resets)
             if provider == "opencode":
-                said = (f"  o OpenCode Go recusou por cota e não informa quando volta: nova tentativa às {until} (a cada "
-                        f"{PROBE // 60} min, por até {GIVE_UP / 3600:g} h)")
+                said = (f"  OpenCode Go refused for quota and does not say when it comes back: new attempt at {until} (every "
+                        f"{PROBE // 60} min, for up to {GIVE_UP / 3600:g} h)")
             else:
-                said = f"  cota de 5 h do {LABELS[provider]} em {used:.0%} (limite {limit:.0%}): pausado até {until}"
+                said = f"  5 h quota of {LABELS[provider]} at {used:.0%} (limit {limit:.0%}): paused until {until}"
                 if provider == "claude":
-                    said += f"; uso da semana: {_quota['week']:.0%}"
-            print(said + ". Deixe o litsynth aberto, que ele continua sozinho; Ctrl+C interrompe.", flush=True)
+                    said += f"; week usage: {_quota['week']:.0%}"
+            print(said + ". Leave litsynth open, it continues by itself; Ctrl+C interrupts.", flush=True)
         if _stop.is_set():
-            raise BackendError("pausa pela cota interrompida")
+            raise BackendError("quota pause interrupted")
         poll()
         start = start or time.time()
         if on_wait:
-            on_wait(f"pausado pela cota do {LABELS[provider]} até {until}", time.time() - start)
+            on_wait(f"paused by the quota of {LABELS[provider]} until {until}", time.time() - start)
         time.sleep(1)
     if start:
         obs.event("quota_resume", provider=provider, waited=round(time.time() - start))
@@ -235,7 +235,7 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 
 
 def retry_time(message: str) -> float:
-    """O horário de volta escrito na recusa do Codex ("try again at Dec 1st, 2026 12:17 AM" ou "in 2 hours"); 0 se não há."""
+    """The return time written in Codex's refusal ("try again at Dec 1st, 2026 12:17 AM" or "in 2 hours"); 0 if there is none."""
     if m := re.search(r"try again at (\w{3})\w* (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? (\d{1,2}):(\d{2}) ?([AP]M)", message):
         month, day, year, hour, minute, half = m.groups()
         if month in _MONTHS:
@@ -248,7 +248,7 @@ def retry_time(message: str) -> float:
 
 
 def _refusal(provider: str, message: str) -> BackendError | None:
-    """O erro que a recusa por cota do Codex ou do OpenCode vira: esperar e repetir, ou parar a etapa."""
+    """The error a Codex or OpenCode quota refusal turns into: wait and repeat, or stop the stage."""
     if not _REFUSED[provider].search(message):
         return None
     state, now = _others[provider], time.time()
@@ -257,17 +257,17 @@ def _refusal(provider: str, message: str) -> BackendError | None:
         got = codex_usage()
         resets = got[1] if got and got[0] >= 0.99 and got[1] > now else 0.0
     if resets - now > LONG:
-        return QuotaExhausted(f"a cota do {LABELS[provider]} acabou e só volta em {when(resets)}. Rode de novo depois disso, ou "
-                              "troque o modelo no litsynth.toml: o que já foi feito está salvo.")
+        return QuotaExhausted(f"the quota of {LABELS[provider]} ran out and only comes back on {when(resets)}. Run again after that, or "
+                              "change the model in litsynth.toml: what was already done is saved.")
     with _quota_lock:
         if not resets:
             state["since"] = state["since"] or now
             if now - state["since"] >= GIVE_UP:
-                return QuotaExhausted(f"o {LABELS[provider]} continua recusando por cota há {GIVE_UP / 3600:g} h. Confira o uso na "
-                                      "sua conta e rode de novo, ou troque o modelo no litsynth.toml: o que já foi feito está salvo.")
+                return QuotaExhausted(f"{LABELS[provider]} has been refusing for quota for {GIVE_UP / 3600:g} h. Check the usage in "
+                                      "your account and run again, or change the model in litsynth.toml: what was already done is saved.")
             resets = now + PROBE - RESET_MARGIN
         state.update(used=1.0, resets=resets, forced=resets + RESET_MARGIN)
-    return _LimitReached(f"{LABELS[provider]}: cota recusada")
+    return _LimitReached(f"{LABELS[provider]}: quota refused")
 
 
 def parse(spec: str) -> tuple[str, str, str | None]:
@@ -290,11 +290,11 @@ def find_cli(name: str) -> str | None:
 
 @lru_cache
 def _codex_disable(exe: str) -> tuple[str, ...]:
-    """Desliga todas as features ativas do Codex (inclui code_mode_host: sem ele as ferramentas de execução falham fechadas)."""
+    """Turns off all active Codex features (includes code_mode_host: without it the execution tools fail closed)."""
     r = subprocess.run([exe, "features", "list"], capture_output=True, text=True, timeout=60)
     on = [p[0] for line in r.stdout.splitlines() if (p := line.split()) and p[-1] == "true"]
     if r.returncode or "code_mode_host" not in on:
-        raise BackendError("não consegui garantir o Codex sem ferramentas (`codex features list` mudou?); use outro provedor")
+        raise BackendError("could not guarantee Codex without tools (did `codex features list` change?); use another provider")
     return tuple(a for f in on for a in ("--disable", f))
 
 
@@ -310,7 +310,7 @@ def cli_version(exe: str) -> str | None:
 
 
 def reported_model(d: dict) -> str | None:
-    """Nome exato do modelo, quando o evento do CLI o informa."""
+    """Exact name of the model, when the CLI event reports it."""
     event = d.get("event") if isinstance(d.get("event"), dict) else {}
     message = event.get("message") if isinstance(event.get("message"), dict) else {}
     name = d.get("model") or message.get("model")
@@ -322,13 +322,13 @@ def split_messages(messages: list[dict]) -> tuple[str, str]:
     turns = [m for m in messages if m["role"] != "system"]
     if len(turns) == 1:
         return system, turns[0]["content"]
-    convo = "\n\n".join(f"### {'USUÁRIO' if m['role'] == 'user' else 'ASSISTENTE (você)'}\n{m['content']}" for m in turns)
-    return system, f"Conversa até aqui. Responda apenas à última mensagem do usuário.\n\n{convo}"
+    convo = "\n\n".join(f"### {'USER' if m['role'] == 'user' else 'ASSISTANT (you)'}\n{m['content']}" for m in turns)
+    return system, f"Conversation so far. Answer only the user's last message.\n\n{convo}"
 
 
 def command(provider: str, exe: str, model: str, effort: str | None, system: str, prompt: str, work: Path) -> tuple[list[str], dict]:
-    """(argv, variáveis extras). O prompt vai sempre pela entrada padrão."""
-    system = system or "Responda somente com o texto pedido."
+    """(argv, extra variables). The prompt always goes through standard input."""
+    system = system or "Answer only with the requested text."
     if provider == "claude":
         args = [exe, "-p", "--model", model, "--system-prompt", system, "--tools", "", "--safe-mode", "--strict-mcp-config",
                 "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
@@ -341,13 +341,13 @@ def command(provider: str, exe: str, model: str, effort: str | None, system: str
     cfg = {"$schema": "https://opencode.ai/config.json", "agents": {"litsynth": {
         "mode": "primary", "system": system, "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}}}
     (work / "opencode.json").write_text(json.dumps(cfg, ensure_ascii=False))
-    (work / "xdg").mkdir(exist_ok=True)  # config global vazia: sem AGENTS.md, memórias ou plugins do usuário
+    (work / "xdg").mkdir(exist_ok=True)  # empty global config: no AGENTS.md, memories or user plugins
     ref = f"{model}#{effort}" if effort else model
     return [exe, "run", "--standalone", "--model", ref, "--agent", "litsynth", "--format", "json"], {"XDG_CONFIG_HOME": str(work / "xdg")}
 
 
 def parse_line(provider: str, d: dict) -> tuple[str, str]:
-    """Evento JSON do CLI -> (tipo, texto); tipo: delta | text | final | think | error | ''."""
+    """CLI JSON event -> (type, text); type: delta | text | final | think | error | ''."""
     t = d.get("type", "")
     if provider == "claude":
         if t == "stream_event":
@@ -360,7 +360,7 @@ def parse_line(provider: str, d: dict) -> tuple[str, str]:
     elif provider == "codex":
         item = d.get("item", {})
         if t == "item.completed" and item.get("type") == "agent_message":
-            return "final", item.get("text", "")  # a última mensagem do agente é a resposta
+            return "final", item.get("text", "")  # the agent's last message is the answer
         if t in ("turn.failed", "error"):
             return "error", json.dumps(d.get("error") or d.get("message") or d, ensure_ascii=False)
     else:
@@ -371,14 +371,14 @@ def parse_line(provider: str, d: dict) -> tuple[str, str]:
     return "", ""
 
 
-# falhas passageiras vistas no opencode: o servidor local não sobe com várias chamadas ao mesmo tempo, ou o provedor corta o
-# fluxo no meio. A resposta é descartada inteira, então repetir é seguro.
+# transient failures seen in opencode: the local server does not start with several calls at once, or the provider cuts the
+# stream in the middle. The answer is discarded whole, so repeating is safe.
 TRANSIENT = ("exited before reporting readiness", "stream ended without finish_reason")
 RETRY_WAITS = (3, 10)
 
 
 def _stagger(provider: str) -> None:
-    """Espera a vez de partir (vale entre as threads deste processo)."""
+    """Waits for its turn to start (applies among the threads of this process)."""
     gap = STAGGER.get(provider)
     if not gap:
         return
@@ -391,8 +391,8 @@ def _stagger(provider: str) -> None:
 
 
 def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
-    if spec == NO_REVIEWER:  # quem chama tem de pular o segundo avaliador; nunca virar um modelo local
-        raise BackendError("este projeto está sem revisor ([models] reviewer = \"none\"); esta etapa pediu um")
+    if spec == NO_REVIEWER:  # the caller has to skip the second assessor; never become a local model
+        raise BackendError("this project has no reviewer ([models] reviewer = \"none\"); this stage asked for one")
     waits = iter(RETRY_WAITS)
     while True:
         if (provider := parse(spec)[0]) != "local":
@@ -414,7 +414,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     provider, model, effort = parse(spec)
     exe = find_cli(provider)
     if not exe:
-        raise BackendError(f"CLI '{provider}' não encontrado (instale, faça login ou defina LITSYNTH_{provider.upper()}_BIN)")
+        raise BackendError(f"CLI '{provider}' not found (install it, log in or set LITSYNTH_{provider.upper()}_BIN)")
     system, prompt = split_messages(messages)
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and not k.startswith("CLAUDECODE")}
     env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")  # o Advisor pode reescrever o documento inteiro
@@ -422,7 +422,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     raw: list[str] = []
     streamed, texts, final, errors = [], [], None, []
     reported: set[str] = set()
-    limit: dict = {}  # recusa por cota nesta chamada
+    limit: dict = {}  # quota refusal in this call
     if record.active():
         record.note(effort=effort, cli=cli_version(exe))
     with tempfile.TemporaryDirectory(prefix="litsynth-llm-") as tmp:
@@ -430,9 +430,9 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         args, extra = command(provider, exe, model, effort, system, prompt, work)
         (work / "prompt.txt").write_text(prompt)
         with open(work / "prompt.txt") as stdin, open(work / "stderr.txt", "w+") as err:
-            # grupo de processos próprio: Ctrl+C chega só aqui, e o finally encerra o CLI e os filhos dele
+            # own process group: Ctrl+C arrives only here, and the finally terminates the CLI and its children
             _stagger(provider)
-            t0 = time.time()  # a espera na fila de partida não conta no tempo limite
+            t0 = time.time()  # waiting in the start queue does not count in the time limit
             p = subprocess.Popen(args, cwd=work, env=env | extra | {"PWD": str(work)}, stdin=stdin, stdout=subprocess.PIPE, stderr=err, text=True,
                                  start_new_session=True)
             lines: queue.Queue = queue.Queue()
@@ -441,7 +441,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
             try:
                 while True:
                     if time.time() - t0 > TIMEOUT:
-                        errors.append(f"tempo limite de {TIMEOUT}s")
+                        errors.append(f"time limit of {TIMEOUT}s")
                         break
                     try:
                         line = lines.get(timeout=1)
@@ -487,24 +487,24 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
             err.seek(0)
             stderr = err.read()
     out = (final if final is not None else "".join(texts) or "".join(streamed))
-    out = re.sub(r"<budget:token_budget>.*?</budget:token_budget>", "", out, flags=re.S).strip()  # resíduo visto no opencode
+    out = re.sub(r"<budget:token_budget>.*?</budget:token_budget>", "", out, flags=re.S).strip()  # residue seen in opencode
     secs = round(time.time() - t0, 2)
     if reported:
         record.note(model_reported=sorted(reported))
-    # o Codex emite itens de erro não fatais; só falham a chamada se não houver resposta ou o processo sair com erro
+    # Codex emits non-fatal error items; they only fail the call if there is no answer or the process exits with an error
     failed = not out or p.returncode != 0 or (provider != "codex" and errors)
     if failed:
-        exc = BackendError(f"{provider}:{model} falhou (código {p.returncode}): " + ((" | ".join(errors) or stderr.strip()[-600:]) or "resposta vazia")[:800])
+        exc = BackendError(f"{provider}:{model} failed (code {p.returncode}): " + ((" | ".join(errors) or stderr.strip()[-600:]) or "empty answer")[:800])
         art = obs.capture(f"backend-{provider}", {"stdout.jsonl": "".join(raw)[-200_000:], "stderr.txt": stderr[-50_000:],
                                                   "system.txt": system, "prompt.txt": prompt[-100_000:]})
         obs.error("llm.backend", exc, provider=provider, model=model, effort=effort, secs=secs, artifact=str(art))
         resets = float(limit.get("resetsAt") or 0)
         if limit.get("rateLimitType") == "seven_day":
-            raise QuotaExhausted(f"a cota semanal do Claude acabou; renova em {when(resets) if resets else 'data não informada'}. "
-                                 "Rode /auto depois disso, ou troque o modelo no litsynth.toml: o que já foi feito está salvo.") from exc
+            raise QuotaExhausted(f"Claude's weekly quota is over; it renews on {when(resets) if resets else 'date not reported'}. "
+                                 "Run /auto after that, or change the model in litsynth.toml: what was already done is saved.") from exc
         if limit.get("rateLimitType") == "five_hour" and resets > time.time():
             raise _LimitReached(str(exc)) from exc
-        if provider in _REFUSED:  # só as mensagens de erro do programa; nunca o texto do modelo
+        if provider in _REFUSED:  # only the program's error messages; never the model's text
             said = " ".join([*map(str, errors), *(x for x in raw if '"type":"error"' in x.replace(" ", "") or "turn.failed" in x),
                              stderr[-2000:]])
             if refused := _refusal(provider, said):
@@ -516,5 +516,5 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         on_token(out)
     usage = {k: _quota[k] for k in ("used", "resets", "week")} if provider == "claude" and _quota["resets"] else {}
     obs.event("llm_backend", provider=provider, model=model, effort=effort, secs=secs, prompt_chars=len(system) + len(prompt),
-              resp_chars=len(out), **usage)  # o uso da cota alimenta a estimativa (study/estimate.py)
+              resp_chars=len(out), **usage)  # quota usage feeds the estimate (study/estimate.py)
     return out

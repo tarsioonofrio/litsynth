@@ -21,7 +21,7 @@ def test_escolha_na_criacao_so_com_um_programa(tmp_path):
     cfg = project.load(root)
     assert cfg["models"]["reviewer"] == "none" and backends.checker(cfg["models"]) == cfg["models"]["advisor"]
     assert backends.checker({"B": "x", "C": "y"}) == "x" and backends.checker(SOLO) == "C"
-    with pytest.raises(backends.BackendError, match="sem revisor"):
+    with pytest.raises(backends.BackendError, match="no reviewer"):
         backends.run("none", [{"role": "user", "content": "oi"}])
 
 

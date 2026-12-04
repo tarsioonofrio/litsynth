@@ -64,7 +64,7 @@ def test_linhas_do_banco_apontam_para_as_chamadas_e_refazer_nao_apaga(tmp_path):
     screen._save(con, "main", "title", "c", 2, "final", "acordo", screen.Ruling(decision="include"))
     assert con.execute("SELECT calls FROM decisions WHERE candidate_id=2").fetchone()[0] is None
     for sql in ("DELETE FROM history", "UPDATE history SET data=''"):
-        with pytest.raises(sqlite3.DatabaseError, match="só cresce"):
+        with pytest.raises(sqlite3.DatabaseError, match="only grows"):
             con.execute(sql)
 
 
