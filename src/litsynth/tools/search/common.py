@@ -10,8 +10,8 @@ from pathlib import Path
 import httpx
 
 from ... import obs, record
+from .. import pace
 
-_last: dict[str, float] = {}
 
 
 def http(source: str, method: str, url: str, client=None, **kw) -> httpx.Response:
@@ -36,12 +36,8 @@ def http(source: str, method: str, url: str, client=None, **kw) -> httpx.Respons
 
 
 def throttle(key: str, min_interval: float) -> None:
-    if record.replay_now():
-        return
-    wait = min_interval - (time.time() - _last.get(key, 0.0))
-    if wait > 0:
-        time.sleep(wait)
-    _last[key] = time.time()
+    """At least `min_interval` between requests of the same service, counting every process of this machine."""
+    pace.wait(key, min_interval)
 
 
 def cache_get(cache_dir: Path, source: str, params: dict, ttl_days: float) -> dict | None:

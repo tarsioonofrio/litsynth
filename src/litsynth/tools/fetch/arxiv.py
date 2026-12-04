@@ -1,6 +1,5 @@
 import hashlib
 import re
-import time
 import xml.etree.ElementTree as ET
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -8,13 +7,13 @@ from pathlib import Path
 import httpx
 
 from ... import fulltext, obs
-from ..search.arxiv import NS, get, headers
+from .. import pace
+from ..search.arxiv import BLOCKED, NS, PAUSE, get, headers, wait_turn
 from ..search.common import http, norm_title
 from .validate import validate_pdf
 
 _NEW = re.compile(r"(\d{4}\.\d{4,5})(v\d+)?")
 _OLD = re.compile(r"([a-z\-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?")
-_last = 0.0
 
 
 def parse_arxiv_id(s: str) -> str | None:
@@ -22,14 +21,6 @@ def parse_arxiv_id(s: str) -> str | None:
         return None
     m = _NEW.search(s) or _OLD.search(s)
     return m.group(1) if m else None
-
-
-def _wait() -> None:
-    global _last
-    wait = 3.0 - (time.time() - _last)  # arXiv asks for ≥3 s between requests
-    if wait > 0:
-        time.sleep(wait)
-    _last = time.time()
 
 
 def find_by_title(title: str, threshold: float = 0.95) -> str | None:
@@ -53,11 +44,16 @@ def find_by_title(title: str, threshold: float = 0.95) -> str | None:
 
 
 def fetch_arxiv(arxiv_id: str, out_dir: Path) -> dict:
-    _wait()
+    if why := pace.paused("arxiv"):
+        return {"status": "pending", "source": "arxiv", "error": why}
+    wait_turn()
     path = out_dir / f"arxiv_{arxiv_id.replace('/', '_')}.pdf"
     try:
         r = http("arxiv-pdf", "GET", f"https://arxiv.org/pdf/{arxiv_id}", follow_redirects=True, timeout=120,
                  headers=headers())
+        if r.status_code in BLOCKED:
+            pace.pause("arxiv", PAUSE, f"arXiv refused a PDF ({r.status_code})")
+            return {"status": "pending", "source": "arxiv", "error": pace.paused("arxiv")}
         r.raise_for_status()
         path.write_bytes(r.content)
     except httpx.HTTPError as e:

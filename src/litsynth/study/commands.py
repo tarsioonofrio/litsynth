@@ -103,7 +103,7 @@ SKIP_AFTER = 5  # consecutive failures, without any PDF, of the same publisher (
 def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: bool = False) -> dict:
     """Downloads the missing PDFs. What already failed is not tried again (each failure costs minutes): only with `retry`."""
     from ..inbox import import_inbox
-    from ..tools import proxy
+    from ..tools import pace, proxy
     from ..tools.fetch import NOT_ASKED, fetch, publisher_of
     from ..tools.fetch.browser import BrowserAgent
     say(f"  inbox: {import_inbox(con, root, say)}")
@@ -119,6 +119,10 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
     skipped = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok' AND error LIKE ?", (NOT_ASKED + "%",))}
     # what was left out only because its publisher was not a source is tried again once it becomes one
     again = {r["id"] for r in wanted if r["id"] in skipped and publisher_of({"doi": r["doi"]}) in publishers}
+    # what was left out because a service was paused is tried again once the pause is over
+    for r in con.execute("SELECT candidate_id,error FROM pdfs WHERE status!='ok' AND error LIKE ?", (f"%{pace.PAUSED} [%",)):
+        if not pace.paused(r["error"].split(f"{pace.PAUSED} [", 1)[1].split("]", 1)[0]):
+            again.add(r["candidate_id"])
     tried = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs")} - again
     todo = [r for r in wanted if r["id"] not in have and (retry or r["id"] not in tried)]
     agent = BrowserAgent(cfg["browser"]["max_steps"], cfg["browser"]["min_interval_s"]) if todo else None
@@ -129,7 +133,7 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
             res = {"status": "pending", "source": "none", "error": f"skipped: {SKIP_AFTER} consecutive failures of publisher {house} in this round"}
         else:
             res = fetch({"arxiv_id": r["arxiv_id"], "doi": r["doi"], "title": r["title"]}, root / "pdfs", agent, publishers)
-            if house and not (res.get("error") or "").startswith(NOT_ASKED):
+            if house and not (res.get("error") or "").startswith((NOT_ASKED, pace.PAUSED)):
                 streak[house] = 0 if res["status"] == "ok" else streak.get(house, 0) + 1
                 if streak[house] >= SKIP_AFTER and house not in closed:
                     closed.add(house)

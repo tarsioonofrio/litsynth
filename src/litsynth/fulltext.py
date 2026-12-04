@@ -12,7 +12,9 @@ import httpx
 import pymupdf
 
 from . import obs
-from .tools.search.common import http, throttle
+from .tools import pace
+from .tools.search import arxiv
+from .tools.search.common import http
 
 MIN_RATIO = 0.4  # HTML with much less text than the PDF = incomplete conversion
 
@@ -183,8 +185,13 @@ def ensure(pdf_path: str) -> bool:
             pages = [p.get_text() for p in d]
         version = re.search(rf"arXiv:{re.escape(aid.split('v')[0])}(v\d+)", pages[0] if pages else "")
         url = f"https://arxiv.org/html/{aid}{version.group(1) if version and not re.search(r'v[0-9]+$', aid) else ''}"
-        throttle("arxiv-html", 3.0)  # arXiv asks for ≥3 s between requests
+        if pace.paused("arxiv"):
+            return False  # without writing .nohtml: it is tried again later
+        arxiv.wait_turn()
         r = http("arxiv-html", "GET", url, follow_redirects=True, timeout=120, headers={"User-Agent": "litsynth/0.1"})
+        if r.status_code in arxiv.BLOCKED:
+            pace.pause("arxiv", arxiv.PAUSE, f"arXiv refused an HTML page ({r.status_code})")
+            return False
         if r.status_code == 404:
             none.write_text(f"{url}: 404\n")
             return False

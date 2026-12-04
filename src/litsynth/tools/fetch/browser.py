@@ -42,14 +42,20 @@ WALK_JS = """async (u) => {
       .map(e => e.getAttribute('src') || e.getAttribute('data') || e.getAttribute('href'))
       .filter(Boolean).map(abs(base))
       .filter(h => h && /pdf|stamp/i.test(h))])].slice(0, 6);
+  let calls = 0, refused = false;  // few requests per article, spaced, and none after a refusal
   const walk = async (url, depth, doc) => {
+    if (refused) return null;
     if (!doc) {
+      if (calls >= 8) return null;
+      calls += 1;
+      await new Promise(done => setTimeout(done, 1500));
       let r;
       try { r = await fetch(url, {credentials: 'include'}); }
       catch (e) { trace.push({depth, url, error: String(e)}); return null; }
       const buf = new Uint8Array(await r.arrayBuffer());
       const pdf = String.fromCharCode(...buf.subarray(0, 4)) === '%PDF';
       trace.push({depth, url, status: r.status, ctype: r.headers.get('content-type'), bytes: buf.length, pdf});
+      if (r.status === 403 || r.status === 429) refused = true;
       if (!r.ok) return null;
       if (pdf) return buf;
       doc = new DOMParser().parseFromString(new TextDecoder().decode(buf), 'text/html');
@@ -85,6 +91,14 @@ def _browser_gone(e: Exception) -> bool:
 
 def _captcha_site(url: str) -> bool:
     return any(h in url for h in ("sciencedirect.com", "linkinghub.elsevier.com"))
+
+
+def denial(info: dict):
+    """The status (403, 418, 429) or "captcha" with which the site refused the visit; None if it did not."""
+    for status in (info.get("goto_status"), *(step.get("status") for step in info.get("trace", []))):
+        if status in (403, 418, 429):
+            return status
+    return "captcha" if _captcha_site(info.get("final_url", "")) else None
 
 
 def summarize_trace(trace: list[dict]) -> str:
@@ -238,6 +252,13 @@ class BrowserAgent:
             path.unlink(missing_ok=True)
             art = obs.capture("fetch-invalid-pdf", {"validate.txt": msg, "head.txt": head, "ref.json": ref})
             why.append(f"direct: invalid PDF ({msg}) [artifacts: {art}]")
+        if data is None and (refused := denial(info)) and (ref.get("careful") or refused in (429, "captcha")):
+            return {"status": "pending", "source": "browser", "denied": refused,  # insisting is what gets a machine blocked
+                    "error": " | ".join(why) + f" | the site refused ({refused}): not insisting; download it in your browser and put the "
+                    "PDF in inbox/"}
+        if data is None and ref.get("careful"):
+            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | no agent on this publisher: download it in "
+                    "your browser and put the PDF in inbox/"}
         if data is None and _captcha_site(info.get("final_url", "")):  # the agent would spend minutes and not get past the captcha
             return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | publisher site requires a captcha: download it in your "
                     "browser and put the PDF in inbox/"}

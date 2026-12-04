@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 
 from ... import obs
+from .. import pace
 from .common import http, throttle
 
 UA = {"User-Agent": "litsynth/0.3 (bibliographic metadata research)"}
@@ -243,8 +244,12 @@ def page(source: str, query: str, pos: int | None = None, year_from: int | None 
     if source not in ("ieee", "acm"):
         raise ValueError(f"unsupported publisher: {source}")
     url = _url(source, query, pos, year_from, year_to)
+    if why := pace.paused(f"site-{source}"):
+        raise RuntimeError(f"{source}: no access; {why}")
     throttle(f"publisher-{source}", MIN_INTERVAL)
     response = http(source, "GET", url, timeout=60, follow_redirects=True, headers=UA)
+    if response.status_code in (401, 403, 418, 429):
+        pace.pause(f"site-{source}", 6 * 3600, f"the search page was refused ({response.status_code})")
     if response.status_code in (401, 403):
         raise RuntimeError(f"{source}: no access ({response.status_code}); publisher denied automated access, no bypass attempted")
     if response.status_code == 429:

@@ -690,6 +690,12 @@ declared);
 - **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
   those files.
 
+**Pace, to avoid blocks.** Intervals are shared by every litsynth process on the machine. There are 30 seconds between two PDF
+downloads from IEEE, and the same for ACM (5 seconds for other publishers); arXiv gets one request every 3 seconds, counting API,
+PDF and HTML pages together. When a site refuses (IEEE or ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops
+sending requests to it for 6 hours (arXiv: 1 hour) and says until when; what was left is tried again after that. This lowers the
+risk of a block, but cannot rule it out.
+
 **PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan, which
 happens only when you ask for it, and an institutional proxy is configured. Otherwise their articles are not downloaded from the publisher (an arXiv preprint with the same
 title is still tried) and go to `missing_pdfs.csv`, to download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.

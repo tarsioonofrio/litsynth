@@ -142,6 +142,9 @@
 - Semantic Scholar as a database (user request, 04/12/2026; `semanticscholar.search_page`, `querystring._semantic_scholar`): a default
   database (`protocol.DATABASES`; user decision, 04/12/2026), key optional. Bulk search; stored queries are in its syntax; `total` is
   approximate (completeness = no continuation token).
+- Avoid blocks (user request, 04/12/2026; `tools/pace.py`): every interval goes through `pace` (files, shared by processes); IEEE and
+  ACM PDF downloads keep 30 s between them; no browsing agent on those two; a refusal pauses the service (`pace.pause`) and must
+  never be retried in a loop. A new service or download path must use `pace` and respect `paused`.
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set; without it see `manual.via` above.
   Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)

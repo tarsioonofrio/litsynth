@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import proxy
+from .. import pace, proxy
 from .arxiv import fetch_arxiv, find_by_title, parse_arxiv_id
 from .browser import BrowserAgent
 from .validate import validate_pdf
@@ -15,6 +15,10 @@ _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.I)
 PUBLISHERS = {"ieee": ("IEEE Xplore", ("10.1109/", "10.23919/"), "ieeexplore.ieee.org"),
               "acm": ("ACM Digital Library", ("10.1145/", "10.5555/"), "dl.acm.org")}
 NOT_ASKED = "publisher website not opened"
+# seconds between two downloads from the same publisher (IEEE and ACM: user request, 04/12/2026), and the pause after a refusal
+INTERVALS = {"ieee": 30.0, "acm": 30.0}
+OTHER_INTERVAL = 5.0
+PAUSE = 6 * 3600
 
 
 def publisher_of(ref: dict) -> str | None:
@@ -29,6 +33,23 @@ def publisher_of(ref: dict) -> str | None:
 def arxiv_id_of(ref: dict) -> str | None:
     m = _ARXIV_DOI.search(ref.get("doi") or "")
     return ref.get("arxiv_id") or (m.group(1) if m else None) or parse_arxiv_id(ref.get("url") or "")
+
+
+def _from_publisher(ref: dict, house: str | None, out_dir: Path, agent) -> dict:
+    """One visit to the publisher's website, spaced from the previous one; a refusal pauses that publisher."""
+    name = house or (ref.get("doi") or urlsplit(ref.get("url") or "").hostname or "other").split("/")[0].lower()
+    key = f"site-{name}"
+    if why := pace.paused(key):
+        return {"status": "pending", "source": "none", "error": why}
+    pace.wait(key, INTERVALS.get(house, OTHER_INTERVAL))
+    try:
+        res = agent.fetch(ref | ({"careful": True} if house else {}), out_dir)  # careful: no browsing agent on IEEE and ACM
+    finally:
+        pace.mark(key)
+    denied = res.get("denied")
+    if denied and (house or denied in (429, "captcha")):  # elsewhere a 403 is usually just an article without access
+        pace.pause(key, PAUSE, f"the publisher refused a download ({denied})")
+    return res
 
 
 def fetch(ref: dict, out_dir: Path, agent: BrowserAgent | None = None, publishers: tuple[str, ...] = ()) -> dict:
@@ -47,7 +68,8 @@ def fetch(ref: dict, out_dir: Path, agent: BrowserAgent | None = None, publisher
                "error": f"{NOT_ASKED}: {PUBLISHERS[house][0]} was not opened (it takes {house} as a source and a configured proxy); "
                         "download it by hand"}
     elif ref.get("url") or (ref.get("doi") and not _ARXIV_DOI.search(ref["doi"])):
-        res = agent.fetch(ref, out_dir) if agent else {"status": "pending", "source": "none", "error": "no browser agent"}
+        res = _from_publisher(ref, house, out_dir, agent) if agent else {"status": "pending", "source": "none",
+                                                                          "error": "no browser agent"}
         if res["status"] == "ok":
             return res
     res = res or {"status": "pending", "source": "none", "error": "no DOI/arXiv"}
