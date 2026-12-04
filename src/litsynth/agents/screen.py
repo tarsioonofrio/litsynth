@@ -31,7 +31,7 @@ def screen_candidates(con, task: Task, limit: int | None = None, log=None) -> di
     counts = {"include": 0, "exclude": 0, "maybe": 0, "error": 0}
     for r in rows:
         user = (f"PLAN\n{plan}\n\nARTICLE\nTitle: {r['title']}\nYear: {r['year']}  Venue: {r['venue']}\n"
-                f"Abstract: {r['abstract'] or '(sem abstract)'}")
+                f"Abstract: {r['abstract'] or '(no abstract)'}")
         try:
             s = chat_model(model, SYSTEM, user, Screening, log=log)
         except RuntimeError as e:

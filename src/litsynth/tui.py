@@ -163,7 +163,7 @@ class TuiChat(chat.Chat):
             parts.append(t)
             if time.monotonic() - last[0] >= REFRESH:
                 last[0] = time.monotonic()
-                app.ui(app.set_status, "respondendo… (Ctrl+C interrompe)")
+                app.ui(app.set_status, "answering… (Ctrl+C interrupts)")
                 app.ui(app.update_entry, entry, "".join(parts))
 
         def on_wait(state: str, secs: float) -> None:
@@ -205,11 +205,11 @@ class ChatApp(App):
     """
     BINDINGS = [
         Binding("ctrl+c", "interrupt", "interromper/sair", priority=True),
-        Binding("ctrl+f", "search", "buscar", priority=True),
+        Binding("ctrl+f", "search", "search", priority=True),
         Binding("ctrl+o", "older", "history", priority=True),
-        Binding("ctrl+y", "copy_reply", "copiar", priority=True),
-        Binding("pageup", "scroll(-1)", "subir", priority=True),
-        Binding("pagedown", "scroll(1)", "descer", priority=True),
+        Binding("ctrl+y", "copy_reply", "copy", priority=True),
+        Binding("pageup", "scroll(-1)", "up", priority=True),
+        Binding("pagedown", "scroll(1)", "down", priority=True),
         Binding("escape", "close_search", "close search"),
     ]
     ENABLE_COMMAND_PALETTE = False
@@ -230,7 +230,7 @@ class ChatApp(App):
         self.ui_thread: int | None = None
         self.closing = False
 
-    # ---- montagem ----
+    # ---- layout ----
     def compose(self) -> ComposeResult:
         yield Static(f"litsynth · {self.cfg['name']} · Advisor: {self.cfg['models']['advisor']}", id="title", markup=False)
         yield VerticalScroll(id="log")
@@ -350,7 +350,7 @@ class ChatApp(App):
             except queue.Empty:
                 continue
             self.ui(self.add_entry, "user", got or "(Enter)")
-            self.ui(self.set_status, "trabalhando… (Ctrl+C interrompe)")
+            self.ui(self.set_status, "working… (Ctrl+C interrupts)")
             return got
 
     def work(self) -> None:
@@ -388,7 +388,7 @@ class ChatApp(App):
     # ---- entrada ----
     def start(self, text: str) -> None:
         self.busy, self.cancel, self.presses = True, False, 0
-        self.set_status("trabalhando… (Ctrl+C interrompe)")
+        self.set_status("working… (Ctrl+C interrupts)")
         self.jobs.put(text)
 
     def on_composer_submitted(self, event: Composer.Submitted) -> None:

@@ -108,7 +108,7 @@ def collect(con, rows: list[dict], say=print) -> list[str]:
 
 
 def network(con, study: str, rows: list[dict]) -> dict:
-    """{edges: [(quem cita, citado)], listed: ids com lista, outside: [(trabalho, quantos citam)], sources}."""
+    """{edges: [(who cites, cited)], listed: ids with a list, outside: [(work, how many cite it)], sources}."""
     own = {r["id"] for r in rows}
     works = _Works()
     node = {r["id"]: works.add(r, r["id"]) for r in rows}

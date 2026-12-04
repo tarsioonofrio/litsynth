@@ -315,7 +315,7 @@ def _main() -> None:
         if a.cmd == "index":
             from .index import index_candidate
             for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
-                print(r["candidate_id"], index_candidate(con, r["candidate_id"], r["path"]), "trechos")
+                print(r["candidate_id"], index_candidate(con, r["candidate_id"], r["path"]), "excerpts")
         elif a.cmd == "extract":
             from .agents.extract import extract_candidate
             if not cur:

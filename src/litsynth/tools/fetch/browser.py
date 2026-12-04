@@ -133,7 +133,7 @@ class BrowserAgent:
             files["screenshot_error.txt"] = f"{type(e).__name__}: {e}"
         return obs.capture(name, files)
 
-    # ---- agente (fallback) ----
+    # ---- agent (fallback) ----
     async def _navigate(self, start: str, workdir: Path) -> tuple[list[str], str, str]:
         from browser_use import Agent, Browser, ChatOpenAI
         llm = ChatOpenAI(model=self.model, base_url=self.base, api_key="local", temperature=0)

@@ -87,4 +87,4 @@ def extract_candidate(con, cid: int, path: str, task: Task, log=None) -> dict:
             con.execute("INSERT INTO evidence(candidate_id,field,value,quote,page,verified,note) VALUES(?,?,?,?,?,0,?)",
                         (cid, it.field, None, it.quote, it.page, f"quote not found in the PDF; value discarded: {it.value}"))
     con.commit()
-    return {"verificados": ok, "citacao_invalida": bad, "nulos": nul}
+    return {"verified": ok, "invalid_quote": bad, "nulls": nul}

@@ -77,7 +77,7 @@ The current state of the project and the plan draft are below; use them, do not 
 
 def _system(con, cfg, root) -> str:
     cur = advisor.latest(con)
-    plan = advisor.render_plan(cur[1]) + ("\n(aprovado)" if cur[2] else "\n(draft, not approved)") if cur else "(no plan yet)"
+    plan = advisor.render_plan(cur[1]) + ("\n(approved)" if cur[2] else "\n(draft, not approved)") if cur else "(no plan yet)"
     from .study.commands import HELP
     fields = ""
     for (name,) in con.execute("SELECT DISTINCT study FROM protocols").fetchall():
@@ -86,7 +86,7 @@ def _system(con, cfg, root) -> str:
         except SystemExit as e:
             obs.error("chat.fields", e, study=name)
     return (ADVISOR_CHAT.format(commands="\n".join(f"/{k}: {h}" for k, (_, h) in COMMANDS.items()), study=HELP) +
-            f"\n=== ESTADO ===\n{status_text(con, cfg, root)}\n\n=== PLANO ATUAL ===\n{plan}{fields}")
+            f"\n=== STATE ===\n{status_text(con, cfg, root)}\n\n=== CURRENT PLAN ===\n{plan}{fields}")
 
 
 class Chat:
@@ -108,7 +108,7 @@ class Chat:
         self.con.execute("INSERT INTO chat(role, content) VALUES(?,?)", (role, content))
         self.con.commit()
 
-    # ---- conversa ----
+    # ---- conversation ----
     def say_advisor(self, text: str) -> None:
         self.add("user", text)
         msgs = [{"role": "system", "content": _system(self.con, self.cfg, self.root)}] + self.history()
@@ -124,7 +124,7 @@ class Chat:
         def on_wait(state: str, secs: float) -> None:
             if tty:
                 status["shown"] = True
-                print(f"\r\033[KAdvisor> [{state}… {secs:.0f}s, Ctrl+C cancela]", end="", flush=True)
+                print(f"\r\033[KAdvisor> [{state}… {secs:.0f}s, Ctrl+C cancels]", end="", flush=True)
 
         def on_token(t: str) -> None:
             clear()
@@ -168,7 +168,7 @@ COMMANDS: dict = {}
 
 # Commands whose output the Advisor gets to see (only what the program computes: state, diagnostics, protocol, estimates). Never
 # article text or answers: /ask, /read, /outline and /auto are left out.
-# de artigos nem respostas: /ask, /read, /outline e o /auto ficam de fora.
+# article text nor answers: /ask, /read, /outline and /auto stay out.
 SHARED = {"doctor", "status", "show", "debug", "verify", "export", "inbox"}
 SHARED_STUDY = {"show", "quota", "count", "resolve", "select", "set"}
 SHARED_MAX = 8000
@@ -193,7 +193,7 @@ def shared_text(raw: str) -> str:
     """The output as the Advisor receives it: without terminal codes, without secrets, at most SHARED_MAX characters (start and end)."""
     text = obs.redact(_ANSI.sub("", raw)).strip()
     if len(text) > SHARED_MAX:
-        text = text[:SHARED_MAX * 2 // 3] + "\n[... cortado ...]\n" + text[-SHARED_MAX // 3:]
+        text = text[:SHARED_MAX * 2 // 3] + "\n[... cut ...]\n" + text[-SHARED_MAX // 3:]
     return text
 
 
@@ -435,7 +435,7 @@ def _export(c: Chat, args: list[str]) -> None:
         print(" ", p)
 
 
-@command("doctor", "diagnostica ambiente, modelos, embeddings, Chrome e proxy")
+@command("doctor", "diagnoses environment, models, embeddings, Chrome and proxy")
 def _doctor(c: Chat, args: list[str]) -> None:
     from . import doctor
     print(doctor.render(doctor.run(c.root, c.cfg, "--deep" in args)))
@@ -455,7 +455,7 @@ def _clear(c: Chat, args: list[str]) -> None:
         print("History erased.")
 
 
-@command("quit", "sai (a conversa fica salva)")
+@command("quit", "quits (the conversation is saved)")
 def _quit(c: Chat, args: list[str]) -> None:
     raise EOFError
 
@@ -592,7 +592,7 @@ def _handle(c: Chat, line: str) -> bool:
     name, args = (parts[0], parts[1:]) if parts else ("help", [])
     if name not in COMMANDS:
         c.failed = True
-        print(f"comando desconhecido: /{name} (use /help)")
+        print(f"unknown command: /{name} (use /help)")
         return True
     seen: list[str] = []
     share = shares_output(name, args)

@@ -126,7 +126,7 @@ def event(kind: str, **fields) -> None:
         with f.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
     except OSError:
-        pass  # observabilidade nunca derruba o programa
+        pass  # observability never brings down the program
     if _S["verbose"]:
         short = {k: v for k, v in rec.items() if k not in ("ts", "run", "cmd", "traceback")}
         print(f"[{kind}] {json.dumps(short, ensure_ascii=False, default=str)[:300]}", file=sys.stderr)

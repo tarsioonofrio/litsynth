@@ -15,7 +15,7 @@ def arxiv_id_of(ref: dict) -> str | None:
 
 
 def fetch(ref: dict, out_dir: Path, agent: BrowserAgent | None = None) -> dict:
-    """ref: {arxiv_id?, doi?, url?, title?}. Retorna {status, path, source, error}."""
+    """ref: {arxiv_id?, doi?, url?, title?}. Returns {status, path, source, error}."""
     out_dir.mkdir(parents=True, exist_ok=True)
     aid = arxiv_id_of(ref)
     res = None

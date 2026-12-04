@@ -221,8 +221,8 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
         errors += _parallel(disputed, work, store, say, "desempate", workers)
     have = decisions(con, study, phase, crit)
     finals = [have[c]["final"]["decision"] for c in rows if "final" in have.get(c, {})]
-    return {"fase": phase, "artigos": len(rows), "incluidos": finals.count("include"), "excluidos": finals.count("exclude"),
-            "pendentes": len(rows) - len(finals), "desempates": len(disputed), "erros": errors}
+    return {"phase": phase, "articles": len(rows), "included": finals.count("include"), "excluded": finals.count("exclude"),
+            "pending": len(rows) - len(finals), "tie_breaks": len(disputed), "errors": errors}
 
 
 def kappa(pairs: list[tuple[str, str]]) -> float | None:
@@ -282,7 +282,7 @@ def draw_sample(con, root: Path, study: str, phase: str, p: Protocol) -> Path:
         strata: dict[str, list[int]] = {}
         for c in sorted(fresh):
             agreed = d[c]["final"]["model"] == "acordo"
-            strata.setdefault(d[c]["final"]["decision"] if agreed else "divergencia", []).append(c)
+            strata.setdefault(d[c]["final"]["decision"] if agreed else "disagreement", []).append(c)
         for c, st in pick(strata, p, p.seed + batch):
             con.execute("INSERT OR REPLACE INTO samples(study,phase,crit,candidate_id,stratum,seed,batch) VALUES(?,?,?,?,?,?,?)",
                         (study, phase, crit, c, st, p.seed, batch))

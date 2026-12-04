@@ -179,7 +179,7 @@ def quality(con, study: str, p: Protocol, models: dict, say=print, workers: int 
                for x in rows):
             answers.save(con, study, "quality", v, cid, "final", RULE, rows)
     final = answers.load(con, study, "quality", v)
-    return {"estudos": len(papers), "avaliados": sum(r["id"] in final for r in papers), "erros": errors}
+    return {"studies": len(papers), "assessed": sum(r["id"] in final for r in papers), "errors": errors}
 
 
 def scores(con, study: str, p: Protocol) -> dict[int, float]:
@@ -223,8 +223,8 @@ def extract(con, study: str, p: Protocol, models: dict, say=print, workers: int 
     say(f"  extraction ({models['A']}, checked by {backends.checker(models)}): {len(todo)} studies")
     errors = _parallel(todo, work, store, say, "extraction", workers) if todo else 0
     data = answers.load(con, study, "extraction", v)
-    return {"estudos": len(papers), "extraidos": sum(r["id"] in data for r in papers), "erros": errors,
-            "valores_nao_confirmados": sum(not a["verified"] for x in data.values() for a in x.values())}
+    return {"studies": len(papers), "extracted": sum(r["id"] in data for r in papers), "errors": errors,
+            "unconfirmed_values": sum(not a["verified"] for x in data.values() for a in x.values())}
 
 
 # ---------------------------------------------------------------- report
@@ -346,7 +346,7 @@ def report(con, root: Path, study: str, p: Protocol, cfg: dict, say=print, force
             raise SystemExit(f"litsynth: {len(missing)} studies without {kind}; run study {command}.")
         r = answers.result(con, study, kind, v[kind], p)
         if p.human_check and not force and (not r or not r["passed"]):
-            raise SystemExit(f"litsynth: confira a amostra (study sample {kind}, study check {kind}); --force ignora.")
+            raise SystemExit(f"litsynth: check the sample (study sample {kind}, study check {kind}); --force ignores it.")
     method, tables, threats, summary = sections(con, study, p, papers)
     deep = deep_set(papers, scores(con, study, p), p.deep_limit)
     if deep:

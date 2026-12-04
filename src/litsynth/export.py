@@ -109,7 +109,7 @@ def export(con, root: Path) -> list[Path]:
                 L.append(f"| {e['field']} | {e['value']} | “{(e['quote'] or '').replace('|', '/')}” | {e['page'] or '—'} |")
         bad = [e for e in by[c["id"]] if not (e["verified"] and e["reviewed"])]
         if bad:
-            L += ["", "Descartados/nulos: " + "; ".join(f"{e['field']} ({e['note'] or 'não revisado'})"[:160] for e in bad)]
+            L += ["", "Descartados/nulos: " + "; ".join(f"{e['field']} ({e['note'] or 'not reviewed'})"[:160] for e in bad)]
         L.append("")
     (out / "report.md").write_text("\n".join(L))
     made.append(out / "report.md")

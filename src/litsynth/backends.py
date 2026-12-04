@@ -417,7 +417,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
         raise BackendError(f"CLI '{provider}' not found (install it, log in or set LITSYNTH_{provider.upper()}_BIN)")
     system, prompt = split_messages(messages)
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and not k.startswith("CLAUDECODE")}
-    env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")  # o Advisor pode reescrever o documento inteiro
+    env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")  # the Advisor may read the whole document
     t0 = time.time()
     raw: list[str] = []
     streamed, texts, final, errors = [], [], None, []

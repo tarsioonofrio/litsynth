@@ -270,7 +270,7 @@ def _retrying(fn, *args):
             time.sleep(wait)
 
 
-# ---------------------------------------------------------------- conjunto inicial
+# ---------------------------------------------------------------- start set
 
 def resolve(con, ref: str) -> int | None:
     """Candidate for a DOI or title of the start set: the one in the database, or the one recorded in a source."""
@@ -393,8 +393,8 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
     else:
         todo = frontier(con, study, p, from_title)
         if not todo:
-            return {"situacao": "saturated: no included article left to expand", "iteracoes": _last(con, study),
-                    "fase": "title" if from_title else "fulltext"}
+            return {"status": "saturated: no included article left to expand", "iterations": _last(con, study),
+                    "phase": "title" if from_title else "fulltext"}
         state = {"iteration": _last(con, study) + 1, "ids": [r["id"] for r in todo], "from_title": from_title}
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, json.dumps(state)))
         con.commit()
@@ -460,15 +460,15 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                 unavailable.append((c["id"], direction))
         say(f"  iteration {iteration}: {n}/{len(todo)} articles expanded")
     new = len({r["id"] for r in records(con, study, p)} - before)
-    out = {"iteracao": iteration, "expandidos": len(todo), "artigos_novos": new, "sem_lista_em_nenhuma_fonte": unavailable}
+    out = {"iteration": iteration, "expanded": len(todo), "new_articles": new, "no_list_in_any_source": unavailable}
     if failed and not accept_failures:
-        return out | {"falhas": failed, "scopus_falhou": scopus_failed, "proximo": "run study snowball again to complete this iteration "
-                                                   "(--force aceita a falha e a registra como lacuna)"}
+        return out | {"failures": failed, "scopus_failed": scopus_failed, "next": "run study snowball again to complete this iteration "
+                                                   "(--force accepts the failure and records it as a gap)"}
     for cid, direction, name in failed:  # gap accepted by the user: stops blocking and stays in the record
         _record(con, study, iteration, cid, direction, name, [], True, ACCEPTED)
     con.execute("DELETE FROM meta WHERE key=?", (key,))
     con.commit()
-    return out | {"proximo": "study screen title" if new else "no new article: the citation search saturated"}
+    return out | {"next": "study screen title" if new else "no new article: the citation search saturated"}
 
 
 def served(con, study: str) -> list[dict]:

@@ -87,7 +87,7 @@ def _cached(con, texts: list[str], say=None, label: str = "") -> np.ndarray:
     have = {r[0]: r[1] for r in con.execute("SELECT sha, embedding FROM text_vecs WHERE model=?", (model,))}
     todo = list({k: t for k, t in zip(keys, texts) if k not in have}.items())
     if todo and say:
-        say(f"  indexando {len(todo)} {label}...")
+        say(f"  indexing {len(todo)} {label}...")
     for i in range(0, len(todo), BATCH):
         part = todo[i:i + BATCH]
         vecs = np.array(embed([t for _, t in part]), dtype=np.float32)
@@ -215,7 +215,7 @@ def related(con, study: str, p, readable: set[int], queries: np.ndarray, say) ->
     rows = [dict(r) for r in search.records(con, study, p) if (r["abstract"] or "").strip()]
     if not rows:
         return []
-    vecs = _cached(con, [f"{r['title']}. {r['abstract'][:6000]}" for r in rows], say, "resumos")
+    vecs = _cached(con, [f"{r['title']}. {r['abstract'][:6000]}" for r in rows], say, "abstracts")
     best = (vecs @ queries.T).max(axis=1)
     inside = sorted((best[i] for i, r in enumerate(rows) if r["id"] in readable), reverse=True)
     floor = inside[min(len(inside), EXCERPTS) - 1] if inside else 0.0
@@ -352,7 +352,7 @@ def _render(reply: Reply, verified: list, verdicts: dict, check: bool, by: dict,
         papers: dict[int, list[str]] = {}
         for x in sorted(set(used), key=lambda s: int(s[1:])):
             papers.setdefault(by[x]["paper"]["id"], []).append(x)
-        out += ["", "Fontes:", *("".join(f"[{x}]" for x in labels) + f" {_cite(by[labels[0]]['paper'])}"
+        out += ["", "Sources:", *("".join(f"[{x}]" for x in labels) + f" {_cite(by[labels[0]]['paper'])}"
                                  for labels in papers.values())]
     if also:
         out += ["", "These also seem to deal with it (by abstract only; not read for this answer):",

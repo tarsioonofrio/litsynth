@@ -86,7 +86,7 @@ def oversize(con, study: str, p) -> int | None:
     if n == 0:  # full reading started and included nobody yet
         return None
     accepted = con.execute("SELECT value FROM meta WHERE key=?", (_checkpoint_key(study, p),)).fetchone()
-    limit = int(accepted[0]) + p.checkpoint if accepted else p.checkpoint  # o snowballing pode fazer o conjunto crescer
+    limit = int(accepted[0]) + p.checkpoint if accepted else p.checkpoint  # snowballing can make the set grow
     return n if n > limit else None
 
 
@@ -243,7 +243,7 @@ def command_for(code: str, arg: str | None) -> str:
             "done": "finished (study flow shows the numbers)"}.get(code, f"study {code}")
 
 
-# ---------------------------------------------------------------- conversa
+# ---------------------------------------------------------------- conversation
 
 class Guide:
     def __init__(self, con, root: Path, cfg: dict, ask=input, say=print, talk: str = "", edit_in_terminal: bool = True):
@@ -386,12 +386,12 @@ class Guide:
             self.say(p.summary.strip())
         else:  # protocol edited by hand or old: shows the fields themselves
             self.say(textwrap.fill(p.question, 110))
-            for title, items in (("Entra", p.inclusion), ("Left out", p.exclusion)):
+            for title, items in (("Included", p.inclusion), ("Left out", p.exclusion)):
                 self.say(f"{title}:")
                 for item in items:
                     self.say(textwrap.fill(item, 110, initial_indent="  - ", subsequent_indent="    "))
         def asked(key: str) -> str:
-            mentioned = re.search(_ASKED[key], said, re.I) or (key == "databases" and p.user_queries)  # deu a string: quer bases
+            mentioned = re.search(_ASKED[key], said, re.I) or (key == "databases" and p.user_queries)  # gave the string: wants databases
             return "you asked" if mentioned else "my suggestion"
 
         get = ([f"database search ({asked('databases')})"] if p.queries else []) + (
@@ -399,20 +399,20 @@ class Guide:
         analyse = [f"{label} ({asked(key)})" for key, label in (("mapping", "mapping of the area"), ("review", "systematic review"))
                    if key in p.methods]
         self.say(f"\nHow to obtain the articles: {'; '.join(get) or 'nothing defined'}")
-        self.say(f"Como analisar: {'; '.join(analyse)}")
+        self.say(f"How to analyze: {'; '.join(analyse)}")
         if p.known_papers:
             self.say(f"Seeds you gave ({len(p.known_papers)}):")
             for k in p.known_papers:
                 self.say(textwrap.fill(k, 110, initial_indent="  - ", subsequent_indent="    "))
         else:
-            self.say("Sementes: nenhuma identificada")
+            self.say("Seeds: none identified")
         if p.user_queries:
             self.say("Your search string:")
             for q in p.user_queries:
                 self.say(textwrap.fill(q, 110, initial_indent="  ", subsequent_indent="    ", break_on_hyphens=False))
             self.say("How it will be sent:")
             for q in p.queries:
-                how = " (ADAPTED by me: check it)" if q.origin == "adapted" else "" if q.origin == "string" else " (proposta minha)"
+                how = " (ADAPTED by me: check it)" if q.origin == "adapted" else "" if q.origin == "string" else " (my proposal)"
                 self.say(textwrap.fill(q.query, 110, initial_indent=f"  {q.source}{how}: ", subsequent_indent="    ",
                                        break_on_hyphens=False))
         else:
@@ -609,7 +609,7 @@ class Guide:
                 self.changes.clear()
                 return
 
-    # ---- amostras ----
+    # ---- samples ----
     def answer(self, n: int, total: int, question: str) -> bool:
         got = self.choose(f"{question}  ({n}/{total})", {"y": "yes", "n": "no", "p": "pause"})
         return got == "y"
@@ -636,7 +636,7 @@ class Guide:
             self.con.execute("UPDATE samples SET human=? WHERE study=? AND phase=? AND crit=? AND candidate_id=?",
                              ("include" if include else "exclude", study, phase, crit, cid))
             self.con.commit()
-        screen.sample_file(self.root, study, phase, batch).unlink(missing_ok=True)  # respondida aqui: o CSV ficaria desatualizado
+        screen.sample_file(self.root, study, phase, batch).unlink(missing_ok=True)  # answered here: the CSV would be outdated
         r = screen.sample_result(self.con, study, phase, p, batch)
         if not r:
             return
@@ -778,7 +778,7 @@ class Guide:
         self.say(f"\nI will rank {len(rows)} articles by fit to the research questions and by metadata.")
         self.say("What matters most to you? E.g.: language models; results measured on hardware")
         if old:
-            self.say("Prioridades atuais: " + "; ".join(old))
+            self.say("Current priorities: " + "; ".join(old))
         got = self.ask(f"Separate with ';'. Enter = {'keep' if old else 'only the research questions'}; - = none\n> ")
         priorities = [] if got == "-" else [x.strip() for x in got.split(";") if x.strip()] or old
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (f"priorities:{study}", "\n".join(priorities)))
@@ -970,7 +970,7 @@ class Guide:
         scope = "snowball" if name == "snowball" or not p.queries else "base"  # without queries, everything comes from snowballing
         added = [r for r in records if (r["batch"] != 0) == (scope == "snowball")] if p.queries else records
         ids = {r["id"] for r in added}
-        self.say(f"  {len(added)} registros" + ("" if name == "search" else f"; included so far: {len(ids & set(kept))}"))
+        self.say(f"  {len(added)} records" + ("" if name == "search" else f"; included so far: {len(ids & set(kept))}"))
         try:
             made = landscape.build(self.con, self.root, study, p, scope, self.say)
             if not made:
@@ -1139,11 +1139,11 @@ class Guide:
             d = screen.decisions(con, study, arg, p.criteria_hash())
             n = sum("final" not in d.get(r["id"], {}) for r in screen.eligible(con, study, arg, p))
             self.go(f"I will screen {n} articles by {'title and abstract' if arg == 'title' else 'full text'} ("
-                    + ("one model, no reviewer)." if models["B"] == "none" else "dois modelos + desempate)."))
+                    + ("one model, no reviewer)." if models["B"] == "none" else "two models + tie-break)."))
             while True:
                 res = screen.screen(con, study, p, arg, models, say, force=force)
                 say(f"  {res}")
-                if arg != "fulltext" or not p.selection_limit or res["erros"]:
+                if arg != "fulltext" or not p.selection_limit or res["errors"]:
                     break
                 # excluded at reading opens a place for the next in the order; if the PDF already exists, it is read now
                 have = screen.decisions(con, study, arg, p.criteria_hash())
@@ -1160,11 +1160,11 @@ class Guide:
                 if not p.selection_limit or state(con, root, study) != ("fetch", None) \
                         or con.execute("SELECT count(*) FROM pdfs").fetchone()[0] == tried:
                     break
-            if res["faltam"] and not self.attended:
-                say(f"  {res['faltam']} PDFs did not come; going on without them (they are listed in the report). To include them later, put them in "
-                    f"{root / 'inbox'} and call /auto. List with title, DOI and link: {res.get('lista')}")
-            elif res["faltam"]:
-                self.choose(f"{res['faltam']} PDFs did not come. You can download them by hand and put them in {root / 'inbox'} (name <id>.pdf); the list with title, DOI and link is in {res.get('lista')}.",
+            if res["missing"] and not self.attended:
+                say(f"  {res['missing']} PDFs did not come; going on without them (they are listed in the report). To include them later, put them in "
+                    f"{root / 'inbox'} and call /auto. List with title, DOI and link: {res.get('list')}")
+            elif res["missing"]:
+                self.choose(f"{res['missing']} PDFs did not come. You can download them by hand and put them in {root / 'inbox'} (name <id>.pdf); the list with title, DOI and link is in {res.get('list')}.",
                             {"c": "continue without them", "p": "pause to download"})
         elif code == "sample":
             if arg in screen.PHASES:
@@ -1175,15 +1175,15 @@ class Guide:
             self.go("I will fetch references and citations of the included articles (snowballing).")
             res = snowball.iterate(con, study, p, say=say)
             say(f"  {res}")
-            if res.get("scopus_falhou"):  # does not switch source without telling: the result must not depend on an outage
-                self.choose(f"Scopus failed on {res['scopus_falhou']} lists, even after retrying.",
+            if res.get("scopus_failed"):  # does not switch source without telling: the result must not depend on an outage
+                self.choose(f"Scopus failed on {res['scopus_failed']} lists, even after retrying.",
                             {"a": "use Semantic Scholar and OpenAlex for those articles (recorded)",
                              "p": "pause and try Scopus later"})
                 say(f"  {snowball.iterate(con, study, p, say=say, accept_failures=True)}")
-            elif res.get("falhas") and not self.attended:
+            elif res.get("failures") and not self.attended:
                 say("  some citation sources failed; I record the gap and go on")
                 say(f"  {snowball.iterate(con, study, p, say=say, accept_failures=True)}")
-            elif res.get("falhas"):
+            elif res.get("failures"):
                 self.choose("Some sources failed.", {"c": "record the gap and go on", "p": "pause and try later"})
                 say(f"  {snowball.iterate(con, study, p, say=say, accept_failures=True)}")
         elif code == "facets":
@@ -1200,7 +1200,7 @@ class Guide:
         elif code == "map":
             say(f"\nMapping saved in {mapping.report(con, root, study, p, models, say).with_suffix('.html')}")
         elif code in ("quality", "extract"):
-            what = "avaliar a qualidade" if code == "quality" else "extract the data"
+            what = "assess quality" if code == "quality" else "extract the data"
             self.go(f"I will {what} of {len(screen.included(con, study, p)[0])} studies.")
             say(f"  {getattr(slr, code)(con, study, p, models, say, force=force)}")
         elif code == "review":
@@ -1211,7 +1211,7 @@ class Guide:
                 say(f"  WARNING: {res['open_issues']} paragraphs with remarks (review_checks.html); {res['skipped']} studies without a card; "
                     f"{res['editor_warning']}")
 
-    # ---- erros ----
+    # ---- errors ----
     def wait(self, seconds: int) -> None:
         for left in range(seconds, 0, -1):
             if left == seconds or left % 15 == 0:
@@ -1280,7 +1280,7 @@ class Guide:
                          f"I stopped without changing the protocol: {recovery.LABELS[kind]}. Solve it and run /auto again; the query stays as it is.")
                 raise Pause
         menu = {str(i): label for i, (label, _) in enumerate(options, 1)} | {"p": "pause"}
-        got, change = self.request("Como corrigir?" + (" (1 is the recommended one)" if better else ""), menu)
+        got, change = self.request("How to fix it?" + (" (1 is the recommended one)" if better else ""), menu)
         if got == "mudar":
             return self.revise(study, p, change)  # the changed plan goes back to approval
         if got == "e":

@@ -123,7 +123,7 @@ def metadata(con, study: str, p: Protocol, rows: list) -> dict[int, dict]:
     for r in rows:
         c, peers = cites.get(r["id"]), by_year.get(r["year"], [])
         if c is None:
-            rank = 0.5  # desconhecido: neutro
+            rank = 0.5  # unknown: neutral
         elif len(peers) == 1:
             rank = 0.5
         else:  # position among those of the same year; ties stay in the middle

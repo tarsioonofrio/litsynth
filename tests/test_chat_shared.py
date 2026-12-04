@@ -38,4 +38,4 @@ def test_erro_do_comando_tambem_vai_e_saida_longa_e_cortada(tmp_path, monkeypatc
     monkeypatch.setitem(chat.COMMANDS, "status", (boom, "x"))
     chat._handle(c, "/status")
     last = c.history()[-1]["content"]
-    assert "cortado" in last and "quebrou" in last and len(last) < chat.SHARED_MAX + 300
+    assert "cut" in last and "quebrou" in last and len(last) < chat.SHARED_MAX + 300

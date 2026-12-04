@@ -70,7 +70,7 @@ def import_inbox(con, root: Path, say=print) -> dict:
         _drop_pending(root, cid)
         say(f"  {f.name} -> #{cid} ({how}), {msg}")
         done.append(cid)
-    return {"importados": len(done), "pendentes_na_inbox": left}
+    return {"imported": len(done), "pending_in_inbox": left}
 
 
 def _drop_pending(root: Path, cid: int) -> None:

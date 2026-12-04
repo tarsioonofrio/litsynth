@@ -91,7 +91,7 @@ def collect(con, study: str, p: Protocol, papers: list[dict], say=print) -> None
             say(f"  citation graph: {n}/{len(todo)}")
 
 
-# ---------------------------------------------------------------- grafo
+# ---------------------------------------------------------------- graph
 
 def _keys(w: dict) -> list[tuple]:
     title = norm_title(w.get("title") or "")

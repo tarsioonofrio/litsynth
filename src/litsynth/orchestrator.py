@@ -77,7 +77,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
             elif st == "index":
                 from .index import index_candidate
                 for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():
-                    say(f"  #{r['candidate_id']}: {index_candidate(con, r['candidate_id'], r['path'])} trechos")
+                    say(f"  #{r['candidate_id']}: {index_candidate(con, r['candidate_id'], r['path'])} excerpts")
             elif st == "extract":
                 from .agents.extract import extract_candidate
                 for r in con.execute("SELECT candidate_id,path FROM pdfs WHERE status='ok'").fetchall():

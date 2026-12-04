@@ -98,7 +98,7 @@ def run(con, p, **kw):
 def test_scopus_atende_sozinho(tmp_path, monkeypatch):
     p, con, asked = world(tmp_path, monkeypatch, lambda c, d, n: [])
     res = run(con, p)
-    assert "falhas" not in res and not asked and snowball.expanded(con, "main") == {(1, "backward"), (1, "forward")}
+    assert "failures" not in res and not asked and snowball.expanded(con, "main") == {(1, "backward"), (1, "forward")}
     text = flow.write_flow(con, tmp_path, "main", p).read_text()
     assert "Primary source: Scopus" in text and "| backward | Scopus (0) | — |" in text
 
@@ -111,7 +111,7 @@ def test_alternativas_quando_o_scopus_nao_tem(tmp_path, monkeypatch, problem):
         return None
 
     p, con, asked = world(tmp_path, monkeypatch, fn)
-    assert "falhas" not in run(con, p) and len(asked) == 4
+    assert "failures" not in run(con, p) and len(asked) == 4
     assert snowball.expanded(con, "main") == {(1, "backward"), (1, "forward")}
     text = flow.write_flow(con, tmp_path, "main", p).read_text()
     assert ("access denied" if problem == "denied" else "paper or list not available") in text
@@ -129,9 +129,9 @@ def test_falha_passageira_nao_troca_de_fonte(tmp_path, monkeypatch):
 
     p, con, asked = world(tmp_path, monkeypatch, fn)
     res = run(con, p)
-    assert res["scopus_falhou"] == 2 and len(calls) == 6 and not asked and not snowball.expanded(con, "main")
+    assert res["scopus_failed"] == 2 and len(calls) == 6 and not asked and not snowball.expanded(con, "main")
     down["on"] = False
-    assert "falhas" not in run(con, p) and not asked
+    assert "failures" not in run(con, p) and not asked
 
 
 def test_falha_aceita_usa_alternativas(tmp_path, monkeypatch):
@@ -140,7 +140,7 @@ def test_falha_aceita_usa_alternativas(tmp_path, monkeypatch):
 
     p, con, asked = world(tmp_path, monkeypatch, fn)
     run(con, p)
-    assert "falhas" not in run(con, p, accept_failures=True) and len(asked) == 4
+    assert "failures" not in run(con, p, accept_failures=True) and len(asked) == 4
     assert snowball.expanded(con, "main") == {(1, "backward"), (1, "forward")}
     assert "failure accepted" in flow.write_flow(con, tmp_path, "main", p).read_text()
 

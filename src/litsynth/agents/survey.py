@@ -35,7 +35,7 @@ WHOLE_LIMIT = 260_000  # characters: a larger document is read by the Advisor in
 MAX_CHECKS = 3  # Reviewer checks: the first + 2 after Candidate corrections
 
 
-# ---------------------------------------------------------------- esquemas
+# ---------------------------------------------------------------- schemas
 
 class Frame(BaseModel):
     title: str
@@ -222,7 +222,7 @@ PROTECTED = ("abstract", "introduction", "conclusion", "answers to the research 
 _DOUBT = re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?\**DOUBT\**[ \t]*:\**[ \t]*(.*)$")
 
 
-# ---------------------------------------------------------------- utilidades
+# ---------------------------------------------------------------- utilities
 
 def key_of(cid: int) -> str:
     return f"P{cid}"
@@ -335,7 +335,7 @@ class Writer:
             obs.event("survey_invalid_citation", keys=bad)
         return text
 
-    # ---- 1. enquadramento e fichas ----
+    # ---- 1. framing and cards ----
     def frame(self) -> Frame:
         t = self.task
         user = json.dumps({"question": t.question, "inclusion": t.inclusion, "exclusion": t.exclusion,
@@ -383,7 +383,7 @@ class Writer:
 
         def finish(p, raw, pages, html) -> None:
             done[p["id"]] = n = self.checked_note(raw, pages, html)
-            self.say(f"  ficha {count}/{total} #{p['id']} [{n['relevance']}] {p['title'][:60]}")
+            self.say(f"  card {count}/{total} #{p['id']} [{n['relevance']}] {p['title'][:60]}")
 
         def call(user: str):
             with record.collect() as ids:

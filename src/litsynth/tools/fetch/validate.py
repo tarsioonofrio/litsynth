@@ -12,7 +12,7 @@ def validate_pdf(path: Path) -> tuple[bool, str]:
     if not data.startswith(b"%PDF"):
         return False, "no %PDF signature (probably HTML/login)"
     if len(data) < MIN_BYTES:
-        return False, f"muito pequeno ({len(data)} bytes)"
+        return False, f"too small ({len(data)} bytes)"
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as e:  # noqa: BLE001

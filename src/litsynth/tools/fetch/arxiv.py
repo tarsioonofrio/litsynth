@@ -66,7 +66,7 @@ def fetch_arxiv(arxiv_id: str, out_dir: Path) -> dict:
     if not ok:
         art = obs.capture(f"arxiv-invalid-{arxiv_id}", {"validate.txt": msg, "head.txt": path.read_bytes()[:600].decode("latin-1", "replace")})
         path.unlink(missing_ok=True)
-        return {"status": "invalid", "source": "arxiv", "error": f"{msg} [artefatos: {art}]"}
+        return {"status": "invalid", "source": "arxiv", "error": f"{msg} [artifacts: {art}]"}
     fulltext.ensure(str(path))  # HTML of the same version (tables and formulas); optional, failures stay in the log
     return {"status": "ok", "source": "arxiv", "path": str(path),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "detail": msg}

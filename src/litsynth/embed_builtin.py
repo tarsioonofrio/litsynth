@@ -68,7 +68,7 @@ def embed(texts: list[str], model: str) -> list[list[float]]:
         out = [v.tolist() for v in engine.embed(texts, batch_size=BATCH)]
     except Exception as e:  # noqa: BLE001  (download, ONNX or memory: becomes an error saying what to do)
         obs.error("embed.builtin", e, model=name, n=len(texts), folder=str(folder()))
-        raise RuntimeError(f"embeddings embutidos ({name}) falharam: {type(e).__name__}: {str(e)[:300]} "
+        raise RuntimeError(f"built-in embeddings ({name}) failed: {type(e).__name__}: {str(e)[:300]} "
                            f"(check the network and the space in {folder()}, or configure another model in [embedding])") from e
     obs.event("embed_builtin", model=name, n=len(texts), secs=round(time.time() - t, 1))
     return out

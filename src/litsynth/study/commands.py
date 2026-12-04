@@ -83,7 +83,7 @@ def parser() -> argparse.ArgumentParser:
 
 def _phase(a, allowed=screen.PHASES) -> str:
     if not a.args or a.args[0] not in allowed:
-        raise SystemExit(f"litsynth: informe a fase: {', '.join(allowed)}")
+        raise SystemExit(f"litsynth: give the phase: {', '.join(allowed)}")
     return a.args[0]
 
 
@@ -131,9 +131,9 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
         say(f"  #{r['id']} {res['status']} {res.get('source', '')}")
     have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
     missing = [r for r in wanted if r["id"] not in have]
-    out = {"incluidos_no_titulo": len(wanted), "ja_tinham_pdf": before, "baixados_agora": got, "faltam": len(missing)}
+    out = {"included_by_title": len(wanted), "already_had_pdf": before, "downloaded_now": got, "missing": len(missing)}
     if missing:
-        out["lista"] = str(missing_list(con, root, study, missing))
+        out["list"] = str(missing_list(con, root, study, missing))
     return out
 
 
@@ -184,7 +184,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         if draft.exists() and '"scopus"' in draft.read_text() and "scopus" not in protocol.available():
             raise SystemExit(f"litsynth: {protocol.NO_SCOPUS}.")
         version, changed = protocol.approve(con, root, a.study, a.reason)
-        say(f"Protocolo v{version} aprovado" + (f" (mudou: {', '.join(changed)})" if changed else "") + ".")
+        say(f"Protocol v{version} approved" + (f" (changed: {', '.join(changed)})" if changed else "") + ".")
         return
     if a.action == "set":
         if len(a.args) < 2:
@@ -291,12 +291,12 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         else:
             version = mapping.answer_version(con, a.study, p) if phase == "classification" else slr.versions(p)[phase]
             r = answers.check(con, root, a.study, phase, version, p, given)
-            fix = "ajuste " + ("as facetas (study facets approve --reason) e reclassifique" if phase == "classification"
+            fix = "adjust " + ("the facets (study facets approve --reason) and classify again" if phase == "classification"
                                else "the protocol (--reason) and redo the step")
         say(f"  {r['errors']} errors in {r['n']} ({r['error']:.1%}; limit {p.max_error:.0%}): "
-            + ("APROVADA" if r["passed"] else f"REPROVADA: {fix}"))
+            + ("PASSED" if r["passed"] else f"FAILED: {fix}"))
         for key, label in (("false_exclusions", "excluded by mistake"), ("false_inclusions", "included by mistake"),
-                           ("wrong", "respostas erradas (id, item)")):
+                           ("wrong", "wrong answers (id, item)")):
             if r.get(key):
                 say(f"  {label}: {r[key]}")
     elif a.action == "snowball":
@@ -305,7 +305,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     elif a.action == "facets":
         if a.args[:1] == ["approve"]:
             n, version = mapping.approve(con, root, a.study, a.reason)
-            say(f"Facetas v{n} aprovadas ({version}).")
+            say(f"Facets v{n} approved ({version}).")
         else:
             path = mapping.propose(con, root, a.study, p, models, say)
             say(path.read_text())

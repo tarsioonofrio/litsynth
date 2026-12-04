@@ -232,8 +232,8 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
 
     errors = _parallel(todo, work, store, say, "classification", workers) if todo else 0
     data = answers.load(con, study, "classification", version)
-    return {"artigos": len(papers), "classificados": sum(r["id"] in data for r in papers), "erros": errors,
-            "respostas_sem_citacao_verificada": sum(not a["verified"] for v in data.values() for a in v.values())}
+    return {"articles": len(papers), "classified": sum(r["id"] in data for r in papers), "errors": errors,
+            "answers_without_verified_quote": sum(not a["verified"] for v in data.values() for a in v.values())}
 
 
 # ---------------------------------------------------------------- counts and report

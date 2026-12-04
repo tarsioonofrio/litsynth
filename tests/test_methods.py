@@ -86,19 +86,19 @@ def test_snowballing_ate_saturar_e_retomada(tmp_path, monkeypatch):
         snowball.iterate(con, "main", p, say=quiet)  # o conjunto inicial também é triado
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, quiet)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
-    assert res["iteracao"] == 1 and res["artigos_novos"] == 3 and res["falhas"] == [(1, "forward", "b")]
+    assert res["iteration"] == 1 and res["new_articles"] == 3 and res["failures"] == [(1, "forward", "b")]
     assert commands.next_step(con, tmp_path, "main").startswith(("study abstracts", "study screen title"))
     assert snowball.expanded(con, "main") == {(1, "backward")}
     fail["on"] = False
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)  # termina a mesma iteração, sem exigir triagem antes
-    assert res["iteracao"] == 1 and "falhas" not in res and res["artigos_novos"] == 3
+    assert res["iteration"] == 1 and "failures" not in res and res["new_articles"] == 3
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, quiet)
     fill(con, tmp_path, p, "title")  # rodada 0
     assert screen.unchecked(con, "main", "title", p) == [1]
     assert fill(con, tmp_path, p, "title").name == "sample_title_it1.csv" and not screen.unchecked(con, "main", "title", p)
     res = snowball.iterate(con, "main", p, from_title=True, say=quiet)
-    assert res["iteracao"] == 2 and res["expandidos"] == 2 and res["artigos_novos"] == 0
-    assert "saturated" in snowball.iterate(con, "main", p, from_title=True, say=quiet)["situacao"]
+    assert res["iteration"] == 2 and res["expanded"] == 2 and res["new_articles"] == 0
+    assert "saturated" in snowball.iterate(con, "main", p, from_title=True, say=quiet)["status"]
     rows = snowball.table(con, "main", p)
     assert [r["new"] for r in rows] == [1, 3, 0] and rows[1]["included"] == 2 and rows[2]["expanded"] == 2
     text = flow.write_flow(con, tmp_path, "main", p).read_text()
@@ -117,7 +117,7 @@ def test_falha_aceita_vira_lacuna(tmp_path, monkeypatch):
     snowball.start_set(con, "main", p, lambda *a: None)
     screen.screen(con, "main", p, "title", {"A": "A", "B": "B", "C": "C"}, lambda *a: None)
     res = snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None, accept_failures=True)
-    assert "falhas" not in res and "saturated" in snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None)["situacao"]
+    assert "failures" not in res and "saturated" in snowball.iterate(con, "main", p, from_title=True, say=lambda *a: None)["status"]
     assert con.execute("SELECT count(*) FROM snow_runs WHERE note='falha aceita pelo usuário'").fetchone()[0] == 2
 
 
@@ -181,7 +181,7 @@ def test_mapeamento(tmp_path, monkeypatch):
     mapping.propose(con, tmp_path, "main", p, models, quiet)
     assert mapping.approve(con, tmp_path, "main")[0] == 1
     res = mapping.classify(con, "main", p, models, quiet)
-    assert res["classificados"] == 2 and res["respostas_sem_citacao_verificada"] == 1
+    assert res["classified"] == 2 and res["answers_without_verified_quote"] == 1
     path = mapping.report(con, tmp_path, "main", p, models, quiet)
     text = unlinked(path.read_text())
     assert "| linear | 2 |" in text and "| unverified | 1 |" in text and "| ASIC | 1 |" in text and "Quantum" not in text
@@ -224,11 +224,11 @@ def test_slr_ate_a_sintese(tmp_path, monkeypatch):
         return out
 
     monkeypatch.setattr(slr, "chat_model", forgetful)
-    assert slr.quality(con, "main", p, models, quiet)["avaliados"] == 2
+    assert slr.quality(con, "main", p, models, quiet)["assessed"] == 2
     assert slr.scores(con, "main", p) == {1: 1.0, 2: 1.0}  # sim x não: sem desempate, conta a mais baixa
     res = slr.extract(con, "main", p, models, quiet)
-    assert res["extraidos"] == 2 and res["valores_nao_confirmados"] == 0
-    with pytest.raises(SystemExit, match="amostra"):
+    assert res["extracted"] == 2 and res["unconfirmed_values"] == 0
+    with pytest.raises(SystemExit, match="sample"):
         slr.report(con, tmp_path, "main", p, {}, quiet)
     assert commands.next_step(con, tmp_path, "main").startswith("study snowball")
 

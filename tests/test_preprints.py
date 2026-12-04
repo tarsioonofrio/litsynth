@@ -35,7 +35,7 @@ RESULTS = [work("2401.00001", "Fast softmax unit", "HPCA", 2025), work("2403.000
 def test_troca_venue_ano_e_doi_pelos_da_versao_publicada(tmp_path, monkeypatch):
     con, asked = world(tmp_path, monkeypatch, RESULTS)
     counts = preprints.resolve(con, quiet)
-    assert counts == {"consultados": 4, "publicados": 2, "só preprint": 1, "título diferente": 1, "duplicados": 1, "falhou": 0}
+    assert counts == {"queried": 4, "published": 2, "preprint_only": 1, "title_mismatch": 1, "duplicates": 1, "failed": 0}
     assert len(asked) == 1 and asked[0]["filter"].startswith("doi:10.48550/arxiv.2401.00001|")  # versão e endereço saem do ID
     first = con.execute("SELECT * FROM candidates WHERE title='Fast softmax unit'").fetchone()
     assert (first["venue"], first["year"], first["doi"], first["arxiv_id"]) == ("HPCA", 2025, "10.1109/x.1", "2401.00001v2")
@@ -53,8 +53,8 @@ def test_troca_venue_ano_e_doi_pelos_da_versao_publicada(tmp_path, monkeypatch):
 def test_nao_consulta_de_novo_antes_do_prazo_e_falha_de_rede_fica_para_depois(tmp_path, monkeypatch):
     con, asked = world(tmp_path, monkeypatch, RESULTS)
     preprints.resolve(con, quiet)
-    assert preprints.resolve(con, quiet)["consultados"] == 0 and len(asked) == 1
-    assert preprints.resolve(con, quiet, force=True)["consultados"] == 2  # só os que seguem como preprint
+    assert preprints.resolve(con, quiet)["queried"] == 0 and len(asked) == 1
+    assert preprints.resolve(con, quiet, force=True)["queried"] == 2  # só os que seguem como preprint
 
     (tmp_path / "b").mkdir()
     con2, _ = world(tmp_path / "b", monkeypatch, [])
@@ -64,7 +64,7 @@ def test_nao_consulta_de_novo_antes_do_prazo_e_falha_de_rede_fica_para_depois(tm
 
     monkeypatch.setattr(openalex, "get", down)
     got = preprints.resolve(con2, quiet)
-    assert got["falhou"] == 4 and got["publicados"] == 0
+    assert got["failed"] == 4 and got["published"] == 0
     assert con2.execute("SELECT count(*) FROM preprints").fetchone()[0] == 0  # nada gravado: tenta de novo na próxima
 
 

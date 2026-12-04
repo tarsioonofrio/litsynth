@@ -43,7 +43,7 @@ def test_falha_nao_e_repetida_e_editora_que_so_falha_fica_de_lado(world):
     res = commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
     # 5 falhas seguidas da 10.1016 fecham a editora: os outros 2 não são tentados; o da outra editora baixa
     assert calls.count("10.1109/y.8") == 1 and sum(c.startswith("10.1016") for c in calls) == commands.SKIP_AFTER
-    assert res["baixados_agora"] == 1 and res["faltam"] == 7 and res["incluidos_no_titulo"] == 8
+    assert res["downloaded_now"] == 1 and res["missing"] == 7 and res["included_by_title"] == 8
     skipped = con.execute("SELECT error FROM pdfs WHERE error LIKE 'skipped%'").fetchall()
     assert len(skipped) == 2
     lista = (root / "outputs" / "main" / "missing_pdfs.csv").read_text()
@@ -51,7 +51,7 @@ def test_falha_nao_e_repetida_e_editora_que_so_falha_fica_de_lado(world):
     # segunda passada: nada novo para tentar
     calls.clear()
     again = commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
-    assert calls == [] and again["faltam"] == 7
+    assert calls == [] and again["missing"] == 7
     # --force repete os que falharam
     commands.fetch_included(con, root, cfg, "main", p, lambda s: None, retry=True)
     assert len(calls) == commands.SKIP_AFTER

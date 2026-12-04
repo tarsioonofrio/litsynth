@@ -142,7 +142,7 @@ def html_to_text(html: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-# ---------------------------------------------------------------- arquivos
+# ---------------------------------------------------------------- files
 
 def arxiv_id_from_path(pdf: Path) -> str | None:
     m = re.fullmatch(r"arxiv_(.+)\.pdf", pdf.name)

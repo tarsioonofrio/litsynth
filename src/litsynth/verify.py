@@ -31,7 +31,7 @@ def _compare(c, r: dict) -> dict:
     if sim < TITLE_OK:
         notes.append(f"title differs ({sim:.2f}): {r['title'][:80]}")
     if year_ok == 0:
-        notes.append(f"ano diverge ({c['year']} x {r['year']})")
+        notes.append(f"year differs ({c['year']} x {r['year']})")
     if doi_ok == 0:
         notes.append(f"DOI diverge ({c['doi']} x {r['doi']})")
     return {"found": 1, "title_match": round(sim, 3), "year_ok": year_ok, "doi_ok": doi_ok, "note": "; ".join(notes)}
@@ -83,7 +83,7 @@ def verify_candidates(con, cache_dir, statuses=("include", "maybe"), sources=Non
                         "venue_found,doi_found,citations,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                         (c["id"], s, cmp["found"], cmp["title_match"], cmp["year_ok"], cmp["doi_ok"], r.get("title"), r.get("year"),
                          r.get("venue"), r.get("doi"), r.get("citations"), cmp["note"]))
-            if cmp["found"] and cmp["title_match"] >= 0.95:  # completa lacunas, nunca sobrescreve
+            if cmp["found"] and cmp["title_match"] >= 0.95:  # fills gaps, never overwrites
                 for col, val in (("doi", norm_doi(r.get("doi"))), ("venue", r.get("venue")), ("year", r.get("year"))):
                     if val:
                         con.execute(f"UPDATE candidates SET {col}=? WHERE id=? AND ({col} IS NULL OR {col}='')", (val, c["id"]))

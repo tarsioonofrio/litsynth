@@ -43,7 +43,7 @@ def test_triagem_com_um_avaliador_sem_desempate(tmp_path, monkeypatch):
     monkeypatch.setattr(screen, "eligible", lambda *a: [dict(r) for r in con.execute("SELECT *, 'V' venue FROM candidates")])
     got = screen.screen(con, "main", p, "title", SOLO, lambda *a: None)
     d = screen.decisions(con, "main", "title", p.criteria_hash())
-    assert asked == ["A"] and got["desempates"] == 0 and got["pendentes"] == 0
+    assert asked == ["A"] and got["tie_breaks"] == 0 and got["pending"] == 0
     assert [d[i]["final"]["decision"] for i in (1, 2, 3)] == ["include", "include", "exclude"]
     assert all(set(x) == {"A", "final"} and x["final"]["model"] == screen.SINGLE for x in d.values())
     assert any("3 records were decided by a single model" in x for x in protocol.amendments(con, "main"))
@@ -66,7 +66,7 @@ def test_qualidade_com_um_avaliador_e_conferencia_pelo_advisor(tmp_path, monkeyp
 
     monkeypatch.setattr(slr, "chat_model", model)
     monkeypatch.setattr(answers, "verify", lambda *a: (True, 1))
-    assert slr.quality(con, "main", p, SOLO, lambda *a: None)["avaliados"] == 1
+    assert slr.quality(con, "main", p, SOLO, lambda *a: None)["assessed"] == 1
     slr.extract(con, "main", p, SOLO, lambda *a: None)
     assert {n for n, kind in asked if kind == "Grades"} == {"A"} and {n for n, kind in asked if kind == "Verdict"} == {"C"}
     v = slr.versions(p)["quality"]

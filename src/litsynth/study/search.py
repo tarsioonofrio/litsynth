@@ -123,11 +123,11 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         con.commit()
         done += complete
         failed += not complete
-        say(f"  {q.source}: {len(items)}/{total} resultados, {new} novos{'' if complete else ' (INCOMPLETA: rode de novo)'}")
+        say(f"  {q.source}: {len(items)}/{total} results, {new} new{'' if complete else ' (INCOMPLETE: run again)'}")
         if not complete:
             failures.append({"source": q.source, "query": q.query, "kind": "incomplete", "total": total,
                              "message": f"{len(items)} of {total}"})
-    return {"consultas_completas": done, "com_problema": failed}
+    return {"complete_queries": done, "with_problem": failed}
 
 
 def runs(con, study: str, p: Protocol) -> list:
@@ -213,4 +213,4 @@ def fill_abstracts(con, rows: list, say=print) -> dict:
         say(f"  abstracts via {name}: {got.get(name, 0)}; still without: {len(missing)}")
     ids = [r["id"] for r in rows]
     left = sum(not (con.execute("SELECT abstract FROM candidates WHERE id=?", (i,)).fetchone()[0] or "").strip() for i in ids)
-    return {"obtidos": got, "sem_resumo": left, "total": len(ids)}
+    return {"fetched": got, "without_abstract": left, "total": len(ids)}

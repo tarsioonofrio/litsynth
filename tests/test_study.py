@@ -65,13 +65,13 @@ def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
     p = make(max_per_query=20)
     said = []
     res = search.run_queries(con, tmp_path / "cache", "main", p, said.append)
-    assert res == {"consultas_completas": 2, "com_problema": 1} and any("50 results > 20" in s for s in said)
+    assert res == {"complete_queries": 2, "with_problem": 1} and any("50 results > 20" in s for s in said)
     assert len(search.records(con, "main", p)) == 10
     with pytest.raises(SystemExit, match="incomplete"):
         screen.screen(con, "main", p, "title", {})
     assert search.known_found(con, "main", p) == [("Paper 1", True), ("10.1/nowhere", False)]
     fake_pages(monkeypatch, {"scopus": 10, "openalex": 6, "arxiv": 5})
-    assert search.run_queries(con, tmp_path / "cache", "main", p, said.append)["consultas_completas"] == 3
+    assert search.run_queries(con, tmp_path / "cache", "main", p, said.append)["complete_queries"] == 3
 
 
 def test_resumos_por_fonte(tmp_path, monkeypatch):
@@ -85,7 +85,7 @@ def test_resumos_por_fonte(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "ABSTRACT_SOURCES", (("a", lambda d: {"10.1/1": "um"}, 25), ("b", broken, 25),
                                                      ("c", lambda d: {"10.1/2": "dois", "10.1/9": "x"}, 25)))
     res = search.fill_abstracts(con, con.execute("SELECT * FROM candidates").fetchall(), lambda *a: None)
-    assert res == {"obtidos": {"a": 1, "c": 1}, "sem_resumo": 1, "total": 3}
+    assert res == {"fetched": {"a": 1, "c": 1}, "without_abstract": 1, "total": 3}
 
 
 def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
@@ -109,7 +109,7 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
     monkeypatch.setattr(screen, "chat_model", model)
     models = {"A": "A", "B": "B", "C": "C"}
     res = screen.screen(con, "main", p, "title", models, lambda *a: None)
-    assert res["artigos"] == 12 and res["pendentes"] == 0 and res["desempates"] == 1 and res["incluidos"] == 7
+    assert res["articles"] == 12 and res["pending"] == 0 and res["tie_breaks"] == 1 and res["included"] == 7
     assert [c for c in calls if c[0] == "C"] == [("C", "Ruling")]
     n = len(calls)
     screen.screen(con, "main", p, "title", models, lambda *a: None)
@@ -128,7 +128,7 @@ def test_triagem_desempate_amostra_e_fluxo(tmp_path, monkeypatch):
         w = csv.writer(fh, delimiter=";")
         w.writerows([table[0]] + [[r[0], truth[int(r[0])][0], *r[2:]] for r in table[1:]])
     assert screen.check_sample(con, "main", "title", p, path)["passed"]
-    assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["artigos"] == 0  # ainda sem PDFs
+    assert screen.screen(con, "main", p, "fulltext", models, lambda *a: None)["articles"] == 0  # ainda sem PDFs
     text = unlinked(flow.write_flow(con, tmp_path, "main", p).read_text())
     assert "| Unique records | 12 |" in text and "| Duplicates removed | 8 |" in text and "| Full texts not retrieved | 7 |" in text
     assert "NOT FOUND" in text and "passed" in text

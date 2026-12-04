@@ -22,7 +22,7 @@ def _db_section(root: Path) -> list[str]:
     out.append("### Completed steps and plan")
     out.append("```json\n" + json.dumps({"meta": {r[0]: r[1] for r in q("SELECT key,value FROM meta")},
                                         "tasks": [dict(r) | {"json": r["json"][:1500]} for r in q("SELECT id,approved,json FROM tasks ORDER BY id DESC LIMIT 2")],
-                                        "candidatos_por_status": {r[0]: r[1] for r in q("SELECT status,count(*) FROM candidates GROUP BY status")}},
+                                        "candidates_by_status": {r[0]: r[1] for r in q("SELECT status,count(*) FROM candidates GROUP BY status")}},
                                        ensure_ascii=False, indent=1) + "\n```")
     out.append("### PDFs that failed (last 20)")
     out.append("```json\n" + json.dumps([dict(r) for r in q(
@@ -34,8 +34,8 @@ def _db_section(root: Path) -> list[str]:
         ensure_ascii=False, indent=1) + "\n```")
     out.append("### Evidence: verified / discarded by reason")
     out.append("```json\n" + json.dumps({"total": q("SELECT count(*) FROM evidence")[0][0],
-                                        "verificadas": q("SELECT count(*) FROM evidence WHERE verified=1")[0][0],
-                                        "notas_mais_comuns": [dict(r) for r in q("SELECT substr(note,1,60) AS nota, count(*) AS n FROM evidence WHERE note IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 8")]},
+                                        "verified": q("SELECT count(*) FROM evidence WHERE verified=1")[0][0],
+                                        "most_common_notes": [dict(r) for r in q("SELECT substr(note,1,60) AS note, count(*) AS n FROM evidence WHERE note IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 8")]},
                                        ensure_ascii=False, indent=1) + "\n```")
     out.append("### Last 12 LLM calls (runs table; prompt and response truncated)")
     out.append("```json\n" + json.dumps([{"id": r["id"], "stage": r["stage"], "model": r["model"], "secs": round(r["seconds"] or 0, 1),
@@ -49,7 +49,7 @@ def build(root: Path | None, cfg: dict | None, exc: BaseException | None = None,
     L: list[str] = [f"# litsynth diagnostic package — {time.strftime('%Y-%m-%d %H:%M:%S')}", "",
                     "Self-contained and redacted of secrets: it holds what is needed to diagnose and fix without running the command again.", ""]
     L += ["## 1. Context", "```json", json.dumps({"command": " ".join(sys.argv), "cwd": os.getcwd(), "run_id": obs.RUN_ID,
-                                                  "plataforma": platform.platform(), "project": str(root) if root else None},
+                                                  "platform": platform.platform(), "project": str(root) if root else None},
                                                  ensure_ascii=False, indent=1), "```", ""]
     if exc is not None:
         L += ["## 2. Exception that motivated this package", "```", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)), "```", ""]
@@ -82,7 +82,7 @@ def build(root: Path | None, cfg: dict | None, exc: BaseException | None = None,
         L.append(f"### {a}")
         for f in sorted(a.iterdir()):
             if f.suffix in (".png", ".jpg"):
-                L.append(f"- {f.name} (imagem, {f.stat().st_size} B): {f}")
+                L.append(f"- {f.name} (image, {f.stat().st_size} B): {f}")
             else:
                 txt = f.read_text(errors="replace")
                 L.append(f"- {f.name} ({len(txt)} caracteres):\n```\n{txt[:3500]}\n```")

@@ -62,7 +62,7 @@ def _save(con, r: dict, state: str, now: dict | None = None, duplicate_of: int |
 def resolve(con, say=print, ids: list[int] | None = None, force: bool = False) -> dict:
     """Swaps venue, year and DOI of preprints that have a published version. Returns the counts per situation."""
     todo = pending(con, ids, force)
-    counts = {"consultados": len(todo), "publicados": 0, "só preprint": 0, "título diferente": 0, "duplicados": 0, "falhou": 0}
+    counts = {"queried": len(todo), "published": 0, "preprint_only": 0, "title_mismatch": 0, "duplicates": 0, "failed": 0}
     if todo:
         say(f"  looking for the published version of {len(todo)} arXiv preprints (OpenAlex)...")
     for i in range(0, len(todo), BATCH):
@@ -74,7 +74,7 @@ def resolve(con, say=print, ids: list[int] | None = None, force: bool = False) -
                                 timeout=60)
         except ERRORS as e:  # what came stays; the rest is requested again next time
             obs.error("study.preprints", e, at=i, of=len(todo))
-            counts["falhou"] += len(todo) - i
+            counts["failed"] += len(todo) - i
             say(f"  OpenAlex failed on {i} of {len(todo)} ({type(e).__name__}: {str(e)[:120]}); the rest is left for later")
             break
         found = {key((w.get("ids") or {}).get("arxiv")): w for w in data.get("results", [])}
@@ -83,32 +83,32 @@ def resolve(con, say=print, ids: list[int] | None = None, force: bool = False) -
             now = venue_of(work) if work else None
             if not now:
                 _save(con, r, "preprint")
-                counts["só preprint"] += 1
+                counts["preprint_only"] += 1
             elif not same_title(r["title"], work.get("title") or ""):
                 _save(con, r, "title-differs", now)
-                counts["título diferente"] += 1
+                counts["title_mismatch"] += 1
             else:
                 other = con.execute("SELECT id FROM candidates WHERE doi=? AND id!=?", (now["doi"], r["id"])).fetchone() if now["doi"] else None
                 _save(con, r, "published", now, other["id"] if other else None)
                 con.execute("UPDATE candidates SET venue=?, year=COALESCE(?, year), doi=CASE WHEN ? IS NULL THEN doi ELSE ? END WHERE id=?",
                             (now["venue"], now["year"], None if other else now["doi"], None if other else now["doi"], r["id"]))
-                counts["publicados"] += 1
-                counts["duplicados"] += bool(other)
+                counts["published"] += 1
+                counts["duplicates"] += bool(other)
         con.commit()
     return counts
 
 
 def describe(counts: dict) -> str:
-    if not counts["consultados"]:
+    if not counts["queried"]:
         return "no preprint to query."
-    text = (f"{counts['publicados']} of {counts['consultados']} have a published version (venue, year and DOI become those of it); "
-            f"{counts['só preprint']} remain as preprints")
-    if counts["título diferente"]:
-        text += f"; {counts['título diferente']} did not match the title and stayed as they were"
-    if counts["duplicados"]:
-        text += f"; {counts['duplicados']} already exist in the database with the published DOI (see `study resolve`)"
-    if counts["falhou"]:
-        text += f"; {counts['falhou']} were not queried because of a network failure"
+    text = (f"{counts['published']} of {counts['queried']} have a published version (venue, year and DOI become those of it); "
+            f"{counts['preprint_only']} remain as preprints")
+    if counts["title_mismatch"]:
+        text += f"; {counts['title_mismatch']} did not match the title and stayed as they were"
+    if counts["duplicates"]:
+        text += f"; {counts['duplicates']} already exist in the database with the published DOI (see `study resolve`)"
+    if counts["failed"]:
+        text += f"; {counts['failed']} were not queried because of a network failure"
     return text + "."
 
 

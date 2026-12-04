@@ -175,7 +175,7 @@ def _skeleton(schema: dict, node: dict | None = None):
 def chat_model(model: str, system: str, user: str, schema: type[T], retries: int = 2, log=None, **kw) -> T:
     """Asks for JSON conforming to `schema`; validates with Pydantic and sends the error back to the model if it fails."""
     msgs = [{"role": "system", "content": system + "\n\nAnswer ONLY with a JSON object (the filled-in VALUES, not the schema) "
-             "neste formato:\n" + json.dumps(_skeleton(schema.model_json_schema()), ensure_ascii=False)},
+             "in this format:\n" + json.dumps(_skeleton(schema.model_json_schema()), ensure_ascii=False)},
             {"role": "user", "content": user}]
     last, raws = "", []
     for attempt in range(retries + 1):

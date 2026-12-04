@@ -43,7 +43,7 @@ def world(tmp_path, monkeypatch, p):
 
     def fake_fetch(con, root, cfg, study, p, say=print):
         add_pdfs(con, root, [1])
-        return {"faltam": 0}
+        return {"missing": 0}
 
     from litsynth.study import commands
     monkeypatch.setattr(commands, "fetch_included", fake_fetch)

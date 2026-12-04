@@ -75,7 +75,7 @@ def _opened(con, root: Path, study: str, given: Path | None, tmp: Path, found: R
     base = tmp / "package"
     try:
         with zipfile.ZipFile(given) as z:
-            z.extractall(base)  # o zipfile descarta caminhos absolutos e ".."
+            z.extractall(base)  # zipfile discards absolute paths and ".."
         sums = dict(line.split("  ", 1)[::-1] for line in (base / "SHA256SUMS").read_text().splitlines())
         manifest = json.loads((base / "manifest.json").read_text())
     except (zipfile.BadZipFile, OSError, ValueError) as e:
@@ -444,7 +444,7 @@ def _environment(config: dict):
     """The embedding model of the study, without touching what was already in the environment afterwards."""
     previous = os.environ.get("EMBED_MODEL")
     if config.get("embedding", {}).get("model"):
-        os.environ["EMBED_MODEL"] = embedding_settings(config["embedding"])[1]  # "builtin" e "openai:x" viram o nome usado
+        os.environ["EMBED_MODEL"] = embedding_settings(config["embedding"])[1]  # "builtin" and "openai:x" become the name used
     try:
         yield
     finally:
@@ -471,17 +471,17 @@ def run(con, root: Path, study: str, given: Path | None = None, say=print) -> Pa
             versions = sorted({x["tool"] for x in record.read_calls(src.records)}
                               | {x["tool"] for entries in rep.responses.values() for x in entries})
             with _environment(config), record.replaying(rep):
-                steps = [("respostas gravadas", lambda: _responses(rep, found)),
-                         ("buscas", lambda: _search(src, study, rep, tmp, found)),
+                steps = [("recorded responses", lambda: _responses(rep, found)),
+                         ("searches", lambda: _search(src, study, rep, tmp, found)),
                          ("snowballing", lambda: _snowball(src, study, rep, tmp, found)),
                          ("graph lists", lambda: _citation_lists(src, study, rep, found)),
                          ("decisions", lambda: _decisions(src, study, found)),
                          ("priority selection", lambda: _priorities(src, study, found)),
                          ("classification, quality and extraction", lambda: _answers(src, study, p, models, rep, tmp, found)),
-                         ("textos", lambda: _texts(src, found)),
+                         ("texts", lambda: _texts(src, found)),
                          ("reports", lambda: _reports(src, study, p, cfg, rep, tmp, found))]
                 for label, step in steps:
-                    say(f"  conferindo: {label}")
+                    say(f"  checking: {label}")
                     rep.prefer = set()
                     step()
         digest = hashlib.sha256(given.read_bytes()).hexdigest() if given else ""

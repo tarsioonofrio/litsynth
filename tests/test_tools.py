@@ -114,12 +114,12 @@ def test_piloto_corta_declara_e_nao_vale_como_busca_completa(tmp_path, monkeypat
 
     monkeypatch.setattr(search, "PAGES", {"openalex": page})
     pilot = make(pilot=15, max_per_query=100)
-    assert search.run_queries(con, tmp_path / "c", "main", pilot, lambda s: None)["consultas_completas"] == 1
+    assert search.run_queries(con, tmp_path / "c", "main", pilot, lambda s: None)["complete_queries"] == 1
     assert len(search.records(con, "main", pilot)) == 15
     assert "PILOT RUN" in flow.write_flow(con, tmp_path, "main", pilot).read_text()
     full = make(max_per_query=100)
     assert not search.runs(con, "main", full) and not search.records(con, "main", full)
-    assert search.run_queries(con, tmp_path / "c", "main", full, lambda s: None)["com_problema"] == 1  # acima do limite
+    assert search.run_queries(con, tmp_path / "c", "main", full, lambda s: None)["with_problem"] == 1  # acima do limite
 
 
 def test_auto_alterna_piloto_e_mostra_tamanho(tmp_path, monkeypatch):
