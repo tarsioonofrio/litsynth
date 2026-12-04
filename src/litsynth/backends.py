@@ -437,7 +437,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
                                  start_new_session=True)
             lines: queue.Queue = queue.Queue()
             threading.Thread(target=lambda: ([lines.put(x) for x in p.stdout], lines.put(None)), daemon=True).start()
-            state = "aguardando o modelo"
+            state = "waiting for the model"
             try:
                 while True:
                     if time.time() - t0 > TIMEOUT:
@@ -474,7 +474,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
                     elif kind == "final":
                         final = text
                     elif kind == "think":
-                        state = "pensando"
+                        state = "thinking"
                     elif kind == "error":
                         errors.append(text)
             finally:

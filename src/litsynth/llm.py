@@ -1,4 +1,4 @@
-"""Cliente de modelos (endpoint OpenAI-compatível local ou CLIs hosted de backends.py), com saída JSON validada."""
+"""Model client (local OpenAI-compatible endpoint or hosted CLIs from backends.py), with validated JSON output."""
 import json
 import os
 import re
@@ -54,8 +54,8 @@ def _chat(model: str, messages: list[dict], **kw) -> str:
 
 
 def chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, meta: dict | None = None, **kw) -> str:
-    """`on_wait(estado, segundos)` é chamado enquanto não há texto: "aguardando o modelo" (fila/carga) ou "pensando".
-    Se `meta` for dado, recebe `finish_reason` ("length" = resposta cortada; os CLIs hosted não informam)."""
+    """`on_wait(state, seconds)` is called while there is no text: "waiting for the model" (queue/load) or "thinking".
+    If `meta` is given, it receives `finish_reason` ("length" = answer cut off; hosted CLIs do not report it)."""
     meta = {} if meta is None else meta
     if record.replay_now():
         return record.replay_call(model, messages)
@@ -72,18 +72,18 @@ def _stream(model: str, messages: list[dict], on_token, on_wait, meta: dict, **k
     model = name
     try:
         return _chat_stream(model, messages, on_token, on_wait, meta, **kw)
-    except httpx.TransportError as e:  # conexão recusada, timeout, queda no meio do stream
+    except httpx.TransportError as e:  # connection refused, timeout, drop in the middle of the stream
         obs.error("llm.stream", e, model=model, base=os.environ.get("LLM_BASE_URL"))
         raise
 
 
 def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, meta=None, **kw) -> str:
-    """Resposta em streaming (SSE); remove blocos <think> do que é exibido e retornado."""
+    """Streaming response (SSE); removes <think> blocks from what is shown and returned."""
     base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
     out: list[str] = []
     buf, in_think = "", False
 
-    first: dict = {}  # segundos até o primeiro raciocínio e o primeiro texto (vão para o log)
+    first: dict = {}  # seconds until the first reasoning and the first text (go to the log)
 
     def waiting(state: str) -> None:
         if on_wait and not out:
@@ -104,10 +104,10 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, 
             exc = httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
             obs.error("llm.stream", exc, model=model, base=base, status=r.status_code, body=r.text[:1500])
             raise exc
-        waiting("aguardando o modelo")
+        waiting("waiting for the model")
         for line in r.iter_lines():
             if not line.startswith("data:") or line.strip() == "data: [DONE]":
-                waiting("pensando" if "think" in first else "aguardando o modelo")  # keep-alive do broker
+                waiting("thinking" if "think" in first else "waiting for the model")  # broker keep-alive
                 continue
             try:
                 data = json.loads(line[5:])
@@ -122,7 +122,7 @@ def _chat_stream(model: str, messages: list[dict], on_token=None, on_wait=None, 
                 continue
             if delta.get("reasoning_content") or in_think:
                 first.setdefault("think", round(time.time() - t0, 1))
-                waiting("pensando")
+                waiting("thinking")
             buf += piece
             while True:
                 if in_think:
@@ -155,7 +155,7 @@ def _extract_json(txt: str) -> str:
 
 
 def _skeleton(schema: dict, node: dict | None = None):
-    """Esqueleto de exemplo (não o schema), p.ex. {"supported": "yes|no|partial", "issue": "texto"}."""
+    """Example skeleton (not the schema), e.g. {"supported": "yes|no|partial", "issue": "text"}."""
     node = node if node is not None else schema
     if "$ref" in node:
         return _skeleton(schema, schema["$defs"][node["$ref"].split("/")[-1]])
@@ -169,12 +169,12 @@ def _skeleton(schema: dict, node: dict | None = None):
         return {k: _skeleton(schema, v) for k, v in node.get("properties", {}).items()}
     if t == "array":
         return [_skeleton(schema, node.get("items", {}))]
-    return {"string": "texto", "integer": 0, "number": 0.0, "boolean": False}.get(t, None)
+    return {"string": "text", "integer": 0, "number": 0.0, "boolean": False}.get(t, None)
 
 
 def chat_model(model: str, system: str, user: str, schema: type[T], retries: int = 2, log=None, **kw) -> T:
-    """Pede JSON conforme `schema`; valida com Pydantic e reenvia o erro ao modelo se falhar."""
-    msgs = [{"role": "system", "content": system + "\n\nResponda SOMENTE com um objeto JSON (os VALORES preenchidos, não o schema) "
+    """Asks for JSON conforming to `schema`; validates with Pydantic and sends the error back to the model if it fails."""
+    msgs = [{"role": "system", "content": system + "\n\nAnswer ONLY with a JSON object (the filled-in VALUES, not the schema) "
              "neste formato:\n" + json.dumps(_skeleton(schema.model_json_schema()), ensure_ascii=False)},
             {"role": "user", "content": user}]
     last, raws = "", []
@@ -190,7 +190,7 @@ def chat_model(model: str, system: str, user: str, schema: type[T], retries: int
             raws.append(raw)
             obs.event("llm_json_invalid", model=model, schema=schema.__name__, attempt=attempt, error=last, raw=raw[:3000])
             msgs += [{"role": "assistant", "content": raw},
-                     {"role": "user", "content": f"JSON inválido ({last}). Corrija e responda só com o JSON."}]
+                     {"role": "user", "content": f"Invalid JSON ({last}). Fix it and answer with the JSON only."}]
     art = obs.capture(f"llm-json-{schema.__name__}", {"system.txt": system, "user.txt": user, "raw_responses.json": raws,
                                                       "last_error.txt": last, "schema_skeleton.json": _skeleton(schema.model_json_schema())})
-    raise RuntimeError(f"{model}: JSON inválido após {retries + 1} tentativas: {last} [artefatos: {art}]")
+    raise RuntimeError(f"{model}: invalid JSON after {retries + 1} attempts: {last} [artifacts: {art}]")

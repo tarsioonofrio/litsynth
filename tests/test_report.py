@@ -224,9 +224,9 @@ def test_menu_liga_os_relatorios_e_open_refaz_o_html_antigo(tmp_path, monkeypatc
     page = path.read_text()
     assert 'href="review.html"' in page and 'href="slr.html"' not in page and 'aria-current="page">Study report' in page
     assert viewer.show(tmp_path, "main", "revisao", said.append) == folder / "review.html"
-    with pytest.raises(SystemExit, match="não existe"):
+    with pytest.raises(SystemExit, match="does not exist"):
         viewer.show(tmp_path, "main", "grafo", said.append)
-    with pytest.raises(SystemExit, match="ainda não há"):
+    with pytest.raises(SystemExit, match="no reports yet"):
         viewer.show(tmp_path, "outro", None, said.append)
 
 

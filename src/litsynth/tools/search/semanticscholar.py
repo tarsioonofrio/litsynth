@@ -1,4 +1,4 @@
-"""Semantic Scholar Graph API: consulta de um artigo por DOI, arXiv ID ou título (verificação de referências)."""
+"""Semantic Scholar Graph API: lookup of an article by DOI, arXiv ID or title (reference verification)."""
 import os
 import time
 import urllib.parse
@@ -11,11 +11,11 @@ from .common import cache_get, cache_put, http, throttle
 BASE = "https://api.semanticscholar.org/graph/v1"
 FIELDS = "title,year,venue,authors,externalIds,citationCount"
 BATCH = 500
-BACKOFF = (2, 5, 10, 20, 30)  # espera (s) depois de cada 429; a busca por título é a mais limitada
+BACKOFF = (2, 5, 10, 20, 30)  # wait (s) after each 429; title search is the most limited
 
 
 def _request(method: str, path: str, **kw) -> httpx.Response:
-    """Chamada à API respeitando o intervalo e repetindo em 429; devolve a última resposta."""
+    """API call respecting the interval and retrying on 429; returns the last response."""
     headers = {"x-api-key": os.environ["SEMANTIC_SCHOLAR_API_KEY"]} if os.environ.get("SEMANTIC_SCHOLAR_API_KEY") else {}
     for wait in (*BACKOFF, None):
         throttle("s2", 1.1)
@@ -33,8 +33,8 @@ def _get(path: str, params: dict, cache_dir, ttl_days: float = 30) -> dict | Non
         return hit or None
     r = _request("GET", path, params=params)
     if r.status_code == 429:
-        raise RuntimeError("Semantic Scholar: limite de requisições (429) persistente; "
-                           + ("chave em uso, tente /verify de novo mais tarde" if os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
+        raise RuntimeError("Semantic Scholar: persistent rate limit (429); "
+                           + ("key in use, try /verify again later" if os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
                               else "configure SEMANTIC_SCHOLAR_API_KEY"))
     if r.status_code == 404:
         cache_put(cache_dir, "s2", key, {})
@@ -46,7 +46,7 @@ def _get(path: str, params: dict, cache_dir, ttl_days: float = 30) -> dict | Non
 
 
 def _paths(c) -> list[tuple[str, str]]:
-    """(id no formato da API, caminho usado como chave de cache) para os identificadores do artigo."""
+    """(id in the API format, path used as cache key) for the article's identifiers."""
     out = []
     if c["doi"]:
         out.append((f"DOI:{c['doi']}", f"/paper/DOI:{urllib.parse.quote(c['doi'], safe='/')}"))
@@ -56,9 +56,9 @@ def _paths(c) -> list[tuple[str, str]]:
 
 
 def prefetch(cands, cache_dir, ttl_days: float = 30) -> int:
-    """Consulta em lote (até 500 IDs por pedido) e grava no mesmo cache de `lookup`. Devolve quantos IDs resolveu.
+    """Batch lookup (up to 500 IDs per request), saved to the same cache as `lookup`. Returns how many IDs it resolved.
 
-    Quem não tem DOI/arXiv ou não é achado por ID continua sendo procurado um a um (por título) em `lookup`.
+    Whatever has no DOI/arXiv or is not found by ID is still searched one by one (by title) in `lookup`.
     """
     todo = {}
     for c in cands:
@@ -72,7 +72,7 @@ def prefetch(cands, cache_dir, ttl_days: float = 30) -> int:
         r.raise_for_status()
         data = r.json()
         if not isinstance(data, list) or len(data) != len(part):
-            raise RuntimeError(f"Semantic Scholar: resposta do lote fora do esperado ({len(part)} IDs pedidos)")
+            raise RuntimeError(f"Semantic Scholar: unexpected batch response ({len(part)} IDs requested)")
         for pid, paper in zip(part, data):
             cache_put(cache_dir, "s2", {"path": todo[pid], "fields": FIELDS}, paper or {})
             found += bool(paper)
@@ -80,12 +80,12 @@ def prefetch(cands, cache_dir, ttl_days: float = 30) -> int:
 
 
 def cached(c, cache_dir, ttl_days: float = 30) -> bool:
-    """True se `lookup` responde só com o cache (sem rede)."""
+    """True if `lookup` answers from the cache alone (no network)."""
     return any(cache_get(cache_dir, "s2", {"path": path, "fields": FIELDS}, ttl_days) for _, path in _paths(c))
 
 
 def citations(cands, cache_dir) -> dict[int, int]:
-    """{id: citações} dos artigos com DOI ou arXiv ID achados na base (consulta em lote)."""
+    """{id: citations} of the articles with DOI or arXiv ID found in the database (batch lookup)."""
     prefetch(cands, cache_dir, ttl_days=7)
     out = {}
     for c in cands:
@@ -106,7 +106,7 @@ def _norm(p: dict | None) -> dict:
 
 
 def lookup(c, cache_dir) -> dict:
-    """c: linha de candidates (doi, arxiv_id, title)."""
+    """c: a row of candidates (doi, arxiv_id, title)."""
     for _, path in _paths(c):
         r = _get(path, {"fields": FIELDS}, cache_dir)
         if r:

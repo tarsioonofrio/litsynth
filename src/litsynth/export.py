@@ -1,4 +1,4 @@
-"""Exporta o resultado: CSVs, BibTeX e um relatório markdown rastreável (evidências com citação e página)."""
+"""Exports the result: CSVs, BibTeX and a traceable markdown report (evidence with quote and page)."""
 import csv
 import re
 import unicodedata
@@ -29,7 +29,7 @@ def _bib(c, ref_status: str = "") -> str:
     kind = "misc" if venue.lower() == "arxiv" else ("article" if re.search(r"journal|transactions|letters|electronics|access|magazine", venue, re.I) else "inproceedings")
     f = {"title": "{" + (c["title"] or "") + "}", "author": " and ".join(a.strip() for a in (c["authors"] or "").split(";") if a.strip()),
          "year": str(c["year"] or ""), "doi": c["doi"] or "", "eprint": c["arxiv_id"] or "",
-         "note": f"referência {ref_status} (Scopus/Semantic Scholar)" if ref_status else ""}
+         "note": f"reference {ref_status} (Scopus/Semantic Scholar)" if ref_status else ""}
     if kind == "article":
         f["journal"] = venue
     elif kind == "inproceedings":
@@ -55,7 +55,7 @@ def export(con, root: Path) -> list[Path]:
     refst = status_map(con)
     cands = con.execute("SELECT c.*, p.status AS pdf_status, p.path AS pdf_path, p.source AS pdf_source FROM candidates c "
                         "LEFT JOIN pdfs p ON p.candidate_id=c.id ORDER BY c.id").fetchall()
-    rows = [dict(c) | {"ref_status": refst.get(c["id"], "não verificada")} for c in cands]
+    rows = [dict(c) | {"ref_status": refst.get(c["id"], "not verified")} for c in cands]
     _write_csv(out / "candidates.csv", rows, ["id", "status", "ref_status", "reason", "doi", "arxiv_id", "eid", "title", "authors", "year", "venue",
                                               "source", "pdf_status", "pdf_source", "pdf_path"])
     rc = con.execute("SELECT r.*, c.title FROM refcheck r JOIN candidates c ON c.id=r.candidate_id ORDER BY r.candidate_id, r.source").fetchall()
@@ -75,35 +75,35 @@ def export(con, root: Path) -> list[Path]:
     made.append(out / "references.bib")
 
     cur = advisor.latest(con)
-    L = ["# Relatório da revisão", ""]
+    L = ["# Review report", ""]
     if cur:
-        L += [advisor.render_plan(cur[1]), f"_Plano #{cur[0]}: {'aprovado' if cur[2] else 'rascunho'}_", ""]
+        L += [advisor.render_plan(cur[1]), f"_Plan #{cur[0]}: {'approved' if cur[2] else 'draft'}_", ""]
     counts = {r[0]: r[1] for r in con.execute("SELECT status, count(*) FROM candidates GROUP BY status")}
     npdf = con.execute("SELECT count(*) FROM pdfs WHERE status='ok'").fetchone()[0]
-    L += ["## Resumo", f"- Candidatos por status: {counts}", f"- PDFs obtidos: {npdf}",
-          f"- Evidências: {len(ev)} (verificadas e revisadas: {sum(1 for e in ev if e['verified'] and e['reviewed'])}, "
-          f"descartadas/nulas: {sum(1 for e in ev if not e['verified'])})", ""]
+    L += ["## Summary", f"- Candidates by status: {counts}", f"- PDFs obtained: {npdf}",
+          f"- Evidence: {len(ev)} (verified and reviewed: {sum(1 for e in ev if e['verified'] and e['reviewed'])}, "
+          f"discarded/null: {sum(1 for e in ev if not e['verified'])})", ""]
     if (root / "outputs" / "review.md").exists():
-        L += ["## Revisão", "Texto completo em [review.md](review.md); bibliografia citada em [review.bib](review.bib).", ""]
+        L += ["## Review", "Full text in [review.md](review.md); cited bibliography in [review.bib](review.bib).", ""]
     if rc:
-        L += ["## Verificação das referências", "| Artigo | Fonte | Achado | Título | Ano | DOI | Citações | Observação |", "|---|---|---|---|---|---|---|---|"]
+        L += ["## Reference verification", "| Article | Source | Found | Title | Year | DOI | Citations | Note |", "|---|---|---|---|---|---|---|---|"]
         for r in rc:
             L.append(f"| [{bibkey(next(c for c in cands if c['id'] == r['candidate_id']))}] | {r['source']} | "
-                     f"{'sim' if r['found'] else ('erro' if r['found'] is None else 'não')} | "
+                     f"{'yes' if r['found'] else ('error' if r['found'] is None else 'no')} | "
                      f"{'' if r['title_match'] is None else r['title_match']} | {'' if r['year_ok'] is None else ('ok' if r['year_ok'] else 'diverge')} | "
                      f"{'' if r['doi_ok'] is None else ('ok' if r['doi_ok'] else 'diverge')} | {r['citations'] if r['citations'] is not None else ''} | "
                      f"{(r['note'] or '').replace('|', '/')[:120]} |")
         L.append("")
-    L += ["## Evidências por artigo",
-          "_Valores só aparecem se a citação existe literalmente no PDF e o Reviewer confirmou. Itens descartados ficam no final de cada artigo._", ""]
+    L += ["## Evidence per article",
+          "_Values only appear if the quote literally exists in the PDF and the Reviewer confirmed it. Discarded items are at the end of each article._", ""]
     by: dict[int, list] = {}
     for e in ev:
         by.setdefault(e["candidate_id"], []).append(e)
     for c in cands:
         if c["id"] not in by:
             continue
-        L += [f"### [{bibkey(c)}] {c['title']} ({c['year']}) — referência: {refst.get(c['id'], 'não verificada')}", f"{c['venue']} — {('doi:' + c['doi']) if c['doi'] else ('arXiv:' + str(c['arxiv_id']))}", "",
-              "| Campo | Valor | Citação literal | Pág. |", "|---|---|---|---|"]
+        L += [f"### [{bibkey(c)}] {c['title']} ({c['year']}) — reference: {refst.get(c['id'], 'not verified')}", f"{c['venue']} — {('doi:' + c['doi']) if c['doi'] else ('arXiv:' + str(c['arxiv_id']))}", "",
+              "| Field | Value | Literal quote | Page |", "|---|---|---|---|"]
         for e in by[c["id"]]:
             if e["verified"] and e["reviewed"]:
                 L.append(f"| {e['field']} | {e['value']} | “{(e['quote'] or '').replace('|', '/')}” | {e['page'] or '—'} |")

@@ -1,7 +1,7 @@
-"""Texto estruturado de artigos do arXiv: o HTML gerado do LaTeX (tabelas e fórmulas) fica ao lado do PDF.
+"""Structured text of arXiv articles: the HTML generated from LaTeX (tables and formulas) sits beside the PDF.
 
-Só vale para PDFs baixados do arXiv (`arxiv_<id>.pdf`), na mesma versão do PDF. Sem HTML, quem chama usa o PDF.
-O HTML é dado não confiável: aqui ele só é lido como texto.
+Only valid for PDFs downloaded from arXiv (`arxiv_<id>.pdf`), at the same version as the PDF. Without HTML, the caller uses the PDF.
+The HTML is untrusted data: here it is only read as text.
 """
 import re
 from functools import lru_cache
@@ -14,7 +14,7 @@ import pymupdf
 from . import obs
 from .tools.search.common import http, throttle
 
-MIN_RATIO = 0.4  # HTML com muito menos texto que o PDF = conversão incompleta
+MIN_RATIO = 0.4  # HTML with much less text than the PDF = incomplete conversion
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 _SKIP_TAGS = {"script", "style", "nav", "head", "button"}
@@ -23,7 +23,7 @@ _BLOCK_TAGS = {"p", "div", "section", "article", "figure", "figcaption", "li", "
                "table", "h1", "h2", "h3", "h4", "h5", "h6"}
 
 
-# ---------------------------------------------------------------- HTML -> texto
+# ---------------------------------------------------------------- HTML -> text
 
 class _Node:
     def __init__(self, tag: str, attrs: dict):
@@ -68,7 +68,7 @@ def _is_table(n: _Node) -> bool:
 
 
 def _parts(node: _Node, kind: str):
-    """Linhas (kind='tr') de uma tabela, sem entrar em tabelas internas."""
+    """Rows (kind='tr') of a table, without entering nested tables."""
     for c in node.children:
         if not isinstance(c, _Node) or _is_table(c):
             continue
@@ -84,7 +84,7 @@ def _span(n: _Node, name: str) -> int:
 
 
 def _grid(table: _Node) -> list[list[str]]:
-    """Células expandidas: o valor de colspan/rowspan se repete, para cada coluna manter seu cabeçalho."""
+    """Expanded cells: the value of colspan/rowspan repeats, so that each column keeps its header."""
     cells: dict[tuple[int, int], str] = {}
     rows = list(_parts(table, "tr"))
     for r, tr in enumerate(rows):
@@ -115,7 +115,7 @@ def _render(node, inline: bool = False) -> str:
         return " "
     if _is_table(node):
         grid = _grid(node)
-        if inline:  # tabela dentro de célula (quebra de linha no LaTeX)
+        if inline:  # table inside a cell (line break in LaTeX)
             return " ".join(c for row in grid for c in row if c)
         return "\n\n" + "\n".join("| " + " | ".join(row) + " |" for row in grid) + "\n\n"
     out = "".join(_render(c, inline) for c in node.children)
@@ -131,7 +131,7 @@ def _render(node, inline: bool = False) -> str:
 
 
 def html_to_text(html: str) -> str:
-    """Texto do <article> do LaTeXML, sem bibliografia; string vazia se a página não for um artigo convertido."""
+    """Text of LaTeXML's <article>, without bibliography; empty string if the page is not a converted article."""
     tree = _Tree()
     tree.feed(html)
     tree.close()
@@ -155,7 +155,7 @@ def _converted(path: str, mtime: float) -> str:
 
 
 def text(pdf_path: str) -> str | None:
-    """Texto do HTML salvo ao lado do PDF, ou None."""
+    """Text of the HTML saved beside the PDF, or None."""
     f = Path(pdf_path).with_suffix(".html")
     if not f.exists():
         return None
@@ -167,9 +167,9 @@ def text(pdf_path: str) -> str | None:
 
 
 def ensure(pdf_path: str) -> bool:
-    """Baixa o HTML da mesma versão do PDF, se for do arXiv. True se há texto estruturado.
+    """Downloads the HTML of the same version as the PDF, if it is from arXiv. True if there is structured text.
 
-    Quando o arXiv não tem HTML (ou ele veio incompleto), grava `.nohtml` para não repetir. Falha de rede não grava nada.
+    When arXiv has no HTML (or it came incomplete), writes `.nohtml` so as not to repeat. A network failure writes nothing.
     """
     pdf = Path(pdf_path)
     html, none = pdf.with_suffix(".html"), pdf.with_suffix(".nohtml")
@@ -183,7 +183,7 @@ def ensure(pdf_path: str) -> bool:
             pages = [p.get_text() for p in d]
         version = re.search(rf"arXiv:{re.escape(aid.split('v')[0])}(v\d+)", pages[0] if pages else "")
         url = f"https://arxiv.org/html/{aid}{version.group(1) if version and not re.search(r'v[0-9]+$', aid) else ''}"
-        throttle("arxiv-html", 3.0)  # arXiv pede ≥3 s entre requisições
+        throttle("arxiv-html", 3.0)  # arXiv asks for ≥3 s between requests
         r = http("arxiv-html", "GET", url, follow_redirects=True, timeout=120, headers={"User-Agent": "litsynth/0.1"})
         if r.status_code == 404:
             none.write_text(f"{url}: 404\n")
@@ -194,7 +194,7 @@ def ensure(pdf_path: str) -> bool:
         if len(body) < expected:
             art = obs.capture(f"arxiv-html-{aid}", {"page.html": r.text, "text.txt": body})
             obs.event("arxiv_html_unusable", url=url, chars=len(body), expected=int(expected), artifacts=str(art))
-            none.write_text(f"{url}: {len(body)} caracteres, esperado ao menos {int(expected)}\n")
+            none.write_text(f"{url}: {len(body)} characters, expected at least {int(expected)}\n")
             return False
         html.write_text(r.text)
         return True

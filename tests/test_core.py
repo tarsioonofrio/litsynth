@@ -16,7 +16,7 @@ def test_quote_accepts_hyphenation_and_rejects_fabrication():
 
 
 def test_skeleton_is_example_not_schema():
-    assert _skeleton(Verdict.model_json_schema()) == {"supported": "yes|no|partial", "issue": "texto"}
+    assert _skeleton(Verdict.model_json_schema()) == {"supported": "yes|no|partial", "issue": "text"}
 
 
 def test_dedup_by_doi_arxiv_and_title(tmp_path):

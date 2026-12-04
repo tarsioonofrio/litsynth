@@ -1,7 +1,7 @@
-"""Lança um Chromium dedicado (perfil próprio) com porta CDP e, opcionalmente, proxy institucional.
+"""Launches a dedicated Chromium (own profile) with a CDP port and, optionally, an institutional proxy.
 
-Credenciais do proxy vêm do ambiente (PROXY_USER/PROXY_PASS) e ficam só na memória de um encaminhador
-local (tools/proxy.py); nada de extensão no navegador (o Cloudflare estranha). Nunca são impressas.
+Proxy credentials come from the environment (PROXY_USER/PROXY_PASS) and stay only in the memory of a local
+forwarder (tools/proxy.py); no browser extension (Cloudflare distrusts it). They are never printed.
 """
 import os
 import shutil
@@ -15,7 +15,7 @@ BYPASS = "localhost;127.0.0.1;challenges.cloudflare.com;*.amazonaws.com;*.cloudf
 
 
 def _find_chrome() -> str:
-    """LITSYNTH_CHROME, depois chromium/chrome no PATH, depois o Chromium do Playwright."""
+    """LITSYNTH_CHROME, then chromium/chrome in the PATH, then Playwright's Chromium."""
     env = names.getenv("CHROME")
     if env and Path(env).exists():
         return env
@@ -27,7 +27,7 @@ def _find_chrome() -> str:
         hits = sorted(Path(r).glob("chromium-*/chrome-linux*/chrome"))
         if hits:
             return str(hits[-1])
-    raise RuntimeError("Chromium/Chrome não encontrado (instale com o playwright, ver Instalação no README, ou defina LITSYNTH_CHROME)")
+    raise RuntimeError("Chromium/Chrome not found (install it with playwright, see Installation in the README, or set LITSYNTH_CHROME)")
 
 
 def start(port: int = 9222, profile: Path | None = None, proxy: str | None = None,
@@ -42,7 +42,7 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
         port_local = AuthProxy(proxy, user, pw).start()
         args += [f"--proxy-server=http://127.0.0.1:{port_local}", f"--proxy-bypass-list={BYPASS}"]
     disp = os.environ.get("DISPLAY", "")
-    local = disp.startswith(":")  # ":0" = tela local; "localhost:10.0" = X por ssh (abriria janela no notebook)
+    local = disp.startswith(":")  # ":0" = local screen; "localhost:10.0" = X over ssh (would open a window on the laptop)
     if names.getenv("HEADLESS"):
         args.insert(1, "--headless=new")
     elif not local:
@@ -50,7 +50,7 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
             args = [xvfb, "-a"] + args
         else:
             args.insert(1, "--headless=new")
-    log = names.data_dir() / "chrome-stderr.log"  # guarda o motivo de uma queda
+    log = names.data_dir() / "chrome-stderr.log"  # keeps the reason of a crash
     log.parent.mkdir(parents=True, exist_ok=True)
     if log.exists():
         log.replace(log.with_suffix(".log.1"))
@@ -59,7 +59,7 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
 
 
 def ensure(cdp_url: str = "http://localhost:9222", proxy: str | None = None, wait_s: float = 20) -> bool:
-    """Garante um Chromium com CDP em cdp_url (só local); sobe um se não houver. True se ficou disponível."""
+    """Ensures a Chromium with CDP at cdp_url (local only); starts one if there is none. True if it became available."""
     import time
     from urllib.parse import urlparse
 
@@ -76,7 +76,7 @@ def ensure(cdp_url: str = "http://localhost:9222", proxy: str | None = None, wai
         return True
     if u.hostname not in ("localhost", "127.0.0.1"):
         return False
-    # processo separado e desacoplado: o encaminhador do proxy mora nele e precisa sobreviver ao comando atual
+    # separate, detached process: the proxy forwarder lives in it and must survive the current command
     import sys
     cmd = [sys.executable, "-c", "import sys; from litsynth.cli import main; sys.argv=['litsynth']+sys.argv[1:]; main()",
            "browser", "start", "--port", str(u.port or 9222)]

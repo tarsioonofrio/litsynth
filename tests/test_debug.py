@@ -70,7 +70,7 @@ def test_llm_json_failure_captures_raw_responses(proj, monkeypatch):
     monkeypatch.setattr(llm, "chat", lambda *a, **k: "isto não é json")
     with pytest.raises(RuntimeError) as ei:
         llm.chat_model("m", "sistema", "usuário", Verdict, retries=1)
-    assert "artefatos:" in str(ei.value)
-    art = Path(str(ei.value).split("artefatos: ")[1].rstrip("]"))
+    assert "artifacts:" in str(ei.value)
+    art = Path(str(ei.value).split("artifacts: ")[1].rstrip("]"))
     assert json.loads((art / "raw_responses.json").read_text()) == ["isto não é json", "isto não é json"]
     assert (art / "system.txt").exists() and (art / "user.txt").exists()

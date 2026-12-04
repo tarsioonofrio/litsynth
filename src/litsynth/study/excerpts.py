@@ -1,8 +1,8 @@
-"""Leitura por trechos: título, resumo e só os trechos do texto mais parecidos com cada pergunta (embeddings).
+"""Reading by excerpts: title, abstract and only the passages of the text most similar to each question (embeddings).
 
-O modelo continua lendo; a busca só escolhe o que ele lê. Em teste (30 artigos, 01/12/2026), com ~20 mil caracteres no lugar de
-~49 mil, a classificação reencontrou 78% das categorias que a leitura do texto completo achava (89% na repetição do texto completo).
-Por isso o relatório declara este modo e as respostas ficam à parte (`mapping.answer_version`).
+The model still reads; the search only chooses what it reads. In a test (30 articles, 01/12/2026), with ~20 thousand characters instead of
+~49 thousand, the classification found again 78% of the categories that reading the full text found (89% on the repeated full text).
+That is why the report declares this mode and the answers are kept apart (`mapping.answer_version`).
 """
 from pathlib import Path
 from typing import Callable
@@ -13,7 +13,7 @@ from ..embed import embed
 from ..index import _MODEL_COL, _model, is_indexed
 from . import answers, ask
 
-BUDGET = 20_000  # caracteres de trechos por artigo (além do título e do resumo)
+BUDGET = 20_000  # characters of excerpts per article (besides the title and the abstract)
 
 
 def _unit(texts: list[str]) -> np.ndarray:
@@ -22,13 +22,13 @@ def _unit(texts: list[str]) -> np.ndarray:
 
 
 def queries(scheme) -> np.ndarray:
-    """Uma pergunta por faceta: o nome, o significado e as categorias."""
+    """One question per facet: the name, the meaning and the categories."""
     return _unit([f"{f.name}: {f.description}. {', '.join(f.categories)}" for f in scheme.facets])
 
 
 def pick(con, cid: int, queries: np.ndarray, budget: int = BUDGET) -> str | None:
-    """O começo do artigo e, alternando entre as perguntas, os trechos mais próximos de cada uma até o limite, na ordem do texto.
-    None se o artigo não tem trechos indexados."""
+    """The beginning of the article and, alternating between the questions, the closest passages to each up to the limit, in text order.
+    None if the article has no indexed chunks."""
     rows = con.execute(f"SELECT text, embedding FROM chunks WHERE candidate_id=? AND {_MODEL_COL}=? ORDER BY id",
                        (cid, _model())).fetchall()
     if not rows:
@@ -58,7 +58,7 @@ def pick(con, cid: int, queries: np.ndarray, budget: int = BUDGET) -> str | None
 
 
 def _readable(con, papers: list[dict]) -> list[dict]:
-    """Os artigos com PDF no disco, com o caminho (o mesmo que `answers.source` lê)."""
+    """The articles with a PDF on disk, with the path (the same one `answers.source` reads)."""
     out = []
     for p in papers:
         path = answers.pdf_path(con, p["id"])
@@ -68,12 +68,12 @@ def _readable(con, papers: list[dict]) -> list[dict]:
 
 
 def selector(con, papers: list[dict], scheme, say=print) -> Callable[[int], str | None]:
-    """Indexa o que falta (o mesmo índice da revisão e do /ask) e devolve a função que escolhe os trechos de um artigo."""
+    """Indexes what is missing (the same index as the review and /ask) and returns the function that picks an article's excerpts."""
     ask.prepare(con, _readable(con, papers), say)
     q = queries(scheme)
     return lambda cid: pick(con, cid, q)
 
 
 def to_index(con, papers: list[dict]) -> int:
-    """Quantos artigos com PDF ainda não têm trechos no índice."""
+    """How many articles with a PDF have no chunks in the index yet."""
     return sum(not is_indexed(con, p["id"], p["path"]) for p in _readable(con, papers))

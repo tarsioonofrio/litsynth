@@ -1,10 +1,10 @@
-"""Observabilidade: eventos estruturados, artefatos de falha e redação de segredos.
+"""Observability: structured events, failure artifacts and secret redaction.
 
-Objetivo: toda falha deixa evidência suficiente para ser corrigida SEM rodar o comando de novo e SEM acesso ao projeto.
-- `event()` grava uma linha JSON em <projeto>/logs/events.jsonl (ou ~/.local/state/litsynth/ fora de um projeto).
-- `error()` grava a exceção com traceback completo e o contexto.
-- `capture()` salva artefatos (texto, JSON, imagens) do momento da falha em <projeto>/debug/artifacts/.
-- Tudo que é gravado passa por `redact()`: valores de variáveis sensíveis e padrões de credenciais viram <REDACTED:...>.
+Goal: every failure leaves enough evidence to be fixed WITHOUT running the command again and WITHOUT access to the project.
+- `event()` writes a JSON line to <project>/logs/events.jsonl (or ~/.local/state/litsynth/ outside a project).
+- `error()` records the exception with the full traceback and the context.
+- `capture()` saves artifacts (text, JSON, images) of the moment of failure to <project>/debug/artifacts/.
+- Everything written goes through `redact()`: values of sensitive variables and credential patterns become <REDACTED:...>.
 """
 import contextlib
 import json
@@ -41,7 +41,7 @@ def command() -> str:
 
 
 def register_secrets(values: dict[str, str]) -> None:
-    """Valores (de .env carregados) a mascarar, independentemente do nome da variável."""
+    """Values (from loaded .env files) to mask, regardless of the variable's name."""
     for k, v in values.items():
         if v and len(v) >= 6:
             _S["secrets"][v] = k
@@ -74,10 +74,10 @@ CREDENTIAL_NAME = re.compile(r"KEY|TOKEN|PASS|SECRET", re.I)
 
 
 def redact_data(obj):
-    """Para o dado de pesquisa (respostas das bases): mascara só credenciais, para não alterar o texto que será reprocessado.
+    """For research data (database responses): masks only credentials, so as not to change the text that will be reprocessed.
 
-    `redact` mascara qualquer valor de variável sensível, mesmo curto ou comum (um nome de usuário, "true"), o que num log é
-    inofensivo e aqui corromperia a resposta.
+    `redact` masks any value of a sensitive variable, even short or common ones (a user name, "true"), which in a log is
+    harmless and here would corrupt the response.
     """
     if isinstance(obj, str):
         s = obj
@@ -138,7 +138,7 @@ def error(where: str, exc: BaseException, **ctx) -> None:
 
 
 def capture(name: str, files: dict) -> str:
-    """Salva artefatos do momento da falha. Valores: str/dict/list (texto/JSON) ou bytes (imagem etc.)."""
+    """Saves artifacts of the moment of failure. Values: str/dict/list (text/JSON) or bytes (image etc.)."""
     d = debug_dir() / "artifacts" / f"{time.strftime('%Y%m%d-%H%M%S')}-{RUN_ID}-{re.sub(r'[^A-Za-z0-9._-]+', '_', name)[:60]}"
     d.mkdir(parents=True, exist_ok=True)
     names = []
