@@ -11,6 +11,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -50,7 +51,10 @@ def clipboard_commands() -> list[list[str]]:
     out = []
     if os.environ.get("TMUX") and shutil.which("tmux"):
         out.append(["tmux", "load-buffer", "-w", "-"])  # tmux buffer; -w passes it on to the terminal if set-clipboard allows
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+    if sys.platform == "darwin":
+        if not os.environ.get("SSH_CONNECTION") and shutil.which("pbcopy"):  # over ssh it would copy on the remote Mac
+            out.append(["pbcopy"])
+    elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
         out.append(["wl-copy"])
     elif os.environ.get("DISPLAY", "").startswith(":") and shutil.which("xclip"):  # ":0" = tela local
         out.append(["xclip", "-selection", "clipboard"])

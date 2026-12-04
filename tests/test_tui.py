@@ -146,6 +146,7 @@ def test_selecting_with_mouse_copies(tmp_path, monkeypatch):
 
 
 def test_copy_commands_by_environment(monkeypatch):
+    monkeypatch.setattr(tui.sys, "platform", "linux")
     for name in ("TMUX", "WAYLAND_DISPLAY", "DISPLAY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(tui.shutil, "which", lambda x: f"/bin/{x}")
@@ -155,6 +156,16 @@ def test_copy_commands_by_environment(monkeypatch):
     assert [c[0] for c in tui.clipboard_commands()] == ["tmux"]
     monkeypatch.setenv("DISPLAY", ":0")
     assert [c[0] for c in tui.clipboard_commands()] == ["tmux", "xclip"]
+
+
+def test_copy_command_on_a_mac(monkeypatch):
+    monkeypatch.setattr(tui.sys, "platform", "darwin")
+    for name in ("TMUX", "WAYLAND_DISPLAY", "DISPLAY", "SSH_CONNECTION"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(tui.shutil, "which", lambda x: f"/usr/bin/{x}")
+    assert tui.clipboard_commands() == [["pbcopy"]]
+    monkeypatch.setenv("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22")
+    assert tui.clipboard_commands() == []
 
 
 def test_screen_own_print_during_a_command(tmp_path, monkeypatch):

@@ -2,10 +2,14 @@
 name = "litsynth"
 version = "0.3.0"
 description = "litsynth: traceable and replicable literature reviews with AI models"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.14"  # onnxruntime (built-in embeddings) has no package for every newer Python on a Mac
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
-dependencies = ["httpx", "pydantic>=2", "pymupdf", "sqlite-vec", "python-dotenv", "numpy", "prompt-toolkit>=3.0",
+dependencies = ["httpx", "pydantic>=2",
+    # PyMuPDF 2.x has no ready package for Macs with an Intel processor (it would be compiled during the installation)
+    "pymupdf; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "pymupdf<2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "sqlite-vec", "python-dotenv", "numpy", "prompt-toolkit>=3.0",
     "playwright", "browser-use==1.0.8", "fastembed>=0.9,<1", "textual>=8.2,<9",
     "markdown-it-py>=3", "mdit-py-plugins>=0.4", "latex2mathml>=3.77"]
 

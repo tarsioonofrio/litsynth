@@ -15,7 +15,7 @@ study are replayed, without calling the models.</sub>
 
 ## Quick start
 
-On Linux, with `git` and `curl`:
+On Linux or macOS, with `git` and `curl` (on Windows, inside WSL):
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh        # installs uv; then open a new terminal
@@ -27,7 +27,8 @@ litsynth
 **You do not need to read the rest before starting:** the first time, `litsynth` guides you step by step (AI model programs and
 logins, database keys, browser, search model), creates your project folder and opens the chat, which asks what you want to
 review. You need at least one subscription among Claude, ChatGPT and OpenCode Go; with all three, an independent model reviews the
-work. macOS was not tested, and it does not run on Windows as is.
+work. On a Mac, if `git` is missing, macOS offers to install it the first time you type the command. It does not run natively
+on Windows; WSL should work but was not tested (see [Installation](#installation)).
 
 ## Traceable and replicable
 
@@ -48,7 +49,14 @@ These steps take you from a bare machine to the first study. They are written fo
 for example) is going to install it, it must also read [Instructions for the agent](#instructions-for-the-agent), at the end.
 
 **Tested on:** Linux (Rocky 8.10), `uv` 0.11, Claude Code 2.1, Codex CLI 0.169, OpenCode 2.0. Other Linux distributions should
-work. **macOS and Windows were not tested**, and we do not expect it to work on Windows as is.
+work.
+
+**macOS:** the installation, the tests, the browser, the clipboard, the built-in search model and the guided first run were
+checked on GitHub's Mac machines (macOS 26 on Apple Silicon and macOS 15 on Intel, 04/12/2026). Nobody has used it day to day on
+a Mac yet, and it was not run there with the model programs logged in.
+
+**Windows:** it does not run natively. Install [WSL](https://learn.microsoft.com/windows/wsl/install) (`wsl --install`), open
+the Linux terminal and follow the Linux steps there. This was not tested.
 
 ### What you will need
 
@@ -66,7 +74,7 @@ Each person uses **their own accounts and keys**. Do not copy a colleague's cred
 
 ### 1. Install `uv`
 
-[`uv`](https://docs.astral.sh/uv/getting-started/installation/) installs the program and the Python it needs (3.11 or newer).
+[`uv`](https://docs.astral.sh/uv/getting-started/installation/) installs the program and the Python it needs (3.11 to 3.13; it downloads one if the machine has none of these).
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh

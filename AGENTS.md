@@ -38,6 +38,9 @@
 - Never write secrets to logs, artifacts or messages: `obs.event/capture/error` redact automatically, but do not print sensitive variables on your own.
 
 ## Code state (updated 2026-12-04)
+- Platforms: Linux; macOS checked on 04/12/2026 on GitHub's runners (install, tests, browser, clipboard, embeddings, first run;
+  not with logged-in models). Keep `requires-python < 3.14` and PyMuPDF `<2` on Intel Macs while their packages are missing. Windows
+  only through WSL (not tested): `fcntl` in `tools/search/arxiv.py` and `os.killpg` in `backends.py`.
 - Roles (`[models]`, format `provider:model[@effort]`; no prefix = local broker): Advisor `claude:sonnet`, Candidate
   `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Browser only local; embeddings by default
   `builtin:bge-m3-int8` (FastEmbed on the CPU, `embed_builtin.py`; user decision), with server or hosted by configuration. Old projects keep the models in their own toml.

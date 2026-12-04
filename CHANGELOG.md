@@ -8,6 +8,8 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
   typed (`anos`, `alcance`, `leitura`, `refazer`, `s`/`n`...) are still accepted, and the Advisor answers in the language you write
   in. Some names changed: `missing_pdfs.csv`, `WARN`/`FAIL` in `doctor`, `weight 0.8` in the priority selection. `study replay` of
   studies made before this version may show some items as different or not verifiable, because texts and prompts changed.
+- macOS: the browser installed by the setup is found and opens a window, copying in the chat uses `pbcopy`, and the installation
+  resolves on Apple Silicon and Intel (Python limited to 3.11–3.13; PyMuPDF 1.x on Intel).
 - Plain `litsynth` guides the first run step by step (model programs and logins, database keys, browser, search model, project).
 - README with a quick start, animations of the terminal and of a report, and what is traceable and replicable.
 - arXiv: 3 s interval also between processes, retry with a wait when it refuses (403/429/503), and `ARXIV_CONTACT` in the User-Agent.

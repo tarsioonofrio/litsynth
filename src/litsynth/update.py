@@ -21,7 +21,7 @@ def _git(root: Path, *args: str) -> str:
     r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=180)
     if r.returncode:
         obs.event("update_git_failed", args=list(args), code=r.returncode, stderr=r.stderr[-1500:])
-        raise SystemExit(f"litsynth: git {' '.join(args)} falhou: {r.stderr.strip()[-600:]}")
+        raise SystemExit(f"litsynth: git {' '.join(args)} failed: {r.stderr.strip()[-600:]}")
     return r.stdout.strip()
 
 

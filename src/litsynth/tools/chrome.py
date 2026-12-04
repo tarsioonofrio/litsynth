@@ -6,11 +6,17 @@ forwarder (tools/proxy.py); no browser extension (Cloudflare distrusts it). They
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from .. import names
 from .proxy import AuthProxy
 
+# executable inside Playwright's browser folder (Linux; macOS on Apple Silicon and Intel, current and older layout)
+PLAYWRIGHT_CHROME = ("chromium-*/chrome-linux*/chrome",
+                     "chromium-*/chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+                     "chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium")
+MAC_APPS = ("Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium")
 BYPASS = "localhost;127.0.0.1;challenges.cloudflare.com;*.amazonaws.com;*.cloudfront.net;*.akamaized.net;*.awswaf.com"
 
 
@@ -22,11 +28,17 @@ def _find_chrome() -> str:
     for c in ("chromium", "chromium-browser", "google-chrome-stable"):
         if p := shutil.which(c):
             return p
-    roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH"), str(Path.home() / ".cache/ms-playwright")]
+    roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH"), str(Path.home() / ".cache/ms-playwright"),
+             str(Path.home() / "Library/Caches/ms-playwright")]
     for r in filter(None, roots):
-        hits = sorted(Path(r).glob("chromium-*/chrome-linux*/chrome"))
+        hits = sorted(hit for pattern in PLAYWRIGHT_CHROME for hit in Path(r).glob(pattern))
         if hits:
             return str(hits[-1])
+    if sys.platform == "darwin":  # browsers installed as applications are not in the PATH
+        for folder in (Path("/Applications"), Path.home() / "Applications"):
+            for app in MAC_APPS:
+                if (folder / app).is_file():
+                    return str(folder / app)
     raise RuntimeError("Chromium/Chrome not found (install it with playwright, see Installation in the README, or set LITSYNTH_CHROME)")
 
 
@@ -43,6 +55,8 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
         args += [f"--proxy-server=http://127.0.0.1:{port_local}", f"--proxy-bypass-list={BYPASS}"]
     disp = os.environ.get("DISPLAY", "")
     local = disp.startswith(":")  # ":0" = local screen; "localhost:10.0" = X over ssh (would open a window on the laptop)
+    if sys.platform == "darwin":  # macOS has no DISPLAY: there is a screen unless the session came through ssh
+        local = not os.environ.get("SSH_CONNECTION")
     if names.getenv("HEADLESS"):
         args.insert(1, "--headless=new")
     elif not local:
