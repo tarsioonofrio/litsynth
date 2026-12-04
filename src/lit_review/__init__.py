@@ -1,1 +1,1 @@
-"""Nome antigo do pacote: instalações feitas como lit-review continuam abrindo o litsynth (ver cli.py)."""
+"""Old package name: installations made as lit-review keep opening litsynth (see cli.py)."""

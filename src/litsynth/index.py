@@ -1,4 +1,4 @@
-"""HTML do arXiv (quando há) ou PDF por página -> trechos -> embeddings (endpoint configurado) -> SQLite; busca por cosseno."""
+"""arXiv HTML (when available) or PDF per page -> chunks -> embeddings (configured endpoint) -> SQLite; cosine search."""
 import os
 
 import numpy as np
@@ -25,7 +25,7 @@ def chunk_page(text: str) -> list[str]:
 
 
 def chunk_text(text: str) -> list[str]:
-    """Trechos que respeitam as linhas (uma linha de tabela não é cortada), com sobreposição."""
+    """Chunks that respect the lines (a table row is not cut), with overlap."""
     out, cur, size = [], [], 0
     for line in text.split("\n"):
         for piece in ([line] if len(line) <= CHUNK else chunk_page(line)):
@@ -45,7 +45,7 @@ def chunk_text(text: str) -> list[str]:
 
 
 def document_chunks(path: str) -> list[tuple[int, str]]:
-    """(página, trecho). Página 0 = texto do HTML, que não tem páginas."""
+    """(page, chunk). Page 0 = HTML text, which has no pages."""
     html = fulltext.text(path)
     if html:
         return [(0, c) for c in chunk_text(html)]
@@ -53,7 +53,7 @@ def document_chunks(path: str) -> list[tuple[int, str]]:
 
 
 def is_indexed(con, cid: int, path: str) -> bool:
-    """False se não há trechos, se vieram de outra fonte (HTML baixado depois) ou de outro modelo de embeddings."""
+    """False if there are no chunks, if they came from another source (HTML downloaded later) or from another embedding model."""
     row = con.execute(f"SELECT min(page), sum({_MODEL_COL} != ?) FROM chunks WHERE candidate_id=?", (_model(), cid)).fetchone()
     return row[0] is not None and not row[1] and (row[0] == 0) == (fulltext.text(path) is not None)
 
@@ -75,13 +75,13 @@ def _model() -> str:
     return os.environ.get("EMBED_MODEL", "bge-m3")
 
 
-# trechos antigos não têm a coluna preenchida: valem o registro global anterior ou o padrão da época
+# old chunks do not have the column filled: the earlier global record or the default of that time applies
 _MODEL_COL = "coalesce(model, (SELECT value FROM meta WHERE key='embed_model'), 'bge-m3')"
 
 
 def _mismatch(con) -> RuntimeError:
     old = ", ".join(r[0] for r in con.execute(f"SELECT DISTINCT {_MODEL_COL} FROM chunks"))
-    return RuntimeError(f"índice criado com o embedding '{old}', mas o atual é '{_model()}': rode `litsynth run index --force`")
+    return RuntimeError(f"index built with the embedding '{old}', but the current one is '{_model()}': run `litsynth run index --force`")
 
 
 def search_chunks(con, cid: int, query: str, k: int = 5) -> list[dict]:
@@ -98,7 +98,7 @@ def search_chunks(con, cid: int, query: str, k: int = 5) -> list[dict]:
 
 
 def search_all(con, query: str, k: int = 10) -> list[dict]:
-    """Busca por cosseno em todos os trechos indexados (todos os artigos)."""
+    """Cosine search over all indexed chunks (all articles)."""
     rows = con.execute("SELECT c.candidate_id, c.page, c.text, c.embedding, k.title, k.doi, k.arxiv_id, k.year "
                        "FROM chunks c JOIN candidates k ON k.id=c.candidate_id "
                        f"WHERE {_MODEL_COL.replace('(model,', '(c.model,')}=?", (_model(),)).fetchall()

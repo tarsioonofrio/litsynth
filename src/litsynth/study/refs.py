@@ -1,8 +1,8 @@
-"""Quem cita quem em todo o levantamento: listas de referências buscadas em lote (Semantic Scholar e OpenAlex), mais as que o
-snowballing e o grafo dos incluídos já tinham. Sem modelos.
+"""Who cites whom across the whole survey: reference lists fetched in batches (Semantic Scholar and OpenAlex), plus those the
+snowballing and the included-studies graph already had. No models.
 
-As listas ficam em `batch_refs`: não acrescentam artigos nem mudam a seleção. O que uma base não respondeu não é gravado e é
-pedido de novo na próxima vez.
+The lists are kept in `batch_refs`: they add no articles and do not change the selection. What a database did not answer is not saved and is
+requested again next time.
 """
 import json
 
@@ -23,7 +23,7 @@ def _arxiv(row: dict) -> str:
 
 
 def semantic_scholar(rows: list[dict]) -> dict[int, dict | None]:
-    """{id: lista} (None: artigo não achado). Divide o lote se a resposta ficar grande demais ou for recusada."""
+    """{id: list} (None: article not found). Splits the batch if the response gets too big or is refused."""
     ids = []
     for r in rows:
         doi = norm_doi(r.get("doi"))
@@ -40,11 +40,11 @@ def semantic_scholar(rows: list[dict]) -> dict[int, dict | None]:
             r.raise_for_status()
         data = r.json() if r.status_code != 400 else None
         total = sum(len((p or {}).get("references") or []) for p in data or [])
-        if len(part) > 1 and (data is None or total >= S2_LIMIT):  # a API corta as referências quando passam de um teto
+        if len(part) > 1 and (data is None or total >= S2_LIMIT):  # the API cuts the references when they exceed a ceiling
             half = len(part) // 2
             return ask(part[:half]) | ask(part[half:])
         if not isinstance(data, list) or len(data) != len(part):
-            raise RuntimeError(f"Semantic Scholar: resposta do lote fora do esperado ({len(part)} IDs pedidos)")
+            raise RuntimeError(f"Semantic Scholar: unexpected batch response ({len(part)} IDs requested)")
         out = {}
         for (rid, _), paper in zip(part, data):
             if not paper:
@@ -82,21 +82,21 @@ ERRORS = (httpx.HTTPError, RuntimeError, ValueError, KeyError)
 
 
 def collect(con, rows: list[dict], say=print) -> list[str]:
-    """Busca o que falta. Devolve avisos das bases que falharam."""
+    """Fetches what is missing. Returns warnings of the databases that failed."""
     problems = []
     for source, (fetch, size) in FETCH.items():
         done = {r[0] for r in con.execute("SELECT candidate_id FROM batch_refs WHERE source=?", (source,))}
         todo = [r for r in rows if r["id"] not in done]
         if not todo:
             continue
-        say(f"  referências de {len(todo)} registros no {NAMES[source]}...")
+        say(f"  references of {len(todo)} records on {NAMES[source]}...")
         for i in range(0, len(todo), size):
             part = todo[i:i + size]
             try:
                 got = fetch(part)
-            except ERRORS as e:  # para esta base; o que já veio fica, e o resto é pedido de novo depois
+            except ERRORS as e:  # stops this database; what already came stays, and the rest is requested again later
                 obs.error("study.refs", e, source=source, at=i)
-                problems.append(f"{NAMES[source]}: parou em {i} de {len(todo)} ({type(e).__name__}: {str(e)[:120]})")
+                problems.append(f"{NAMES[source]}: stopped at {i} of {len(todo)} ({type(e).__name__}: {str(e)[:120]})")
                 say(f"  {problems[-1]}")
                 break
             con.executemany("INSERT OR REPLACE INTO batch_refs(candidate_id,source,data) VALUES(?,?,?)",
@@ -134,7 +134,7 @@ def network(con, study: str, rows: list[dict]) -> dict:
     for (rid, source), data in sorted(saved.items()):
         if not data or not data["refs"]:
             continue
-        if source == "openalex":  # só identificadores: valem para ligações dentro do conjunto
+        if source == "openalex":  # identifiers only: they serve for links inside the set
             listed.add(rid)
             sources.add(source)
             edges.update((rid, openalex_ids[w]) for w in data["refs"] if w in openalex_ids and openalex_ids[w] != rid)

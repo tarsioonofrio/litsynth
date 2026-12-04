@@ -1,4 +1,4 @@
-"""Utilidades comuns: cache em disco por hash, limitador de taxa, normalização e deduplicação."""
+"""Common utilities: disk cache by hash, rate limiter, normalization and deduplication."""
 import hashlib
 import json
 import re
@@ -15,7 +15,7 @@ _last: dict[str, float] = {}
 
 
 def http(source: str, method: str, url: str, client=None, **kw) -> httpx.Response:
-    """Requisição HTTP com evento estruturado (status, tempo, limites) e corpo do erro para diagnóstico."""
+    """HTTP request with a structured event (status, time, limits) and the error body for diagnostics."""
     if record.replay_now():
         entry, body = record.replay_response(method, url, kw.get("params"), kw.get("json"))
         return httpx.Response(entry["status"], content=body, headers={"content-type": entry.get("content_type") or ""},
@@ -76,9 +76,9 @@ def norm_doi(d: str | None) -> str | None:
 
 
 def add_candidates(con: sqlite3.Connection, items: list[dict], ids: list[int] | None = None) -> tuple[int, int]:
-    """Insere deduplicando por DOI, arXiv ID, EID e título normalizado. Retorna (novos, duplicados).
+    """Inserts, deduplicating by DOI, arXiv ID, EID and normalized title. Returns (new, duplicates).
 
-    Em `ids` (se dado) acrescenta o id do registro de cada item aceito."""
+    If `ids` is given, appends to it the record id of each accepted item."""
     new = dup = 0
     for it in items:
         doi, aid, eid = norm_doi(it.get("doi")), it.get("arxiv_id"), it.get("eid")
@@ -90,19 +90,19 @@ def add_candidates(con: sqlite3.Connection, items: list[dict], ids: list[int] | 
             if val and not row:
                 row = con.execute(f"SELECT id FROM candidates WHERE {col}=?", (val,)).fetchone()
         if not row:
-            year = it.get("year")  # sem ano (comum em listas de referências), o título decide sozinho
+            year = it.get("year")  # without a year (common in reference lists), the title decides by itself
             for r in con.execute("SELECT id, title FROM candidates WHERE ? IS NULL OR year IS ? OR year IS NULL", (year, year)):
                 if norm_title(r["title"]) == nt:
                     row = r
                     break
             if row and (kept := con.execute("SELECT duplicate_of FROM preprints WHERE candidate_id=? AND state='merged'",
                                             (row["id"],)).fetchone()):
-                row = {"id": kept[0]}  # o registro foi fundido ao do mesmo artigo: a busca nova cai nele
+                row = {"id": kept[0]}  # the record was merged into that of the same article: the new search falls on it
         if row:
             dup += 1
             if ids is not None:
                 ids.append(row["id"])
-            # completa campos vazios do registro existente (ex.: DOI vindo de outra fonte)
+            # fills empty fields of the existing record (e.g. DOI coming from another source)
             for col, val in (("doi", doi), ("arxiv_id", aid), ("eid", eid), ("abstract", it.get("abstract"))):
                 if val:
                     con.execute(f"UPDATE candidates SET {col}=? WHERE id=? AND ({col} IS NULL OR {col}='')",

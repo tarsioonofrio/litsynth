@@ -26,16 +26,16 @@ def parse_arxiv_id(s: str) -> str | None:
 
 def _wait() -> None:
     global _last
-    wait = 3.0 - (time.time() - _last)  # arXiv pede ≥3 s entre requisições
+    wait = 3.0 - (time.time() - _last)  # arXiv asks for ≥3 s between requests
     if wait > 0:
         time.sleep(wait)
     _last = time.time()
 
 
 def find_by_title(title: str, threshold: float = 0.95) -> str | None:
-    """arXiv ID de um preprint cujo título é praticamente idêntico; None se não houver ou se a consulta falhar."""
+    """arXiv ID of a preprint whose title is practically identical; None if there is none or the query fails."""
     want = norm_title(title)
-    if len(want) < 25:  # títulos curtos casam com trabalhos diferentes
+    if len(want) < 25:  # short titles match different works
         return None
     words = " ".join(want.split()[:20])
     try:
@@ -67,6 +67,6 @@ def fetch_arxiv(arxiv_id: str, out_dir: Path) -> dict:
         art = obs.capture(f"arxiv-invalid-{arxiv_id}", {"validate.txt": msg, "head.txt": path.read_bytes()[:600].decode("latin-1", "replace")})
         path.unlink(missing_ok=True)
         return {"status": "invalid", "source": "arxiv", "error": f"{msg} [artefatos: {art}]"}
-    fulltext.ensure(str(path))  # HTML da mesma versão (tabelas e fórmulas); opcional, falhas ficam no log
+    fulltext.ensure(str(path))  # HTML of the same version (tables and formulas); optional, failures stay in the log
     return {"status": "ok", "source": "arxiv", "path": str(path),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "detail": msg}

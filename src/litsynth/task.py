@@ -1,4 +1,4 @@
-"""Schema da tarefa produzida pelo Advisor e aprovada pelo usuário."""
+"""Schema of the task produced by the Advisor and approved by the user."""
 from pydantic import BaseModel, Field
 
 

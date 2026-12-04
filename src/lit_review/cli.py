@@ -1,4 +1,4 @@
-"""O comando `lit-review` de instalações antigas (editáveis) passa a executar o litsynth."""
+"""The `lit-review` command of old (editable) installations now runs litsynth."""
 from litsynth.cli import main
 
 __all__ = ["main"]

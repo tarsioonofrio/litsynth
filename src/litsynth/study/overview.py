@@ -1,5 +1,5 @@
-"""report.md/.html: um relatório único do estudo, com seções separadas para a busca em bases, o snowballing, o mapeamento
-e a revisão sistemática. Os números são calculados do banco; o texto do mapeamento e da revisão vem dos relatórios de cada um."""
+"""report.md/.html: a single report of the study, with separate sections for the database search, the snowballing, the mapping
+and the systematic review. The numbers are computed from the database; the text of the mapping and the review comes from each report."""
 import re
 from pathlib import Path
 
@@ -16,7 +16,7 @@ PENDING = "_Not completed yet._"
 
 
 def counts(con, study: str, p: Protocol, ids: set[int]) -> list[str]:
-    """Seleção dos registros de uma origem (bases ou snowballing)."""
+    """Selection of the records from one origin (databases or snowballing)."""
     rows = [r for r in records(con, study, p) if r["id"] in ids]
     crit = p.criteria_hash()
     title, full = decisions(con, study, "title", crit), decisions(con, study, "fulltext", crit)
@@ -28,7 +28,7 @@ def counts(con, study: str, p: Protocol, ids: set[int]) -> list[str]:
     with_text = {r["id"] for r in eligible(con, study, "fulltext", p)}
     kept, phase = included(con, study, p)
     final = sum(r["id"] in ids for r in kept) if phase == "fulltext" else 0
-    left_out = sum(d == "include" for d in read.values()) - final  # passaram na leitura, fora da seleção por prioridade
+    left_out = sum(d == "include" for d in read.values()) - final  # passed the reading, outside the priority selection
     return ["| Step | Records |", "|---|---|", f"| Unique records | {len(rows)} |",
             f"| Outside the year range | {len(rows) - len(inside)} |",
             f"| Screened by title and abstract | {len(judged)} of {len(inside)} |",
@@ -43,7 +43,7 @@ def counts(con, study: str, p: Protocol, ids: set[int]) -> list[str]:
 
 
 def _embed(path: Path) -> list[str]:
-    """O relatório de uma etapa dentro de uma seção: sem o título dele e com os cabeçalhos um nível abaixo."""
+    """A stage's report inside a section: without its title and with headings one level lower."""
     if not path.is_file():
         return [PENDING, ""]
     out, code, titled = [], False, False

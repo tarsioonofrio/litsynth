@@ -151,6 +151,6 @@ def test_openalex_manda_a_chave_nos_dois_fluxos_e_explica_o_401(tmp_path, monkey
         search._openalex_get({"filter": "x"})
     assert recovery.classify(e.value) == "auth"
     status["code"] = 429
-    with pytest.raises(RuntimeError, match="cota diária") as e:
+    with pytest.raises(RuntimeError, match="daily quota") as e:
         openalex.search("outra consulta", tmp_path)
     assert recovery.classify(e.value) == "quota"

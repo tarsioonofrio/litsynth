@@ -1,4 +1,4 @@
-"""Importa PDFs soltos em inbox/ (baixados à mão): identifica o artigo, valida e move para pdfs/."""
+"""Imports PDFs dropped into inbox/ (downloaded by hand): identifies the article, validates and moves it to pdfs/."""
 import hashlib
 import re
 import shutil
@@ -12,7 +12,7 @@ _DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>]+)", re.I)
 
 
 def match_candidate(con, pdf: Path) -> tuple[int | None, str]:
-    """Retorna (candidate_id, como) usando nome do arquivo, DOI no texto ou título na 1ª página."""
+    """Returns (candidate_id, how) using the file name, the DOI in the text or the title on page 1."""
     stem = pdf.stem
     if stem.isdigit() and con.execute("SELECT 1 FROM candidates WHERE id=?", (int(stem),)).fetchone():
         return int(stem), "nome=id"
@@ -24,23 +24,23 @@ def match_candidate(con, pdf: Path) -> tuple[int | None, str]:
     try:
         pages = pdf_pages(str(pdf))[:2]
     except Exception:  # noqa: BLE001
-        return None, "ilegível"
+        return None, "unreadable"
     text = " ".join(pages)
     for d in dict.fromkeys(m.rstrip(".,;)") for m in _DOI.findall(text)):
         r = con.execute("SELECT id FROM candidates WHERE doi=?", (norm_doi(d),)).fetchone()
         if r:
-            return r["id"], "doi no texto"
+            return r["id"], "doi in the text"
     for m in re.findall(r"arXiv:\s*(\d{4}\.\d{4,5})", text, re.I):
         r = con.execute("SELECT id FROM candidates WHERE arxiv_id=?", (m,)).fetchone()
         if r:
-            return r["id"], "arXiv no texto"
+            return r["id"], "arXiv in the text"
     nt = norm_title(text[:3000])
     best = None
     for r in con.execute("SELECT id, title FROM candidates"):
         t = norm_title(r["title"])
         if len(t) >= 25 and t in nt and (best is None or len(t) > best[1]):
             best = (r["id"], len(t))
-    return (best[0], "título na 1ª página") if best else (None, "sem correspondência")
+    return (best[0], "title on page 1") if best else (None, "no match")
 
 
 def import_inbox(con, root: Path, say=print) -> dict:
@@ -50,12 +50,12 @@ def import_inbox(con, root: Path, say=print) -> dict:
     for f in sorted(inbox.glob("*.pdf")) if inbox.exists() else []:
         ok, msg = validate_pdf(f)
         if not ok:
-            say(f"  {f.name}: inválido ({msg}); mantido na inbox")
+            say(f"  {f.name}: invalid ({msg}); kept in the inbox")
             left.append(f.name)
             continue
         cid, how = match_candidate(con, f)
         if cid is None:
-            say(f"  {f.name}: não identifiquei o artigo ({how}); renomeie para <id>.pdf ou <doi com _>.pdf")
+            say(f"  {f.name}: could not identify the article ({how}); rename it to <id>.pdf or <doi with _>.pdf")
             left.append(f.name)
             continue
         row = con.execute("SELECT doi, arxiv_id FROM candidates WHERE id=?", (cid,)).fetchone()

@@ -77,7 +77,7 @@ def test_update(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "repo", lambda: clone)
     said, ran = [], []
     ok = lambda args, env, check: ran.append(args) or subprocess.CompletedProcess(args, 0)  # noqa: E731
-    assert update.update(say=said.append, run=ok) == 0 and "Já está atualizado." in said
+    assert update.update(say=said.append, run=ok) == 0 and "Already up to date." in said
     (origin / "a.txt").write_text("2")
     git(origin, "commit", "-qam", "dois")
     assert update.update(check_only=True, say=said.append, run=ok) == 0 and (clone / "a.txt").read_text() == "1"

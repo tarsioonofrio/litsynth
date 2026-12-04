@@ -1,4 +1,4 @@
-"""Números do fluxo de seleção, todos calculados pelo código a partir do banco (outputs/<estudo>/flow.md)."""
+"""Selection flow numbers, all computed by the code from the database (outputs/<study>/flow.md)."""
 from collections import Counter
 from pathlib import Path
 

@@ -1,4 +1,4 @@
-"""Orquestrador: executa as etapas em ordem, retomável (estado no SQLite), com gate do Reviewer antes da síntese."""
+"""Orchestrator: runs the steps in order, resumable (state in SQLite), with the Reviewer gate before the synthesis."""
 import os
 from pathlib import Path
 
@@ -23,7 +23,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
     con = connect(names.database(root))
     cur = advisor.latest(con)
     if not cur or not cur[2]:
-        raise SystemExit("litsynth: aprove um plano antes (litsynth plan / approve).")
+        raise SystemExit("litsynth: approve a plan first (litsynth plan / approve).")
     _, task, _ = cur
     os.environ.setdefault("ADVISOR_MODEL", cfg["models"]["advisor"])
     os.environ.setdefault("CANDIDATE_MODEL", cfg["models"]["candidate"])
@@ -36,7 +36,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
 
     for st in [s for s in ORDER if s in task.stages and (not only or s in only)]:
         if _done(con, st) and not force and not (st == "synthesize" and only):
-            say(f"[{st}] já feito (use --force para refazer)")
+            say(f"[{st}] already done (use --force to redo)")
             continue
         say(f"[{st}] ...")
         t0 = __import__("time").time()
@@ -47,7 +47,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                 for q in task.queries:
                     for src in ("scopus", "openalex", "arxiv"):
                         if src == "scopus" and not os.environ.get("ELSEVIER_API_KEY"):
-                            say("  scopus: sem ELSEVIER_API_KEY (pulando)")
+                            say("  scopus: no ELSEVIER_API_KEY (skipping)")
                             continue
                         q_text = q.scopus_query if src == "scopus" else " ".join(
                             w for w in q.scopus_query.replace("TITLE-ABS-KEY", "").replace("(", " ").replace(")", " ")
@@ -57,7 +57,7 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                         except backends.QuotaExhausted:
                             raise
                         except Exception as e:  # noqa: BLE001
-                            say(f"  {src}: erro {type(e).__name__}: {str(e)[:120]}")
+                            say(f"  {src}: error {type(e).__name__}: {str(e)[:120]}")
             elif st == "screen":
                 from .agents.screen import screen_candidates
                 say(f"  {screen_candidates(con, task, log=log)}")
@@ -85,9 +85,9 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
                         say(f"  #{r['candidate_id']}: {extract_candidate(con, r['candidate_id'], r['path'], task, log)}")
                     except backends.QuotaExhausted:
                         raise
-                    except Exception as e:  # noqa: BLE001  (um artigo com problema não derruba a etapa)
+                    except Exception as e:  # noqa: BLE001  (one article with a problem does not bring down the step)
                         obs.error("extract.candidate", e, candidate_id=r["candidate_id"], path=r["path"])
-                        say(f"  #{r['candidate_id']}: ERRO {type(e).__name__}: {str(e)[:200]} (detalhes: litsynth debug)")
+                        say(f"  #{r['candidate_id']}: ERROR {type(e).__name__}: {str(e)[:200]} (details: litsynth debug)")
                 con.execute("DELETE FROM meta WHERE key='done:review'")
             elif st == "review":
                 from .agents.review import review_evidence
@@ -98,14 +98,14 @@ def run(root: Path, cfg: dict, only: list[str] | None = None, force: bool = Fals
             elif st == "synthesize":
                 pending = con.execute("SELECT count(*) FROM evidence WHERE verified=1 AND reviewed=0").fetchone()[0]
                 if pending or not _done(con, "review"):
-                    raise SystemExit("litsynth: gate do Reviewer — há evidências sem revisão; rode a etapa review antes.")
+                    raise SystemExit("litsynth: Reviewer gate — there is evidence without review; run the review step first.")
                 from .agents.survey import write_survey
                 res = write_survey(con, root, task, cfg["models"], say=say, log=log)
-                say(f"  revisão salva em {res['html']}: {res['words']} palavras, {res['sections']} seções temáticas, "
-                    f"{res['references']} referências")
+                say(f"  review saved to {res['html']}: {res['words']} words, {res['sections']} thematic sections, "
+                    f"{res['references']} references")
                 if res["open_issues"] or res["skipped"]:
-                    say(f"  AVISO: {res['open_issues']} parágrafos com ressalvas (outputs/review_checks.html); "
-                        f"{res['skipped']} artigos não processados")
+                    say(f"  WARNING: {res['open_issues']} paragraphs with reservations (outputs/review_checks.html); "
+                        f"{res['skipped']} articles not processed")
                 if res["editor_warning"]:
                     say(f"  AVISO: {res['editor_warning']}")
         except SystemExit:

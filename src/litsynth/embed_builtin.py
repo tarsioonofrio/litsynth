@@ -1,6 +1,6 @@
-"""Embeddings no próprio processo (FastEmbed/ONNX na CPU): sem servidor, o modelo é baixado na primeira vez.
+"""Embeddings in the process itself (FastEmbed/ONNX on the CPU): no server, the model is downloaded the first time.
 
-Pasta dos modelos: LITSYNTH_MODELS ou ~/.local/share/litsynth/models.
+Model folder: LITSYNTH_MODELS or ~/.local/share/litsynth/models.
 """
 import os
 import time
@@ -10,20 +10,20 @@ from pathlib import Path
 from . import names, obs
 
 PREFIX = "builtin:"
-DEFAULT = "builtin:bge-m3-int8"  # recupera praticamente igual ao completo, 4x menor e 2x mais rápido na CPU
-BATCH = 8  # lotes maiores quase não aceleram na CPU e gastam muito mais memória
-# nome -> (repositório no Hugging Face, arquivo ONNX, arquivos extras, tamanho aproximado)
+DEFAULT = "builtin:bge-m3-int8"  # retrieves practically the same as the full one, 4x smaller and 2x faster on the CPU
+BATCH = 8  # larger batches barely speed up on the CPU and use much more memory
+# name -> (Hugging Face repository, ONNX file, extra files, approximate size)
 MODELS = {
     "bge-m3": ("BAAI/bge-m3", "onnx/model.onnx", ("onnx/model.onnx_data", "onnx/Constant_7_attr__value"), "2,3 GB"),
-    "bge-m3-int8": ("Xenova/bge-m3", "onnx/model_int8.onnx", (), "570 MB"),  # conversão de terceiros, comprimida
+    "bge-m3-int8": ("Xenova/bge-m3", "onnx/model_int8.onnx", (), "570 MB"),  # third-party, compressed conversion
 }
 
 
 def canonical(model: str) -> str:
-    """"builtin" -> o padrão; recusa nomes desconhecidos."""
+    """"builtin" -> the default; refuses unknown names."""
     name = DEFAULT if model == "builtin" else model
     if name.removeprefix(PREFIX) not in MODELS:
-        raise RuntimeError(f"embeddings: modelo embutido desconhecido '{model}' (use {', '.join(PREFIX + m for m in MODELS)})")
+        raise RuntimeError(f"embeddings: unknown builtin model '{model}' (use {', '.join(PREFIX + m for m in MODELS)})")
     return name
 
 
@@ -37,7 +37,7 @@ def downloaded(model: str) -> bool:
 
 
 def revision(model: str) -> str:
-    """Commit do repositório do modelo baixado (identifica os pesos usados)."""
+    """Commit of the downloaded model's repository (identifies the weights used)."""
     repo, onnx, *_ = MODELS[canonical(model).removeprefix(PREFIX)]
     found = sorted(folder().glob(f"models--{repo.replace('/', '--')}/*snapshots/*/{onnx}"))
     return ",".join(f"{repo}@{p.parents[len(Path(onnx).parts) - 1].name}" for p in found)
@@ -53,7 +53,7 @@ def _load(name: str):
     TextEmbedding.add_custom_model(model=ident, pooling=PoolingType.CLS, normalization=True, sources=ModelSource(hf=repo),
                                    dim=1024, model_file=onnx, additional_files=list(extra))
     if not downloaded(PREFIX + name):
-        print(f"embeddings: baixando {name} ({size}) para {folder()}; só na primeira vez...", flush=True)
+        print(f"embeddings: downloading {name} ({size}) to {folder()}; only the first time...", flush=True)
     t = time.time()
     model = TextEmbedding(ident, cache_dir=str(folder()))
     obs.event("embed_builtin_loaded", model=name, secs=round(time.time() - t, 1), folder=str(folder()))
@@ -66,9 +66,9 @@ def embed(texts: list[str], model: str) -> list[list[float]]:
         engine = _load(name)
         t = time.time()
         out = [v.tolist() for v in engine.embed(texts, batch_size=BATCH)]
-    except Exception as e:  # noqa: BLE001  (download, ONNX ou memória: vira um erro com o que fazer)
+    except Exception as e:  # noqa: BLE001  (download, ONNX or memory: becomes an error saying what to do)
         obs.error("embed.builtin", e, model=name, n=len(texts), folder=str(folder()))
         raise RuntimeError(f"embeddings embutidos ({name}) falharam: {type(e).__name__}: {str(e)[:300]} "
-                           f"(confira a rede e o espaço em {folder()}, ou configure outro modelo em [embedding])") from e
+                           f"(check the network and the space in {folder()}, or configure another model in [embedding])") from e
     obs.event("embed_builtin", model=name, n=len(texts), secs=round(time.time() - t, 1))
     return out

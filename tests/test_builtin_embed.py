@@ -13,7 +13,7 @@ def test_projeto_novo_usa_o_embutido(tmp_path):
     assert project.embedding_settings({"model": "bge-m3", "base_url": "http://h/v1"}) == ("http://h/v1", "bge-m3", "")
     with pytest.raises(SystemExit, match="base_url"):
         project.embedding_settings({"model": "bge-m3", "base_url": ""})
-    with pytest.raises(RuntimeError, match="desconhecido"):
+    with pytest.raises(RuntimeError, match="unknown builtin"):
         project.embedding_settings({"model": "builtin:outro"})
 
 

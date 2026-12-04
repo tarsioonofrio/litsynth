@@ -158,7 +158,7 @@ def test_base_que_falha_e_declarada_e_pedida_de_novo(world, monkeypatch):
     scope = "base" if p.queries else "snowball"
     said = []
     path = landscape.build(con, root, "main", p, scope, said.append)
-    assert "No citation link" in path.read_text() and any("parou em 0" in s for s in said)
+    assert "No citation link" in path.read_text() and any("stopped at 0" in s for s in said)
     down["on"] = False
     assert "2 citation links" in landscape.build(con, root, "main", p, scope, said.append).read_text()
 

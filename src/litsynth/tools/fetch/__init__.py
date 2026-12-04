@@ -1,4 +1,4 @@
-"""Aquisição de PDFs: arXiv por HTTP; o resto pelo Chrome; por último, preprint no arXiv com o mesmo título."""
+"""PDF acquisition: arXiv over HTTP; the rest through Chrome; last, an arXiv preprint with the same title."""
 import re
 from pathlib import Path
 
@@ -24,17 +24,17 @@ def fetch(ref: dict, out_dir: Path, agent: BrowserAgent | None = None) -> dict:
         if res["status"] == "ok":
             return res
     if ref.get("url") or (ref.get("doi") and not _ARXIV_DOI.search(ref["doi"])):
-        res = agent.fetch(ref, out_dir) if agent else {"status": "pending", "source": "none", "error": "sem agente de navegador"}
+        res = agent.fetch(ref, out_dir) if agent else {"status": "pending", "source": "none", "error": "no browser agent"}
         if res["status"] == "ok":
             return res
-    res = res or {"status": "pending", "source": "none", "error": "sem DOI/arXiv"}
+    res = res or {"status": "pending", "source": "none", "error": "no DOI/arXiv"}
     if not aid and ref.get("title"):
         found = find_by_title(ref["title"])
         if found:
             alt = fetch_arxiv(found, out_dir)
             if alt["status"] == "ok":
-                return alt | {"source": "arxiv-title"}  # preprint: a paginação pode diferir da versão publicada
+                return alt | {"source": "arxiv-title"}  # preprint: pagination may differ from the published version
             res["error"] = f"{res.get('error', '')} | arXiv {found}: {alt.get('error')}"
         else:
-            res["error"] = f"{res.get('error', '')} | arXiv: nenhum preprint com o mesmo título"
+            res["error"] = f"{res.get('error', '')} | arXiv: no preprint with the same title"
     return res

@@ -1,4 +1,4 @@
-"""Busca em várias fontes, com registro em search_log e deduplicação em candidates."""
+"""Search in several sources, recorded in search_log and deduplicated into candidates."""
 import json
 from pathlib import Path
 

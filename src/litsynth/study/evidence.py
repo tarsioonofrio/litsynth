@@ -1,7 +1,7 @@
-"""evidence.md/.html: o que está por trás de cada número dos relatórios (artigos, decisões, respostas e citações).
+"""evidence.md/.html: what is behind each number in the reports (articles, decisions, answers and quotes).
 
-Os relatórios ligam cada contagem a uma âncora daqui; as âncoras são montadas pelas funções deste módulo. Tudo vem do banco,
-sem modelo. Títulos, motivos e citações são dados não confiáveis: a marcação Markdown neles é escapada.
+The reports link each count to an anchor here; the anchors are built by the functions of this module. Everything comes from the database,
+without a model. Titles, reasons and quotes are untrusted data: Markdown markup in them is escaped.
 """
 import re
 from pathlib import Path
@@ -18,7 +18,7 @@ FILE = "evidence.md"
 
 
 def link(n, anchor: str) -> str:
-    """O número, clicável quando há o que mostrar."""
+    """The number, clickable when there is something to show."""
     return f"[{n}]({FILE}#{anchor})" if n else str(n)
 
 

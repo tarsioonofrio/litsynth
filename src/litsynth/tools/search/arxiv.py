@@ -11,9 +11,9 @@ import httpx
 from ... import obs, record
 from .common import cache_get, cache_put, http
 
-BLOCKED = (403, 429, 503)  # o arXiv bloqueia por IP ou por excesso de requisições; costuma passar com o tempo
-WAITS = (30, 90, 240)  # segundos antes de repetir uma requisição bloqueada
-INTERVAL = 3.0  # as regras do arXiv: uma requisição a cada 3 s, valendo para todos os processos da máquina
+BLOCKED = (403, 429, 503)  # arXiv blocks by IP or for too many requests; it usually passes with time
+WAITS = (30, 90, 240)  # seconds before retrying a blocked request
+INTERVAL = 3.0  # arXiv rules: one request every 3 s, for all processes on the machine
 NS = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
 
 
@@ -22,14 +22,14 @@ def _last_file() -> Path:
 
 
 def headers() -> dict:
-    """User-Agent que identifica o cliente; com ARXIV_CONTACT (e-mail ou URL), o arXiv sabe a quem escrever."""
+    """User-Agent that identifies the client; with ARXIV_CONTACT (email or URL), arXiv knows whom to write to."""
     contact = os.environ.get("ARXIV_CONTACT", "").strip()
     agent = "litsynth/0.1" + (f" (mailto:{contact})" if "@" in contact else f" ({contact})" if contact else "")
     return {"User-Agent": agent}
 
 
 def wait_turn(interval: float = INTERVAL) -> None:
-    """Espera o intervalo desde a última requisição ao arXiv de qualquer processo (arquivo travado, não só a memória)."""
+    """Waits the interval since the last request to arXiv from any process (locked file, not just memory)."""
     if record.replay_now():
         return
     path = _last_file()
@@ -49,7 +49,7 @@ def wait_turn(interval: float = INTERVAL) -> None:
 
 
 def get(url: str, params: dict, timeout: float = 60) -> httpx.Response:
-    """GET na API do arXiv respeitando o intervalo e repetindo, com espera crescente, quando ele bloqueia (403, 429, 503)."""
+    """GET on the arXiv API respecting the interval and retrying, with a growing wait, when it blocks (403, 429, 503)."""
     for i in range(len(WAITS) + 1):
         wait_turn()
         r = http("arxiv", "GET", url, params=params, timeout=timeout, headers=headers())
@@ -58,9 +58,9 @@ def get(url: str, params: dict, timeout: float = 60) -> httpx.Response:
         after = r.headers.get("retry-after", "")
         wait = max(float(after), 1) if after.replace(".", "", 1).isdigit() else WAITS[i]
         obs.event("arxiv_blocked", status=r.status_code, wait=wait, attempt=i + 1)
-        print(f"  arXiv recusou ({r.status_code}); espero {wait:.0f} s e tento de novo ({i + 1}/{len(WAITS)})", file=sys.stderr, flush=True)
+        print(f"  arXiv refused ({r.status_code}); waiting {wait:.0f} s before trying again ({i + 1}/{len(WAITS)})", file=sys.stderr, flush=True)
         time.sleep(wait)
-    return r  # inalcançável
+    return r  # unreachable
 
 
 def search(query: str, cache_dir, max_results: int = 100, ttl_days: float = 7) -> tuple[list[dict], dict]:
@@ -81,7 +81,7 @@ def parse(xml: str) -> list[dict]:
     for e in ET.fromstring(xml).findall("a:entry", NS):
         idu = e.findtext("a:id", "", NS)
         m = re.search(r"abs/(.+?)(v\d+)?$", idu)
-        doi = (e.findtext("x:doi", "", NS) or "").strip().lower()  # DOI da versão publicada, informado pelos autores
+        doi = (e.findtext("x:doi", "", NS) or "").strip().lower()  # DOI of the published version, reported by the authors
         out.append({"doi": doi if doi and not doi.startswith("10.48550/") else None, "title": " ".join((e.findtext("a:title", "", NS)).split()),
                     "abstract": " ".join((e.findtext("a:summary", "", NS)).split()),
                     "year": int((e.findtext("a:published", "0000", NS))[:4]) or None,

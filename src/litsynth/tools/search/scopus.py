@@ -1,4 +1,4 @@
-"""Scopus Search API (descoberta primária). Chave em ELSEVIER_API_KEY; acesso institucional via proxy."""
+"""Scopus Search API (primary discovery). Key in ELSEVIER_API_KEY; institutional access via proxy."""
 import os
 import urllib.parse
 
@@ -19,10 +19,10 @@ def _proxy() -> str | None:
 
 
 def request(params: dict, url: str = URL) -> httpx.Response:
-    """Uma chamada à API do Scopus (por padrão, a Search API), repetindo em 429."""
+    """One call to the Scopus API (the Search API by default), retrying on 429."""
     key = os.environ.get("ELSEVIER_API_KEY", "")
     if not key and not record.replay_now():
-        raise RuntimeError("ELSEVIER_API_KEY não configurada (.env do projeto)")
+        raise RuntimeError("ELSEVIER_API_KEY not configured (project .env)")
     for attempt in range(4):
         throttle("scopus", 0.5)  # ≤ 2 req/s
         with httpx.Client(proxy=_proxy(), timeout=60) as c:
@@ -34,7 +34,7 @@ def request(params: dict, url: str = URL) -> httpx.Response:
 
 
 def references(eid: str, start: int = 1) -> httpx.Response:
-    """Uma página (até 40) da lista de referências de um artigo (Abstract Retrieval API; exige direito à visão REF)."""
+    """One page (up to 40) of an article's reference list (Abstract Retrieval API; requires entitlement to the REF view)."""
     return request({"view": "REF"} | ({"startref": start} if start > 1 else {}), f"{ABSTRACT_URL}{urllib.parse.quote(eid)}")
 
 
@@ -54,7 +54,7 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, p
         data = cache_get(cache_dir, "scopus", params, ttl_days)
         if data is None:
             r = request(params)
-            if view == "COMPLETE" and r.status_code in (401, 403):  # sem direito à visão com resumo
+            if view == "COMPLETE" and r.status_code in (401, 403):  # no entitlement to the view with abstract
                 obs.event("scopus_no_complete_view", status=r.status_code)
                 view = "STANDARD"
                 continue
@@ -74,7 +74,7 @@ def search(query: str, cache_dir, max_results: int = 200, ttl_days: float = 7, p
 
 
 def lookup(c, cache_dir) -> dict:
-    """Verifica um candidato no Scopus por DOI (ou título exato); devolve o primeiro registro."""
+    """Checks a candidate in Scopus by DOI (or exact title); returns the first record."""
     q = f'DOI("{c["doi"]}")' if c["doi"] else 'TITLE("' + (c["title"] or "").replace('"', " ")[:200] + '")'
     items, _ = search(q, cache_dir, max_results=3, page=3)
     if not items:

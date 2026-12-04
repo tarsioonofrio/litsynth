@@ -1,14 +1,14 @@
-"""String de busca informada pelo usuário: conferida no texto dele e convertida para cada base por regra, sem modelo.
+"""Search string given by the user: checked against their text and converted to each database by rule, without a model.
 
-A conversão só troca a sintaxe (campo e negação); termos, parênteses e operadores ficam como foram escritos. Quando isso
-não é possível sem mudar o sentido, não há conversão automática (e quem chama avisa que a consulta foi adaptada).
+The conversion only changes the syntax (field and negation); terms, parentheses and operators stay as written. When that
+is not possible without changing the meaning, there is no automatic conversion (and the caller warns that the query was adapted).
 """
 import re
 
 _QUOTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
 _TOKEN = re.compile(r'"[^"]*"|\(|\)|\bAND\s+NOT\b|\bANDNOT\b|\bAND\b|\bOR\b|\bNOT\b|[^\s()"]+')
 _OPERATORS = {"AND", "OR", "NOT", "ANDNOT", "AND NOT"}
-# TITLE(, KEY(, PUBYEAR, abs:... — um operador seguido de parêntese ("AND (") não é campo
+# TITLE(, KEY(, PUBYEAR, abs:... — an operator followed by a parenthesis ("AND (") is not a field
 _FIELD = re.compile(r"\b(?!(?:AND|NOT|ANDNOT|OR)\b)[A-Z][A-Z-]{2,}\s*\(|\bPUBYEAR\b|\b(?:ti|abs|all|cat|au):")
 
 
@@ -17,7 +17,7 @@ def flat(text: str) -> str:
 
 
 def written(query: str, text: str) -> bool:
-    """A string está literalmente no texto do usuário (a menos de espaços, quebras de linha e aspas tipográficas)?"""
+    """Is the string literally in the user's text (apart from spaces, line breaks and typographic quotes)?"""
     q = flat(query)
     return len(q) >= 5 and q in flat(text)
 
@@ -27,7 +27,7 @@ def looks_like_query(text: str) -> bool:
 
 
 def _core(query: str) -> str | None:
-    """A expressão sem o envelope TITLE-ABS-KEY(...); None se houver outros campos ou sintaxe própria de uma base."""
+    """The expression without the TITLE-ABS-KEY(...) wrapper; None if there are other fields or syntax specific to one database."""
     q = flat(query)
     m = re.fullmatch(r"TITLE-ABS-KEY\s*\((.*)\)", q)
     if m:
@@ -38,7 +38,7 @@ def _core(query: str) -> str | None:
 
 
 def _tokens(core: str) -> list[str] | None:
-    """Tokens da expressão; None se houver dois termos seguidos sem operador (cada base os combina de um jeito)."""
+    """Tokens of the expression; None if there are two consecutive terms without an operator (each database combines them its own way)."""
     out = [" ".join(t.split()) for t in _TOKEN.findall(core)]
     term = lambda t: t not in _OPERATORS and t not in "()"  # noqa: E731
     for a, b in zip(out, out[1:]):
@@ -55,16 +55,16 @@ def convert(query: str, source: str) -> str | None:
     if source == "scopus":
         q = flat(query)
         if _FIELD.search(re.sub(r'"[^"]*"', '""', q)):
-            return q  # já está na sintaxe do Scopus: vai exatamente como foi escrita
+            return q  # already in Scopus syntax: goes exactly as written
         core = _core(query)
         if core is None:
             return None
-        parts = core.split('"')  # o Scopus só nega com "AND NOT"; o que está entre aspas não muda
+        parts = core.split('"')  # Scopus only negates with "AND NOT"; what is inside quotes does not change
         parts[::2] = [re.sub(r"(?<!AND )\bNOT\b", "AND NOT", re.sub(r"\bANDNOT\b", "AND NOT", x)) for x in parts[::2]]
         return f'TITLE-ABS-KEY({chr(34).join(parts)})'
     core = _core(query)
     tokens = None if core is None else _tokens(core)
-    if tokens is None or any("*" in t or "?" in t for t in tokens):  # curingas não valem fora do Scopus
+    if tokens is None or any("*" in t or "?" in t for t in tokens):  # wildcards do not work outside Scopus
         return None
     negation = ("NOT", "ANDNOT", "AND NOT")
     if source == "openalex":

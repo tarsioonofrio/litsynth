@@ -1,6 +1,6 @@
-"""Encaminhador HTTP/CONNECT local que injeta Proxy-Authorization para um proxy institucional.
+"""Local HTTP/CONNECT forwarder that injects Proxy-Authorization for an institutional proxy.
 
-Evita extensões no navegador (que o Cloudflare estranha) e credenciais em flags. Escuta só em 127.0.0.1.
+Avoids browser extensions (which Cloudflare distrusts) and credentials in flags. Listens only on 127.0.0.1.
 """
 import asyncio
 import base64
@@ -34,16 +34,16 @@ class AuthProxy:
             uw.write(first + b"\r\n" + self.auth + rest)
             await uw.drain()
             if first.upper().startswith(b"CONNECT"):
-                resp = await ur.readuntil(b"\r\n\r\n")  # repassa a resposta do proxy (200 ou erro)
+                resp = await ur.readuntil(b"\r\n\r\n")  # passes on the proxy's response (200 or error)
                 if resp.split(b" ", 2)[1:2] == [b"403"]:
-                    # o proxy institucional só libera as editoras; para o resto (arXiv, ACL, AAAI...) conecta direto
+                    # the institutional proxy only lets publishers through; for the rest (arXiv, ACL, AAAI...) connect directly
                     uw.close()
                     host, port = first.split()[1].decode().rsplit(":", 1)
                     try:
                         ur, uw = await asyncio.open_connection(host.strip("[]"), int(port))
                         resp = b"HTTP/1.1 200 Connection established\r\n\r\n"
                     except OSError:
-                        pass  # sem conexão direta: devolve o 403 original
+                        pass  # no direct connection: return the original 403
                 cw.write(resp)
                 await cw.drain()
             await asyncio.gather(self._pipe(cr, uw), self._pipe(ur, cw))

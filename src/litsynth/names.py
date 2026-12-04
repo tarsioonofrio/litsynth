@@ -1,6 +1,6 @@
-"""Nomes de arquivos, pastas e variáveis. A ferramenta se chamava lit-review: projetos e máquinas de antes continuam valendo.
+"""Names of files, folders and variables. The tool was called lit-review: earlier projects and machines keep working.
 
-Regra única: usa o nome novo; se ele não existe e o antigo existe, usa o antigo, sem renomear nada de ninguém.
+Single rule: use the new name; if it does not exist and the old one does, use the old one, without renaming anyone's anything.
 """
 import os
 from pathlib import Path
@@ -24,18 +24,18 @@ def database(root: Path) -> Path:
 
 
 def getenv(suffix: str, env=None) -> str | None:
-    """LITSYNTH_<sufixo>, ou a variável do nome antigo."""
+    """LITSYNTH_<suffix>, or the variable with the old name."""
     env = os.environ if env is None else env
     return env.get(f"LITSYNTH_{suffix}") or env.get(f"LIT_REVIEW_{suffix}")
 
 
 def global_env(env=None) -> Path:
-    """O arquivo de credenciais da máquina."""
+    """The machine's credentials file."""
     if given := getenv("ENV", env):
         return Path(given).expanduser()
     return _either(Path("~/.config/litsynth/env").expanduser(), Path(f"~/.config/{OLD}/env").expanduser())
 
 
 def data_dir() -> Path:
-    """Modelos baixados e perfil do navegador (com os logins): reaproveita a pasta antiga."""
+    """Downloaded models and browser profile (with the logins): reuses the old folder."""
     return _either(Path("~/.local/share/litsynth").expanduser(), Path(f"~/.local/share/{OLD}").expanduser())
