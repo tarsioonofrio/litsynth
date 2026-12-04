@@ -57,7 +57,15 @@ def test_failure_not_repeated_and_failing_publisher_set_aside(world):
     assert len(calls) == commands.SKIP_AFTER
 
 
+def _proxy(monkeypatch):
+    for name in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS"):
+        monkeypatch.setenv(name, "proxy.example:3128" if name == "PROXY_HOST" else "x")
+
+
 def test_publisher_websites_only_when_asked_for_as_a_source(tmp_path, monkeypatch):
+    monkeypatch.delenv("PROXY_HOST", raising=False)
+    assert fetch_mod.fetch({"doi": "10.1109/a"}, tmp_path, None, ("ieee",))["error"].startswith(fetch_mod.NOT_ASKED)
+    _proxy(monkeypatch)
     opened = []
 
     class Agent:
@@ -78,6 +86,7 @@ def test_publisher_websites_only_when_asked_for_as_a_source(tmp_path, monkeypatc
 
 
 def test_left_out_publisher_is_tried_once_it_becomes_a_source(world, monkeypatch):
+    _proxy(monkeypatch)
     root, con, p, calls = world
     cfg = {"browser": {"max_steps": 1, "min_interval_s": 0}}
     (root / "outputs" / "main").mkdir(parents=True)

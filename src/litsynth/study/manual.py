@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import time
 import unicodedata
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .. import obs, record
+from ..tools import proxy
 from ..tools.search import ieee
 from ..tools.search.common import add_candidates, norm_doi, norm_title
 
@@ -65,11 +67,32 @@ API_NOTE = json.dumps({"api": True, "method": "api"})
 SCRAPE_NOTE = json.dumps({"method": "html_scrape"})
 
 
+# DOI prefixes of each publisher, to find its works in other databases
+PREFIXES = {"ieee": ("10.1109", "10.23919"), "acm": ("10.1145",)}
+DATABASE_NAMES = {"openalex": "OpenAlex", "scopus": "Scopus"}
+
+
+def substitutes() -> tuple[str, ...]:
+    """The other databases that answer for a publisher whose own search is not available."""
+    return ("openalex", "scopus") if os.environ.get("ELSEVIER_API_KEY") else ("openalex",)
+
+
+def via(source: str) -> str:
+    """How a publisher is searched (user decision, 04/12/2026): IEEE through its API when there is a key; the website's pages only
+    with an institutional proxy configured; otherwise its works are looked for in other databases."""
+    if source == "ieee" and ieee.has_key():
+        return "api"
+    return "html_scrape" if proxy.configured() else "other_db"
+
+
 def method_note(source: str) -> str | None:
     """How an automated publisher search was performed; manual imports keep their own file metadata."""
-    if source == "ieee":
-        return API_NOTE if ieee.has_key() else SCRAPE_NOTE
-    return SCRAPE_NOTE if source == "acm" else None
+    if source not in SOURCES:
+        return None
+    how = via(source)
+    if how == "api":
+        return API_NOTE
+    return SCRAPE_NOTE if how == "html_scrape" else json.dumps({"method": "other_db", "databases": list(substitutes())})
 
 
 def method(run) -> str:
@@ -284,6 +307,12 @@ def limitations(con, study: str, queries: list) -> list[str]:
         if method(r) == "api":
             out.append(f"- {NAMES[q.source]} was searched through its Metadata API ({r['ts'][:10]}). Study packages leave those "
                        "responses out (IEEE API terms), so a replay from a package cannot check this search.")
+            continue
+        if method(r) == "other_db":
+            used = " and ".join(DATABASE_NAMES[d] for d in json.loads(r["note"])["databases"])
+            out.append(f"- **{NAMES[q.source]} was not searched.** Works with its DOI prefixes ({', '.join(PREFIXES[q.source])}) were "
+                       f"looked for in {used} ({r['ts'][:10]}; {r['retrieved']} records, which may repeat between them). Their coverage "
+                       "and search fields differ from the publisher's: this does not replace a search of the database.")
             continue
         if method(r) == "html_scrape":
             out.append(f"- {NAMES[q.source]} search results were collected automatically from its HTML search pages ({r['ts'][:10]}; "

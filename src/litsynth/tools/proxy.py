@@ -4,7 +4,13 @@ Avoids browser extensions (which Cloudflare distrusts) and credentials in flags.
 """
 import asyncio
 import base64
+import os
 import threading
+
+
+def configured() -> bool:
+    """Is an institutional proxy set up (host and credentials)?"""
+    return all(os.environ.get(v) for v in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS"))
 
 
 class AuthProxy:

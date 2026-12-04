@@ -103,6 +103,7 @@ SKIP_AFTER = 5  # consecutive failures, without any PDF, of the same publisher (
 def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: bool = False) -> dict:
     """Downloads the missing PDFs. What already failed is not tried again (each failure costs minutes): only with `retry`."""
     from ..inbox import import_inbox
+    from ..tools import proxy
     from ..tools.fetch import NOT_ASKED, fetch, publisher_of
     from ..tools.fetch.browser import BrowserAgent
     say(f"  inbox: {import_inbox(con, root, say)}")
@@ -113,7 +114,8 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
               if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
     before = len([r for r in wanted if r["id"] in have])
-    publishers = tuple(sorted({q.source for q in p.queries if q.source in ("ieee", "acm")}))  # websites that may be opened
+    # websites that may be opened: a source the person asked for, and an institutional proxy configured
+    publishers = tuple(sorted({q.source for q in p.queries if q.source in ("ieee", "acm")})) if proxy.configured() else ()
     skipped = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok' AND error LIKE ?", (NOT_ASKED + "%",))}
     # what was left out only because its publisher was not a source is tried again once it becomes one
     again = {r["id"] for r in wanted if r["id"] in skipped and publisher_of({"doi": r["doi"]}) in publishers}

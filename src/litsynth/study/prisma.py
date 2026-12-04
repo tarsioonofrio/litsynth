@@ -6,6 +6,7 @@ Item text reproduced from (CC BY 4.0 license):
 - Page MJ et al. The PRISMA 2020 statement. BMJ 2021;372:n71. doi:10.1136/bmj.n71
 - Rethlefsen ML et al. PRISMA-S. Syst Rev 2021;10:39. doi:10.1186/s13643-020-01542-z
 """
+import json
 from pathlib import Path
 
 from .. import report_html
@@ -103,6 +104,7 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     dbs = sorted({q.source for q in p.queries})
     hand = {r["source"] for r in done if manual.was_manual(r)}
     api = {r["source"] for r in done if manual.method(r) == "api"}
+    elsewhere = {r["source"]: json.loads(r["note"])["databases"] for r in done if manual.method(r) == "other_db"}
     snow = served(con, study) if "snowballing" in p.methods else []
     snow_sources = sorted({s for r in snow for s in r["sources"]})
     last = [f"{r['source']}: {r['ts'][:10]} (UTC), {r['retrieved']} of {r['total']} records" for r in done]
@@ -120,7 +122,9 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     if p.pilot:
         limits.insert(0, f"**PILOT RUN: only the first {p.pilot} results of each query were retrieved**")
     return {
-        "1": _join(PLATFORM.get(f"{d}-api" if d in api else f"{d}-hand" if d in hand else d, d) for d in dbs) if dbs else "No database query in the protocol.",
+        "1": _join(f"{manual.NAMES[d]} not searched: works with its DOI prefixes looked for in "
+                   + " and ".join(manual.DATABASE_NAMES[x] for x in elsewhere[d]) if d in elsewhere
+                   else PLATFORM.get(f"{d}-api" if d in api else f"{d}-hand" if d in hand else d, d) for d in dbs) if dbs else "No database query in the protocol.",
         "2": "Each database was queried separately through its own interface; no multi-database platform was used by the tool.",
         "3": f"The tool searches no study registry. {AUTHORS}",
         "4": f"The tool does no browsing or hand searching. {AUTHORS}",

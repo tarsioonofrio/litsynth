@@ -61,6 +61,7 @@ def test_denial_is_not_retried_or_bypassed(monkeypatch):
 
 
 def test_acm_search_runs_through_study_and_is_declared(tmp_path, monkeypatch):
+    _proxy(monkeypatch)
     p = make(methods=["mapping"], human_check=False, queries=[{"source": "acm", "query": "systems"}])
     con = setup(tmp_path, p)
     monkeypatch.setattr(search, "PAGES", {"acm": lambda query, pos: ([{"title": "A paper about systems", "doi": "10.1234/a",
@@ -74,3 +75,57 @@ def test_acm_search_runs_through_study_and_is_declared(tmp_path, monkeypatch):
     assert "HTML search pages" in limitations[0]
     text = prisma.build(con, tmp_path, "main", protocol.require(con, "main"), flow.numbers(con, "main", protocol.require(con, "main"))).read_text()
     assert "ACM Digital Library, search results collected automatically" in text
+
+
+def _proxy(monkeypatch):
+    for name in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS"):
+        monkeypatch.setenv(name, "proxy.example:3128" if name == "PROXY_HOST" else "x")
+
+
+@pytest.mark.parametrize("source,key,proxied,how", [
+    ("ieee", True, True, "api"), ("ieee", True, False, "api"), ("ieee", False, True, "html_scrape"), ("ieee", False, False, "other_db"),
+    ("acm", True, True, "html_scrape"), ("acm", True, False, "other_db"), ("acm", False, False, "other_db")])
+def test_website_only_with_proxy_and_without_ieee_key(monkeypatch, source, key, proxied, how):
+    for name in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS", "IEEE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    if key:
+        monkeypatch.setenv("IEEE_API_KEY", "k")
+    if proxied:
+        _proxy(monkeypatch)
+    assert manual.via(source) == how
+
+
+def test_without_proxy_the_publisher_is_looked_for_in_other_databases(tmp_path, monkeypatch):
+    for name in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS", "IEEE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    asked = []
+
+    def openalex_get(params):
+        asked.append(("openalex", params["filter"].split("doi_starts_with:")[1], params["cursor"]))
+        first = params["cursor"] == "*" and "10.1109" in params["filter"]
+        n = len(asked)
+        work = {"title": f"Work {n}", "doi": f"https://doi.org/10.1109/{n}", "publication_year": 2024}
+        return {"results": [work], "meta": {"count": 2 if first else 1, "next_cursor": "c2" if first else None}}
+
+    def scopus_page(query, pos):
+        asked.append(("scopus", query, pos))
+        return [{"title": f"Scopus {len(asked)}", "doi": f"10.1109/s{len(asked)}", "year": 2024, "source": "scopus"}], 1, None
+
+    def never(*a, **k):
+        raise AssertionError("the publisher website must not be read without a proxy")
+
+    monkeypatch.setattr(search, "_openalex_get", openalex_get)
+    monkeypatch.setattr(search, "_scopus", scopus_page)
+    monkeypatch.setattr(publisher, "page", never)
+    p = make(methods=["mapping"], human_check=False, queries=[{"source": "ieee", "query": "systems"}])
+    con = setup(tmp_path, p)
+    p = protocol.require(con, "main")
+    assert search.run_queries(con, tmp_path / "cache", "main", p, lambda _: None)["complete_queries"] == 1
+    run, = search.runs(con, "main", p)
+    assert manual.method(run) == "other_db" and (run["total"], run["retrieved"]) == (5, 5)
+    assert [a[:2] for a in asked] == [("openalex", "10.1109"), ("openalex", "10.23919"),
+                                      ("scopus", "TITLE-ABS-KEY(systems) AND DOI(10.1109*)"),
+                                      ("scopus", "TITLE-ABS-KEY(systems) AND DOI(10.23919*)"), ("openalex", "10.1109")]
+    assert "was not searched" in manual.limitations(con, "main", p.queries)[0]
+    text = prisma.build(con, tmp_path, "main", p, flow.numbers(con, "main", p)).read_text()
+    assert "IEEE Xplore not searched" in text and "OpenAlex and Scopus" in text

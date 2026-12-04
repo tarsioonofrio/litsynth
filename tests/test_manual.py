@@ -153,7 +153,7 @@ def test_auto_stops_for_the_person_and_goes_on(tmp_path, monkeypatch):
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert "estimate for IEEE Xplore and ACM is approximate" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
+    assert "itself is not searched" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
 
 
 def test_proceedings_volumes_count_for_the_total_and_are_left_out(tmp_path):

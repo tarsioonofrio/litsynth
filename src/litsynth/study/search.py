@@ -62,18 +62,46 @@ def _arxiv(query: str, pos):
     return items, total, nxt if items and nxt < total else None
 
 
+def _publisher_elsewhere(source: str, query: str, pos, databases: tuple[str, ...] | None = None):
+    """Works of one publisher found in other databases, restricted to its DOI prefixes: one stream per database and prefix."""
+    if pos is None:
+        dbs = databases or manual.substitutes()
+        streams = [(db, prefix, None) for db in dbs for prefix in manual.PREFIXES[source]]
+    else:
+        streams = pos["streams"]
+    items, total, left = [], 0 if pos is None else pos["total"], []
+    for db, prefix, cursor in streams:
+        if db == "openalex":  # OpenAlex does not accept alternatives in this filter: one prefix at a time
+            d = _openalex_get({"filter": f"title_and_abstract.search:{query},doi_starts_with:{prefix}", "per-page": 200,
+                               "cursor": cursor or "*"})
+            found = [openalex.item(w) for w in d.get("results", [])]
+            count, nxt = int(d["meta"]["count"]), d["meta"].get("next_cursor") if found else None
+        else:
+            found, count, nxt = _scopus(f"TITLE-ABS-KEY({query}) AND DOI({prefix}*)", cursor)
+        items += found
+        if pos is None:
+            total += count
+        if nxt and found:
+            left.append((db, prefix, nxt))
+    return items, total, {"streams": left, "total": total} if left else None
+
+
 def _ieee(query: str, pos):
-    if not ieee.has_key():
-        items, total, nxt = publisher.page("ieee", query, pos)
-        return items, total, nxt
-    start = pos or 1
-    items, total = ieee.page(query, start)
-    nxt = start + len(items)
-    return items, total, nxt if items and nxt <= total else None
+    how = manual.via("ieee")
+    if how == "api":
+        start = pos or 1
+        items, total = ieee.page(query, start)
+        nxt = start + len(items)
+        return items, total, nxt if items and nxt <= total else None
+    if how == "html_scrape":
+        return publisher.page("ieee", query, pos)
+    return _publisher_elsewhere("ieee", query, pos)
 
 
 def _acm(query: str, pos):
-    return publisher.page("acm", query, pos)
+    if manual.via("acm") == "html_scrape":
+        return publisher.page("acm", query, pos)
+    return _publisher_elsewhere("acm", query, pos)
 
 
 PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "ieee": _ieee, "acm": _acm}
@@ -144,9 +172,11 @@ def _abstracts_of(items: list[dict]) -> None:
                     missing.pop(doi)["abstract"] = abstract
 
 
-def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0) -> tuple[list[dict], int]:
+def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0, page=None) -> tuple[list[dict], int]:
     """All results; `TooMany` instead of cutting silently. In pilot mode, only the first `pilot` (declared in the report)."""
     key = {"full": q.query} | ({"pilot": pilot} if pilot else {})
+    if q.source in manual.SOURCES:  # a result obtained one way is never declared as obtained another way
+        key["via"] = manual.method_note(q.source)
     hit = cache_get(cache_dir, f"{q.source}-full", key, ttl_days)
     if hit is not None:
         record.add_responses(hit.get("responses") or [])
@@ -154,10 +184,10 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
     items, pos, total = [], None, None
     with record.collect_responses() as got:
         while True:
-            page, total, pos = PAGES[q.source](q.query, pos)
+            found, total, pos = (page or PAGES[q.source])(q.query, pos)
             if total > limit and not pilot:
                 raise TooMany(total)
-            items += page
+            items += found
             if pos is None or len(items) >= (min(total, pilot) if pilot else total):
                 break
     if pilot:
@@ -165,6 +195,15 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
     if len(items) >= (min(total, pilot) if pilot else total):
         cache_put(cache_dir, f"{q.source}-full", key, {"items": items, "total": total, "responses": got})
     return items, total
+
+
+def recorded_page(source: str, how: str, databases: list | None = None):
+    """The page function of a publisher search as it was recorded (replay)."""
+    if how == "other_db":
+        return lambda query, pos: _publisher_elsewhere(source, query, pos, tuple(databases))
+    if how == "html_scrape":
+        return lambda query, pos: publisher.page(source, query, pos)
+    return PAGES[source]
 
 
 def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: list | None = None) -> dict:

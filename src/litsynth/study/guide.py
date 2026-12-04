@@ -1078,7 +1078,10 @@ class Guide:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records, count_rows = self.count(p)
                 if any(q.source in manual.SOURCES for q in p.queries):
-                    self.say("(The estimate for IEEE Xplore and ACM is approximate; their search pages may change or deny automated access.)")
+                    for source in sorted({q.source for q in p.queries if q.source in manual.SOURCES and manual.via(q.source) == "other_db"}):
+                        self.say(f"({manual.NAMES[source]} itself is not searched: I look for its works in "
+                                 f"{' and '.join(manual.DATABASE_NAMES[d] for d in manual.substitutes())}, by DOI prefix. To search the "
+                                 f"database, export from its website and use study import {source}.)")
                 if manual.method_note("ieee") == manual.SCRAPE_NOTE:
                     ieee_exports = [q for q, count in count_rows
                                     if q.source == "ieee" and (match := re.match(r"\s*(\d+)", str(count)))
@@ -1381,7 +1384,7 @@ class Guide:
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
         """Shows the problem of a query and applies the chosen fix (the others come back in the next round)."""
         source, query, kind = failure["source"], failure["query"], failure["kind"]
-        html_scrape = source in manual.SOURCES and manual.method_note(source) == manual.SCRAPE_NOTE
+        html_scrape = source in manual.SOURCES and manual.via(source) != "api"
         if source in manual.SOURCES and (kind in ("auth", "quota") or (html_scrape and kind == "other")):
             self.say(f"\n{failure['message'][:300]}")
             if self.choose(f"The automated search of {manual.NAMES[source]} did not complete.",

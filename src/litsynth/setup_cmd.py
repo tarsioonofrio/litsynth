@@ -21,8 +21,8 @@ KEYS = (
      "key at https://openalex.org/settings/api-key", True),
     ("SEMANTIC_SCHOLAR_API_KEY", ("SEMANTIC_SCHOLAR",), "Semantic Scholar: optional, fewer refusals. Request at "
      "https://www.semanticscholar.org/product/api (arrives by email)", True),
-    ("IEEE_API_KEY", ("IEEE",), "IEEE Xplore: optional, searches through its Metadata API (read its terms); without it, litsynth collects "
-     "bibliographic results from the HTML search pages", True),
+    ("IEEE_API_KEY", ("IEEE",), "IEEE Xplore: optional, searches through its Metadata API (read its terms); get the key at "
+     "https://developer.ieee.org", True),
     ("ARXIV_CONTACT", (), "arXiv: optional contact e-mail, sent to arXiv with each request; reduces blocks", False),
 )
 PROXY = (

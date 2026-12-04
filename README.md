@@ -6,7 +6,8 @@ You say what you want to research; litsynth proposes a plan (questions, criteria
 then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
 can be traced to its articles and the study can be checked again later.
 
-The databases are Scopus, OpenAlex and arXiv. On request it also searches Crossref, MDPI and, with an API key, IEEE Xplore.
+The databases are Scopus, OpenAlex and arXiv. On request it also searches Crossref and MDPI, searches IEEE Xplore with an API
+key, and looks for IEEE and ACM works in OpenAlex and Scopus.
 Results that you export from IEEE Xplore or the ACM Digital Library can be imported too.
 
 ![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
@@ -648,6 +649,10 @@ replay from a package cannot check that search), but the database and the model 
 Checked against the live API on 04/12/2026 with one boolean query (28 results, all with abstract, DOI, authors and venue); paging
 beyond the first page of results has not been checked live.
 
+**Without an IEEE key, and for ACM**, litsynth looks for the publisher's works in OpenAlex (and Scopus, with its key), by DOI
+prefix (IEEE: 10.1109 and 10.23919; ACM: 10.1145). Every report declares that the database itself was **not searched**: coverage
+and search fields differ, and it may find much less (in one test query, the IEEE API returned 28 records and OpenAlex 2).
+
 **Importing results you exported.** You search on the website, export, and litsynth reads the files:
 
 - **Add the database to the plan:** ask in the research description ("search Scopus and ACM"), or type
@@ -662,7 +667,7 @@ declared);
   those files.
 
 **PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan, which
-happens only when you ask for it. Otherwise their articles are not downloaded from the publisher (an arXiv preprint with the same
+happens only when you ask for it, and an institutional proxy is configured. Otherwise their articles are not downloaded from the publisher (an arXiv preprint with the same
 title is still tried) and go to `missing_pdfs.csv`, to download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).

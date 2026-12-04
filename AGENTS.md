@@ -127,16 +127,18 @@
   30/min; k up to 100; records the searched text; https://api.sciencemadereadable.com/llms.txt; would be the first to test); Asta
   from Ai2 (MCP; passages of ~500 words; limits not stated; https://allenai.org/asta/resources/mcp).
 
-- IEEE Xplore and ACM (user request, 04/12/2026; revised 04/12/2026): when included in the approved protocol, search pages are
-  fetched and bibliographic results are collected from their HTML (`tools/search/publisher.py`). IEEE uses its Metadata API when
-  `IEEE_API_KEY` is set, otherwise HTML; ACM uses HTML. Do not bypass authentication, CAPTCHA, rate limits or access denials. Keep
-  requests at a slow pace, record the method and counts, and leave raw publisher responses out of study packages. Their terms prohibit
-  or restrict automated search/collection with robots; the user explicitly requested this despite the previously discussed risk.
-  These sites can change their HTML; if the page cannot be parsed or access is denied, stop and offer the existing manual export/import flow.
-  IEEE and ACM enter the plan only when asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
-- IEEE/ACM websites for download (user request, 04/12/2026; `tools/fetch.fetch(publishers=...)`): opened only for the databases the
-  person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default, including
-  the old `/run` flow. Everything else uses the APIs.
+- IEEE Xplore and ACM (user decision, 04/12/2026, latest revision; `manual.via`): IEEE uses its Metadata API when `IEEE_API_KEY` is set.
+  The website search pages (`tools/search/publisher.py`) are read only if the person asked for that database AND an institutional
+  proxy is configured (`tools/proxy.configured`) and, for IEEE, there is no key. Otherwise `search._publisher_elsewhere` looks for
+  the publisher's works in OpenAlex (and Scopus with its key) by DOI prefix, and every report says the database was not searched.
+  The collector connects directly: do not route it through the authenticated proxy. Do not bypass authentication, CAPTCHA, rate
+  limits or access denials. Their terms prohibit or restrict robots; the user asked for it despite the discussed risk. Tested on
+  04/12/2026 from the university network, without proxy: IEEE search page without results in the HTML, ACM PDF 403.
+  PDF download from these websites takes the database as a source and a configured proxy. IEEE and ACM enter the plan only when
+  asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
+- IEEE/ACM websites for download (`tools/fetch.fetch(publishers=...)`): opened only with a configured proxy and for the databases
+  the person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default,
+  including the old `/run` flow.
 - IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
   may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set, otherwise HTML search is used.
   Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)

@@ -158,7 +158,7 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
   scopus: TITLE-ABS-KEY(("a" OR "b") AND "c")
   openalex: ("a" OR "b") AND "c"        (searched in title and abstract; uppercase operators; no commas, no field names)
   arxiv: (abs:"a" OR abs:"b") AND abs:c   (field prefixes all:, ti:, abs:; operators AND, OR, ANDNOT)
-  ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names; bibliographic HTML collection)
+  ieee and acm: ("a" OR "b") AND "c"   (uppercase AND, OR, NOT; no field names)
   crossref and mdpi: ("a" OR "b") AND "c"   (same plain boolean, applied by the tool to title and abstract: include plurals; few synonyms,
                       at most 60 combinations of the alternative terms)
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.

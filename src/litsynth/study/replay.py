@@ -135,6 +135,10 @@ def _search(src: Source, study: str, rep: record.Replay, tmp: Path, found: Resul
             q = protocol.Query(source=run["source"], query=run["query"])
             if manual.was_manual(run):  # read again from the saved export files
                 items, total = manual.recorded(rep.root, q.source, json.loads(run["responses"]), run["pilot"]), run["total"]
+            elif q.source in manual.SOURCES:  # the way recorded in the run, whatever this machine has configured now
+                note = json.loads(run["note"] or "{}")
+                items, total = search.retrieve(q, tmp / f"cache-{run['id']}", max(run["total"], 1), pilot=run["pilot"],
+                                               page=search.recorded_page(q.source, manual.method(run), note.get("databases")))
             elif q.source in ranked.SOURCES:
                 items, total, _ = search.retrieve_ranked(q, tmp / f"cache-{run['id']}", run["top"])
             else:
