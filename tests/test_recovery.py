@@ -66,7 +66,7 @@ def test_falha_passageira_repete_sozinha(tmp_path, monkeypatch):
     g, said, menus = drive(con, tmp_path, [])
     g.search("main", protocol.require(con, "main"))
     assert not menus and len(search.runs(con, "main", protocol.require(con, "main"))) == 2
-    assert any("tentando de novo em 10s" in s for s in said)
+    assert any("trying again in 10s" in s for s in said)
 
 
 def test_advisor_restringe_consulta_ate_caber_e_usuario_so_escolhe(tmp_path, monkeypatch):
@@ -86,8 +86,8 @@ def test_advisor_restringe_consulta_ate_caber_e_usuario_so_escolhe(tmp_path, mon
     p = protocol.require(con, "main")
     assert p.queries[0].query == narrow and p.queries[1].query == "abs:softmax"
     assert "900 results" in seen[2] and "invalid" in seen[1]
-    assert "usar a consulta sugerida (40 resultados)" in menus[0] and "aumentar o limite para 5000" in menus[0]
-    assert "correção da busca (openalex, resultados demais)" in protocol.render(con, "main") and BIG in protocol.render(con, "main")
+    assert "use the suggested query (40 results)" in menus[0] and "raise the limit to 5000" in menus[0]
+    assert "search fix (openalex, too many results)" in protocol.render(con, "main") and BIG in protocol.render(con, "main")
     g.search("main", p)
     assert len(search.runs(con, "main", p)) == 2 and len(menus) == 1
 
@@ -107,7 +107,7 @@ def test_sem_advisor_ainda_ha_opcoes_e_sem_acesso_retira_a_base(tmp_path, monkey
     monkeypatch.setattr(recovery, "chat_model", broken)
     g, said, menus = drive(con, tmp_path, ["2"])
     g.search("main", protocol.require(con, "main"))
-    assert "modo piloto" in menus[0] and "retirar esta consulta" in menus[0] and "tentar de novo" not in menus[0]
+    assert "pilot mode" in menus[0] and "remove this query" in menus[0] and "try again" not in menus[0]
     assert [q.source for q in protocol.require(con, "main").queries] == ["arxiv"]
     assert any("litsynth setup" in s for s in said)
 
@@ -121,7 +121,7 @@ def test_troca_de_modelo_quando_a_etapa_falha(tmp_path, monkeypatch):
     cfg = {"models": {"advisor": "claude:sonnet", "candidate": "opencode:opencode-go/deepseek-v4.1-flash"}}
     g, said, menus = drive(con, tmp_path, ["2"], cfg)
     g.troubleshoot("screen", "BackendError: opencode:opencode-go/deepseek-v4.1-flash falhou")
-    assert "usar claude:haiku como candidate" in menus[0] and "Sem crédito" in "\n".join(said)
+    assert "use claude:haiku as candidate" in menus[0] and "Sem crédito" in "\n".join(said)
     assert 'candidate = "claude:haiku"' in (tmp_path / "litsynth.toml").read_text() and g.models["A"] == "claude:haiku"
 
 

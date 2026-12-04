@@ -79,7 +79,7 @@ def test_sem_chave_o_scopus_nao_entra(tmp_path, monkeypatch):
         return next(replies)
 
     guide.run(con, tmp_path, {"models": {}}, "main", ask=ask, say=lambda s: None)
-    assert "[a] começar" not in menus[0] and "[s] retirar" in menus[0] and "[a] começar" in menus[1]
+    assert "[a] start" not in menus[0] and "[s] skip" in menus[0] and "[a] start" in menus[1]
     assert [q.source for q in protocol.require(con, "main").queries] == ["arxiv"]
 
 

@@ -66,11 +66,11 @@ def test_tela_de_confirmacao(tmp_path, monkeypatch):
     said, replies = [], iter([text, "p"])
     guide.run(connect(tmp_path / "x.db"), tmp_path, {"models": {"advisor": "a"}}, "main", ask=lambda p: next(replies), say=said.append)
     screen = "\n".join(said)
-    assert "busca nas bases (você pediu)" in screen and "snowballing: referências e citações (sugestão minha)" in screen
-    assert "mapeamento da área (você pediu)" in screen and "revisão sistemática" not in screen
-    assert "Sementes que você informou (1)" in screen and "Efficient Attention Paper" in screen
-    assert "Sua string de busca:" in screen and STRING in screen.replace("\n    ", " ") and "scopus: TITLE-ABS-KEY(" in screen
-    assert "ADAPTADA" not in screen
+    assert "database search (you asked)" in screen and "snowballing: references and citations (my suggestion)" in screen
+    assert "mapping of the area (you asked)" in screen and "systematic review" not in screen
+    assert "Seeds you gave (1)" in screen and "Efficient Attention Paper" in screen
+    assert "Your search string:" in screen and STRING in screen.replace("\n    ", " ") and "scopus: TITLE-ABS-KEY(" in screen
+    assert "ADAPTED" not in screen
 
 
 def test_string_ampla_demais_nao_e_trocada_sem_perguntar(tmp_path, monkeypatch):
@@ -90,4 +90,4 @@ def test_string_ampla_demais_nao_e_trocada_sem_perguntar(tmp_path, monkeypatch):
     g = guide.Guide(con, tmp_path, {"models": {"advisor": "a"}}, ask=ask, say=said.append)
     with pytest.raises(guide.Pause):
         g.search("main", p)
-    assert len(menus) == 1 and "SUA string" in "\n".join(said) and protocol.require(con, "main").queries[0].query == '"a"'
+    assert len(menus) == 1 and "YOUR search string" in "\n".join(said) and protocol.require(con, "main").queries[0].query == '"a"'

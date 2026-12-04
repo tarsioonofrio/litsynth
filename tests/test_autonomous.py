@@ -15,27 +15,27 @@ def test_do_plano_ao_relatorio_com_uma_so_confirmacao(tmp_path, monkeypatch):
 
     def ask(prompt):
         menus.append(prompt)
-        if "[a] começar" in prompt:
+        if "[a] start" in prompt:
             return "a"
         # fora o plano, só o início das etapas e o resultado de cada estudo concluído
-        assert "Enter para começar" in prompt or "Para onde seguir?" in prompt, prompt
+        assert "Enter to start" in prompt or "Where to go?" in prompt, prompt
         return ""
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert "[a] começar" in menus[0] and "[c] quero conferir amostras" in menus[0]
-    starts = [x for x in said if x.startswith("\nAntes de começar")]
+    assert "[a] start" in menus[0] and "[c] I want to check samples" in menus[0]
+    starts = [x for x in said if x.startswith("\nBefore starting")]
     # este estudo parte só do conjunto inicial: não há etapa de bases
-    results = [x for x in menus if "Para onde seguir?" in x]
-    assert results and "=== Snowballing concluído ===" in text
-    assert len(starts) == len(menus) - 1 - len(results) and "o snowballing" in starts[0] and "o mapeamento" in starts[-1]
-    assert any("o snowballing (rodada 1)" in x for x in starts) and "Estimativa para o snowballing:" in text
+    results = [x for x in menus if "Where to go?" in x]
+    assert results and "=== Snowballing finished ===" in text
+    assert len(starts) == len(menus) - 1 - len(results) and "the snowballing" in starts[0] and "the mapping" in starts[-1]
+    assert any("the snowballing (round 1)" in x for x in starts) and "Estimate for the snowballing:" in text
     combined = (tmp_path / "outputs" / "main" / "report.md").read_text()
     assert [x for x in combined.splitlines() if x.startswith("## ")] == [
         "## 1. Snowballing {#snowballing}", "## 2. Mapping study {#mapping-study}"]
     assert "### Mapped studies" in combined and 'id="snowballing"' in (tmp_path / "outputs" / "main" / "report.html").read_text()
     assert guide.state(con, tmp_path, "main") == ("done", None), text[-1500:]
-    assert "sem pedir conferência" in text and "Sem verificação humana" in text and "Preciso de você" not in text
+    assert "without asking you to check" in text and "No human verification" in text and "I need you" not in text
     assert not con.execute("SELECT 1 FROM samples").fetchone() and not con.execute("SELECT 1 FROM checks").fetchone()
     report = (tmp_path / "outputs" / "main" / "mapping.md").read_text()
     flow = (tmp_path / "outputs" / "main" / "flow.md").read_text()
@@ -60,7 +60,7 @@ def test_busca_ampla_e_corrigida_sem_perguntar(tmp_path, monkeypatch):
     g.search("main", protocol.require(con, "main"))
     g.search("main", protocol.require(con, "main"))
     now = protocol.require(con, "main")
-    assert now.queries[0].query == narrow and "correção automática" in protocol.render(con, "main")
+    assert now.queries[0].query == narrow and "automatic fix of the search" in protocol.render(con, "main")
     assert len(search.runs(con, "main", now)) == 1
 
 
@@ -135,9 +135,9 @@ def test_pausar_antes_da_etapa_nao_gasta_e_pergunta_de_novo(tmp_path, monkeypatc
 
     for _ in range(2):
         guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
-    assert len(asked) == 2 and all("Enter para começar" in a for a in asked) and said[-1] == guide.RESUME
+    assert len(asked) == 2 and all("Enter to start" in a for a in asked) and said[-1] == guide.RESUME
     assert not con.execute("SELECT 1 FROM decisions").fetchone() and not con.execute("SELECT 1 FROM query_runs").fetchone()
-    assert "Estimativa para a busca em bases: até 120 registros" in "\n".join(said)
+    assert "Estimate for the database search: up to 120 records" in "\n".join(said)
     monkeypatch.setattr(search, "PAGES", {"arxiv": lambda q, pos: ([{"title": "A", "year": 2024, "source": "arxiv"}], 1, None)})
     search.run_queries(con, tmp_path / "c", "main", p, lambda s: None)
     doc = overview.build(con, tmp_path, "main", p).read_text()
@@ -151,7 +151,7 @@ def test_revisao_tem_secao_propria_e_estimativa(tmp_path, monkeypatch):
     con, models = prepared(tmp_path, monkeypatch, make())
     p = protocol.require(con, "main")
     text = "\n".join(estimate.stage(con, tmp_path, "main", p, {"A": "claude:haiku", "B": "codex:x", "C": "claude:sonnet"}, "review"))
-    assert "a revisão sistemática" in text and "de 5 h" in text and "Codex: não medido" in text and "qualidade" in text
+    assert "the systematic review" in text and "5 h" in text and "Codex: not measured" in text and "quality" in text
     assert "classificação" not in text
     both = p.model_copy(update={"methods": ["mapping", "review"]})
     doc = overview.build(con, tmp_path, "main", both).read_text()
@@ -180,12 +180,12 @@ def test_limitar_antes_da_busca_refaz_a_conta_e_grava_no_protocolo(tmp_path, mon
     cfg = {**CFG, "models": {"candidate": "claude:haiku", "reviewer": "claude:haiku", "advisor": "claude:sonnet"}}
     guide.run(con, tmp_path, cfg, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert "Não entendi." in text and "no máximo 50" in text and "todos (~640)" in text and "Esta etapa com outra quantidade" in text
-    assert "um número para limitar" in asked[0] and "Enter para começar com no máximo 50 artigos" in asked[2]
+    assert "I did not understand." in text and "at most 50" in text and "all (~640)" in text and "This step with another number" in text
+    assert "a number to limit" in asked[0] and "Enter to start with at most 50 articles" in asked[2]
     now = protocol.require(con, "main")
     assert now.selection_limit == 50 and "Set before screening" in protocol.render(con, "main")
     # confirmado o limite, a busca não é perguntada de novo
-    assert sum(x.startswith("\nAntes de começar a busca em bases") for x in said) == 1
+    assert sum(x.startswith("\nBefore starting the database search") for x in said) == 1
 
 
 def test_limitar_com_registros_triados_abre_a_selecao(tmp_path, monkeypatch):

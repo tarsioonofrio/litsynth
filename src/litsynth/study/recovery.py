@@ -13,8 +13,8 @@ from .protocol import Protocol, Query
 TRANSIENT = ("network", "incomplete")
 RETRY_WAITS = (10, 45)  # seconds before retrying a transient failure by itself
 NARROW_ROUNDS = 3
-LABELS = {"too_many": "resultados demais", "quota": "database quota exhausted", "auth": "access refused (key or network)",
-          "query": "a base recusou a consulta", "network": "network failure or database unavailable",
+LABELS = {"too_many": "too many results", "quota": "database quota exhausted", "auth": "access refused (key or network)",
+          "query": "the database refused the query", "network": "network failure or database unavailable",
           "incomplete": "the database returned fewer results than the total", "other": "unexpected error"}
 
 

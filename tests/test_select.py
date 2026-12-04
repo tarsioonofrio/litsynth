@@ -37,10 +37,10 @@ def test_escolhe_os_mais_importantes_e_declara_a_regra(tmp_path, monkeypatch):
     new = protocol.require(con, "main")
     assert new.selection_limit == 2 and new.priorities == ["hardware measurements"] and new.criteria_hash() == p.criteria_hash()
     assert [r["id"] for r in screen.included(con, "main", new)[0]] == [3, 4]
-    assert {name for name, _ in seen} == {"A", "B"} and any("Advisor recomenda 2" in x for x in said)
+    assert {name for name, _ in seen} == {"A", "B"} and any("Advisor recommends 2" in x for x in said)
     assert guide.state(con, tmp_path, "main") == ("fetch", None)
     shown = project.status_text(con, {"name": "x"}, tmp_path)
-    assert "título e resumo: 4 incluídos" in shown and "seguem 2" in shown and "plano: nenhum" not in shown
+    assert "title and abstract: 4 included" in shown and "2 go on" in shown and "plan: none" not in shown
     flow.write_flow(con, tmp_path, "main", new)
     out = tmp_path / "outputs" / "main"
     text = (out / "flow.md").read_text()

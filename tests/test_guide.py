@@ -17,16 +17,16 @@ class User:
     def __call__(self, prompt):
         assert len(self.asked) < 200, "o guia está repetindo a mesma pergunta"
         self.asked.append(prompt)
-        if "deve ser incluído" in prompt or "resposta está correta" in prompt:
+        if "article be included" in prompt or "answer correct" in prompt:
             self.samples += 1
             if self.samples == self.stop_at:
                 return "p"
             return "n" if self.wrong else "s"
-        if "REPROVADA" in prompt or "O que fazer" in prompt:
+        if "FAILED" in prompt or "What to do" in prompt:
             return "c"
-        if prompt.startswith(("O que faço com este plano", "O que faço com esta classificação")):
+        if prompt.startswith(("What do I do with this plan", "What do I do with this classification")):
             return "a"
-        if "PDFs não vieram" in prompt:
+        if "PDFs did not come" in prompt:
             return "c"
         return ""
 
@@ -74,7 +74,7 @@ def test_um_comando_do_protocolo_ao_relatorio(tmp_path, monkeypatch):
     assert protocol.latest(con, "main")[0] == 1
     user = User()
     guide.run(con, tmp_path, cfg, ask=user, say=said.append)
-    assert "concluído" in said[-1], said[-8:]
+    assert "finished" in said[-1], said[-8:]
     assert guide.state(con, tmp_path, "main") == ("done", None)
     assert (tmp_path / "outputs" / "main" / "mapping.md").exists() and (tmp_path / "outputs" / "main" / "flow.md").exists()
     assert user.samples >= 3 and not list((tmp_path / "outputs" / "main").glob("sample_*.csv"))
@@ -120,7 +120,7 @@ def test_novo_estudo_e_etapa_que_nao_avanca(tmp_path, monkeypatch):
     guide.run(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     assert seen["methods"] is None and "não pode faltar: Seed paper" in seen["request"]
     text = "\n".join(said)
-    assert "tentando de novo uma vez" in text and "não terminou" in text and said[-1] == guide.RESUME
+    assert "trying again once" in text and "did not finish" in text and said[-1] == guide.RESUME
 
 
 def test_mudanca_no_protocolo_pede_motivo(tmp_path, monkeypatch):
@@ -162,13 +162,13 @@ def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, mo
     said: list[str] = []
 
     def nobody(prompt):
-        if "Para onde seguir?" in prompt:  # o resultado da busca vem antes; segue até a parada de volume
+        if "Where to go?" in prompt:  # o resultado da busca vem antes; segue até a parada de volume
             return ""
         raise EOFError
 
     guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # sem ninguém para responder: pausa, não segue
     assert said[-1] == guide.RESUME and not con.execute("SELECT 1 FROM pdfs").fetchone()
-    assert any("de 2025 em diante: 2" in x for x in said) and any("What is missing" in x for x in said)
+    assert any("from 2025 on: 2" in x for x in said) and any("What is missing" in x for x in said)
     replies = iter(["a", "2025"])
     g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     g.step("main", *guide.state(con, tmp_path, "main"))
@@ -221,7 +221,7 @@ def test_advisor_recomenda_o_tamanho_da_redacao_e_a_pessoa_decide(tmp_path, monk
     g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "p", say=said.append)
     with pytest.raises(guide.Pause):
         g.step("main", "size", "4")
-    assert protocol.require(con, "main").deep_limit == 60 and any("Advisor recomenda 2" in x for x in said)
+    assert protocol.require(con, "main").deep_limit == 60 and any("Advisor recommends 2" in x for x in said)
     assert seen["name"] == "C" and "Included studies: 4" in seen["user"] and "Paper 2" not in seen["user"]
     guide.Guide(con, tmp_path, CFG, ask=lambda prompt: "", say=said.append).step("main", "size", "4")
     new = protocol.require(con, "main")
@@ -234,4 +234,4 @@ def test_advisor_recomenda_o_tamanho_da_redacao_e_a_pessoa_decide(tmp_path, monk
     con.execute("DELETE FROM meta WHERE key LIKE 'size:%'")
     replies = iter(["muitos", "0"])
     guide.Guide(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append).step("main", "size", "4")
-    assert protocol.require(con, "main").deep_limit == 0 and any("não respondeu" in x for x in said)
+    assert protocol.require(con, "main").deep_limit == 0 and any("did not answer" in x for x in said)

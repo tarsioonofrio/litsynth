@@ -215,7 +215,7 @@ def test_comandos_saida_pergunta_e_tab(tmp_path):
             box.text = "/auto"  # o modo automático pergunta pela tela, não pelo terminal
             await pilot.press("enter")
             await until(pilot, lambda: app.asking)
-            assert "O que você quer pesquisar" in texts(app)
+            assert "What do you want to research" in texts(app)
             await pilot.press("ctrl+c")
             await until(pilot, lambda: not app.busy and "Pausado" in texts(app))
             box.text = "/quit"

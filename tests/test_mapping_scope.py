@@ -110,7 +110,7 @@ def test_estimativa_conta_os_artigos_do_mapeamento(world):
     root, con, p, models, seen = world
     short = p.model_copy(update={"mapping_scope": "all", "mapping_reading": "abstract"})
     volume, need, available = estimate._stage_need(con, "main", short, "mapping", estimate.SIZES, 0, None)
-    assert available == 3 and volume.startswith("3 estudos no mapeamento (título e resumo)")
+    assert available == 3 and volume.startswith("3 studies in the mapping (title and abstract)")
     assert need["classification"]["A"] == 3 * estimate.SIZES["abstract"]
 
 
@@ -142,9 +142,9 @@ def test_estimativa_mostra_os_tres_modos_lado_a_lado(world):
     root, con, p, models, seen = world
     lines = estimate.reading_options(con, root, "main", p.model_copy(update={"mapping_scope": "all"}), {"A": "claude:haiku",
                                      "B": "claude:haiku", "C": "claude:sonnet"})
-    assert [x.split(":")[0].strip() for x in lines] == ["texto completo", "trechos por embeddings", "só título e resumo"]
-    assert sum("<- atual" in x for x in lines) == 1 and "<- atual" in lines[0]
-    assert all("Claude" in x and "milhões" in x or "mil" in x for x in lines)
+    assert [x.split(":")[0].strip() for x in lines] == ["full text", "excerpts by embeddings", "title and abstract only"]
+    assert sum("<- current" in x for x in lines) == 1 and "<- current" in lines[0]
+    assert all("Claude" in x and "million" in x or "thousand" in x for x in lines)
 
 
 def test_pergunta_como_ler_antes_do_mapeamento_e_grava_a_escolha(world):
@@ -156,7 +156,7 @@ def test_pergunta_como_ler_antes_do_mapeamento_e_grava_a_escolha(world):
     with pytest.raises(guide.Replan):
         g.gate("main", protocol.require(con, "main"), "facets", None)
     text = "\n".join(said)
-    assert "Como o mapeamento lê os artigos?" in text and "trechos por embeddings" in text and "Não entendi." in text
+    assert "How does the mapping read the articles?" in text and "excerpts by embeddings" in text and "I did not understand." in text
     assert protocol.require(con, "main").mapping_reading == "excerpts"
     assert any("mapping scope or reading mode changed" in x for x in protocol.amendments(con, "main"))
     # já decidido: não pergunta de novo
@@ -183,7 +183,7 @@ def test_pergunta_o_tamanho_da_base_do_mapeamento_e_da_revisao(world):
     with pytest.raises(guide.Replan):
         g.gate("main", p, "facets", None)
     text = "\n".join(said)
-    assert "Base do mapeamento:" in text and "mapear todos os aceitos" in text and "um número" not in text
+    assert "Mapping base:" in text and "map all the accepted ones" in text and "a number" not in text
     assert protocol.require(con, "main").mapping_scope == "all"
     # revisão: pergunta o tamanho (número) e mostra a base
     said.clear()
@@ -191,4 +191,4 @@ def test_pergunta_o_tamanho_da_base_do_mapeamento_e_da_revisao(world):
     g2 = guide.Guide(con, root, cfg, ask=lambda prompt: (said.append(prompt), next(answers))[1], say=said.append)
     g2.gate("main", protocol.require(con, "main"), "quality", None)
     text = "\n".join(said)
-    assert "Base da revisão:" in text and "um número" in text
+    assert "Review base:" in text and "a number" in text

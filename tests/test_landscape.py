@@ -84,8 +84,8 @@ def test_resultado_do_estudo_para_e_so_pergunta_uma_vez(world):
     with pytest.raises(guide.Pause):
         g.milestone("main", "facets", None)
     text = "\n".join(said)
-    assert ("=== Triagem das bases concluída ===" if p.queries else "=== Snowballing concluído ===") in text
-    assert "Panorama: " in text and "continuar (facetas)" in menus[0]
+    assert ("=== Triagem das bases concluída ===" if p.queries else "=== Snowballing finished ===") in text
+    assert "Panorama: " in text and "continue (facets)" in menus[0]
     replies = iter(["x", ""])
     g.milestone("main", "facets", None)  # pausou: pergunta de novo; Enter segue
     g.milestone("main", "facets", None)  # já visto

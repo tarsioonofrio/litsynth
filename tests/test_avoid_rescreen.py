@@ -51,6 +51,6 @@ def test_aprovar_com_critério_mudado_pede_confirmacao_e_r_desfaz(tmp_path, monk
     g = guide.Guide(con, tmp_path, {"models": {}}, ask=lambda prompt: (said.append(prompt), "")[1], say=said.append)
     g.approve("main")
     text = "\n".join(said)
-    assert "REFAZ a triagem" in text and "research_questions" in text and "Digite 'refazer'" in text
-    assert "r" in menus[0] and menus[0]["r"].startswith("desfazer")
+    assert "REDOES the screening" in text and "research_questions" in text and "Type 'redo'" in text
+    assert "r" in menus[0] and menus[0]["r"].startswith("undo")
     assert protocol.latest(con, "main")[0] == 1 and protocol.Protocol.model_validate_json(path.read_text()) == p

@@ -36,19 +36,19 @@ def test_mais_estudos_custam_mais(tmp_path, monkeypatch):
 
 
 def test_percentual_da_janela():
-    assert estimate.share(0.04, 0.07) == "4% a 7%" and estimate.share(0, 0.003) == "até <1%"
-    assert estimate.share(None, None) == "não medido" and estimate.share(1.5, 3) == "150% a 300% (1,5 a 3,0 janelas)"
+    assert estimate.share(0.04, 0.07) == "4% to 7%" and estimate.share(0, 0.003) == "up to <1%"
+    assert estimate.share(None, None) == "not measured" and estimate.share(1.5, 3) == "150% to 300% (1.5 to 3.0 windows)"
 
 
 def test_relatorio_por_escopo(tmp_path, monkeypatch):
     con, p = _study(tmp_path, monkeypatch)
     monkeypatch.setattr(backends, "codex_usage", lambda *a: (0.06, 2_000_000_000.0))
     text = "\n".join(estimate.report(con, tmp_path, "main", p, MODELS | {"B": "codex:gpt-6-luna"}, [40, 9999]))
-    assert "janela de 5 h" in text and " 40 |" in text and "todos (~128)" in text and "9999" not in text
-    assert "Claude" in text and "Codex" in text and "até" in text and "Já usado da janela atual: Codex 6%" in text
-    assert "semana" not in text and "Haiku" in text
+    assert "5 h window" in text and " 40 |" in text and "all (~128)" in text and "9999" not in text
+    assert "Claude" in text and "Codex" in text and "up to" in text and "Already used of the current window: Codex 6%" in text
+    assert "week" not in text and "Haiku" in text
     stage = "\n".join(estimate.stage(con, tmp_path, "main", p, MODELS | {"B": "codex:gpt-6-luna"}, "review"))
-    assert "Quanto da janela de 5 h" in stage and "já usado 6%" in stage and "janela atual" in stage
+    assert "How much of the 5 h window" in stage and "already used 6%" in stage and "current window" in stage
 
 
 def test_aprende_a_capacidade_com_o_uso(tmp_path):

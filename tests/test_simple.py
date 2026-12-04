@@ -33,13 +33,13 @@ def test_plano_em_portugues_e_mudanca_por_escrito(tmp_path, monkeypatch):
 
     guide.run(con, tmp_path, {"models": {"advisor": "a"}}, "main", ask=ask, say=said.append)
     text = "\n".join(said)
-    before_details = text.split("Protocolo —")[0]
+    before_details = text.split("Protocol —")[0]
     assert "- Vou procurar unidades" in before_details and "Software only." not in before_details and "abs:softmax" not in before_details
-    assert "cerca de 120 resultados" in text and "tire os artigos de revisão" in asked[0] and "- Agora sem artigos de revisão." in text
-    assert "abs:softmax" in text and "[e] editar" not in "".join(menus) and "escreva o que quer mudar" in menus[0]
+    assert "about 120 results" in text and "tire os artigos de revisão" in asked[0] and "- Agora sem artigos de revisão." in text
+    assert "abs:softmax" in text and "[e] edit" not in "".join(menus) and "write what you want to change" in menus[0]
     p = protocol.require(con, "main")
-    assert p.exclusion[-1] == "Surveys." and "Plano aprovado" in text
-    assert "=== Etapa 1 — Plano" in text and "=== Etapa 2 de 5 — Busca" in text and "=== Etapa 3 de 5 — Triagem por resumo" in text
+    assert p.exclusion[-1] == "Surveys." and "Plan approved" in text
+    assert "=== Stage 1 — Plan" in text and "=== Stage 2 of 5 — Search" in text and "=== Stage 3 of 5 — Abstract screening" in text
 
 
 def test_resumo_desatualizado_nao_e_mostrado(tmp_path):
