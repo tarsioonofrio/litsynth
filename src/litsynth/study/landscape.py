@@ -1,9 +1,9 @@
-"""Panorama de tudo o que uma parte do levantamento devolveu (bases ou snowballing), calculado pelo código a partir dos
-metadados, para a pessoa decidir para onde ir: anos, veículos, autores, instituições, países, palavras-chave, termos, mapa de
-temas, mais citados e o que a seleção fez com cada grupo.
+"""Overview of everything one part of the survey returned (databases or snowballing), computed by the code from the
+metadata, for the person to decide where to go: years, venues, authors, institutions, countries, keywords, terms, topic
+map, most cited and what the selection did with each group.
 
-Usa o banco e as respostas do Scopus já gravadas (palavras-chave, afiliações, citações); não consulta bases nem modelos de
-linguagem. Os temas vêm dos embeddings locais dos resumos. Descreve o que a busca devolveu, não o campo inteiro.
+Uses the database and the Scopus responses already recorded (keywords, affiliations, citations); queries no databases and no
+language models. The topics come from the local embeddings of the abstracts. Describes what the search returned, not the whole field.
 """
 import csv
 import gzip
@@ -22,12 +22,12 @@ from . import charts, refs, screen, search, select
 from .ask import _cached
 from .protocol import Protocol, folder
 
-# sobras do PDF que as bases às vezes devolvem como se fossem uma referência
+# leftovers from PDFs that the databases sometimes return as if they were a reference
 _NOT_A_TITLE = re.compile(r"license agreement|restrictions apply|authorized licensed|this paper is included|downloaded on|"
                           r"all rights reserved", re.I)
 SCOPES = {"base": "database search", "snowball": "snowballing"}
 TOP = 15
-GROUPS = 8  # no máximo: é o que a paleta distingue, sempre com o número do tema junto
+GROUPS = 8  # at most: it is what the palette distinguishes, always with the topic number alongside
 STOP = set("""a about above across after again against all also am among an and any approach approaches are as at based be
 because been before being below between both but by can could data demonstrate demonstrates design designs did different do
 does doing down due during each effective efficient efficiency enable enables et evaluation existing experimental few first
@@ -47,7 +47,7 @@ contain contains topic topics""".split())
 # ---------------------------------------------------------------- metadados
 
 def scopus_metadata(root: Path) -> dict[str, dict]:
-    """{eid ou doi: palavras-chave, países, instituições, citações, tipo}, das respostas do Scopus já gravadas."""
+    """{eid or doi: keywords, countries, institutions, citations, type}, from the Scopus responses already recorded."""
     out: dict[str, dict] = {}
     bad = 0
     for path in sorted((root / "record" / "http").glob("*/*.gz")):
@@ -84,7 +84,7 @@ def scopus_metadata(root: Path) -> dict[str, dict]:
 
 
 def fates(con, study: str, p: Protocol, rows: list[dict]) -> dict[int, str]:
-    """O que a seleção fez com cada registro, até agora."""
+    """What the selection did with each record, so far."""
     crit = p.criteria_hash()
     title, full = screen.decisions(con, study, "title", crit), screen.decisions(con, study, "fulltext", crit)
     skip = select.deferred(con, study, p)
@@ -121,14 +121,14 @@ def collect(con, root: Path, study: str, p: Protocol, scope: str) -> list[dict]:
 # ---------------------------------------------------------------- termos e temas
 
 def _singular(word: str) -> str:
-    """"llms" e "llm" contam juntos; "analysis", "bias" e "class" ficam como estão."""
+    """"llms" and "llm" count together; "analysis", "bias" and "class" stay as they are."""
     if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "is", "us", "as")):
         return word[:-1]
     return word
 
 
 def terms(text: str) -> set[str]:
-    """Palavras e pares de palavras vizinhas, sem as genéricas."""
+    """Words and pairs of neighboring words, without the generic ones."""
     words = re.findall(r"[a-z][a-z0-9+\-]*[a-z0-9+]|[a-z]", text.lower())
     keep = [_singular(w) if w not in STOP and _singular(w) not in STOP and len(w) > 2 else None for w in words]
     pairs = {f"{a} {b}" for a, b in zip(keep, keep[1:]) if a and b}
@@ -136,7 +136,7 @@ def terms(text: str) -> set[str]:
 
 
 def clusters(vectors: np.ndarray, k: int, seed: int = 0) -> np.ndarray:
-    """k-médias sobre vetores normalizados (similaridade de cosseno), determinístico; grupos do maior para o menor."""
+    """k-means over normalized vectors (cosine similarity), deterministic; groups from the largest to the smallest."""
     rng = np.random.default_rng(seed)
     centres = [vectors[int(rng.integers(len(vectors)))]]
     for _ in range(1, k):
@@ -159,7 +159,7 @@ def clusters(vectors: np.ndarray, k: int, seed: int = 0) -> np.ndarray:
 
 
 def layout(vectors: np.ndarray, seed: int = 0, iterations: int = 500) -> np.ndarray:
-    """Projeção t-SNE em duas dimensões (vizinhos parecidos ficam perto; distâncias grandes não significam nada)."""
+    """t-SNE projection in two dimensions (similar neighbors stay close; large distances mean nothing)."""
     n = len(vectors)
     if n < 4:
         return np.array([[math.cos(i), math.sin(i)] for i in range(n)])
@@ -173,7 +173,7 @@ def layout(vectors: np.ndarray, seed: int = 0, iterations: int = 500) -> np.ndar
     low, high, beta = np.zeros(n), np.full(n, np.inf), np.ones(n) / np.maximum(np.median(D[np.isfinite(D)]), 1e-9)
     nearest = np.where(np.isfinite(D), D, 0) - np.min(D, axis=1)[:, None]
     np.fill_diagonal(nearest, np.inf)
-    for _ in range(50):  # largura de cada ponto para a perplexidade escolhida
+    for _ in range(50):  # width of each point for the chosen perplexity
         P = np.exp(-np.where(np.isfinite(nearest), nearest, 1e30) * beta[:, None])
         np.fill_diagonal(P, 0)
         P /= P.sum(axis=1, keepdims=True) + 1e-12
@@ -202,7 +202,7 @@ def layout(vectors: np.ndarray, seed: int = 0, iterations: int = 500) -> np.ndar
 
 
 def name_groups(rows: list[dict], labels: np.ndarray) -> list[str]:
-    """Os termos que mais distinguem cada grupo do conjunto."""
+    """The terms that most distinguish each group of the set."""
     docs = [terms(f"{r['title']}. {r['abstract'] or ''}") for r in rows]
     total = Counter(t for d in docs for t in d)
     names = []
@@ -221,7 +221,7 @@ def name_groups(rows: list[dict], labels: np.ndarray) -> list[str]:
     return names
 
 
-# ---------------------------------------------------------------- relatório
+# ---------------------------------------------------------------- report
 
 def _cell(s, limit: int = 120) -> str:
     s = " ".join(str(s if s is not None else "").split()).replace("|", "/")
@@ -239,7 +239,7 @@ class _Doc:
         (out / "figures").mkdir(parents=True, exist_ok=True)
 
     def figure(self, key: str, spec: dict) -> None:
-        """Grava a figura (SVG) e os dados dela (JSON), de onde o HTML faz a versão interativa."""
+        """Saves the figure (SVG) and its data (JSON), from which the HTML makes the interactive version."""
         stem = f"{self.name}-{key}"
         (self.out / "figures" / f"{stem}.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         (self.out / "figures" / f"{stem}.svg").write_text(charts.from_spec(spec), encoding="utf-8")
@@ -256,7 +256,7 @@ class _Doc:
 
 
 def _by(rows: list[dict], key, top: int = TOP) -> list[tuple[str, list[int]]]:
-    """[(valor, ids)] dos valores mais frequentes; `key` devolve os valores de um registro."""
+    """[(value, ids)] of the most frequent values; `key` returns the values of a record."""
     got: dict[str, list[int]] = {}
     shown: dict[str, Counter] = {}
     for r in rows:
@@ -269,7 +269,7 @@ def _by(rows: list[dict], key, top: int = TOP) -> list[tuple[str, list[int]]]:
 
 
 def authorship(rows: list[dict]):
-    """(registro -> chaves dos autores, chave -> nome para mostrar). Homônimos levam a instituição mais frequente."""
+    """(record -> author keys, key -> name to show). Namesakes carry the most frequent institution."""
     names: dict[str, str] = {}
     places: dict[str, Counter] = {}
     for r in rows:
@@ -309,25 +309,25 @@ def _cross(rows: list[dict], a: list[tuple[str, list[int]]], b: list[tuple[str, 
 
 
 def summary(out: Path, scope: str) -> list[str]:
-    """O essencial do panorama para mostrar no terminal, lido dos dados das figuras."""
+    """The essentials of the overview to show in the terminal, read from the figure data."""
     def spec(key: str) -> dict:
         path = out / "figures" / f"landscape-{scope}-{key}.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
     lines = []
     if years := spec("years").get("rows"):
-        lines.append("  Por ano: " + ", ".join(f"{y}: {len(ids)}" for y, ids in years[-5:]))
+        lines.append("  By year: " + ", ".join(f"{y}: {len(ids)}" for y, ids in years[-5:]))
     if themes := spec("map"):
         sizes = Counter(g for *_, g in themes["points"])
-        lines += ["  Temas (pelo resumo):", *(f"    {name}  [{sizes[g]}]" for g, name in enumerate(themes["groups"]))]
-    for key, label in (("keywords", "Palavras-chave"), ("venues", "Veículos")):
+        lines += ["  Topics (from the abstract):", *(f"    {name}  [{sizes[g]}]" for g, name in enumerate(themes["groups"]))]
+    for key, label in (("keywords", "Keywords"), ("venues", "Venues")):
         if rows := spec(key).get("rows"):
             lines.append(f"  {label}: " + "; ".join(f"{name} ({len(ids)})" for name, ids in rows[:6]))
     return lines
 
 
 def family(authors: str | None) -> str:
-    """Sobrenome do primeiro autor: "Xiao G." (Scopus) e "Guangxuan Xiao" (arXiv) dão "Xiao"."""
+    """Surname of the first author: "Xiao G." (Scopus) and "Guangxuan Xiao" (arXiv) give "Xiao"."""
     words = str(authors or "").split(";")[0].split()
     if not words:
         return "?"
@@ -337,7 +337,7 @@ def family(authors: str | None) -> str:
 
 
 def _citations(con, study: str, p: Protocol, d: "_Doc", rows: list[dict], groups, labels: list[str], say) -> None:
-    """A rede de citações de todo o conjunto: grafo, citações entre temas, mais citados e o que ficou de fora."""
+    """The citation network of the whole set: graph, citations between topics, most cited and what stayed out."""
     L = d.lines
     problems = refs.collect(con, rows, say)
     g = refs.network(con, study, rows)
@@ -375,7 +375,7 @@ def _citations(con, study: str, p: Protocol, d: "_Doc", rows: list[dict], groups
                    for a, b in between})
         L += ["Each bubble counts the records of the row theme that cite at least one record of the column theme.", ""]
     top = sorted((i for i in cited), key=lambda i: (-cited[i], i))
-    left = [i for i in top if by[i]["fate"] not in ("included", "outside years")][:20]  # o que ainda dá para mudar
+    left = [i for i in top if by[i]["fate"] not in ("included", "outside years")][:20]  # what can still be changed
 
     def table(chosen: list[int]) -> list[str]:
         return _table(["Cited by", "Year", "Title", "Theme", "Outcome"],
@@ -405,7 +405,7 @@ def build(con, root: Path, study: str, p: Protocol, scope: str, say=print) -> Pa
         return None
     say(f"  panorama ({SCOPES[scope]}): {len(rows)} registros...")
     out = folder(root, study)
-    for old in (out / "figures").glob(f"landscape-{scope}-*"):  # figura que deixou de existir não fica valendo
+    for old in (out / "figures").glob(f"landscape-{scope}-*"):  # a figure that stopped existing does not stay valid
         old.unlink()
     d = _Doc(out, f"landscape-{scope}", f"Landscape of the {SCOPES[scope]}: {p.question}")
     L = d.lines
@@ -433,15 +433,15 @@ def build(con, root: Path, study: str, p: Protocol, scope: str, say=print) -> Pa
     vectors = None
     try:
         vectors = _cached(con, [f"{r['title']}. {(r['abstract'] or '')[:6000]}" for r in rows], say, "resumos")
-    except (RuntimeError, httpx.HTTPError) as e:  # sem o modelo de embeddings o resto do panorama continua valendo
+    except (RuntimeError, httpx.HTTPError) as e:  # without the embedding model the rest of the overview remains valid
         obs.error("study.landscape.embeddings", e, study=study)
-        say(f"  sem mapa de temas: {str(e)[:200]}")
+        say(f"  no topic map: {str(e)[:200]}")
     groups: np.ndarray | None = None
     L += ["## Themes", ""]
     if vectors is None or n < 8:
         L += ["Theme map not available (too few records, or the embedding model could not be used).", ""]
     else:
-        say("  agrupando por tema e desenhando o mapa...")
+        say("  grouping by topic and drawing the map...")
         groups = clusters(vectors, max(3, min(GROUPS, round(math.sqrt(n / 20)))))
         names = name_groups(rows, groups)
         xy = layout(vectors)

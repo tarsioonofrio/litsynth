@@ -1,8 +1,8 @@
-"""prisma.md/.html: apoio ao relato pelos checklists PRISMA 2020 e PRISMA-S, preenchido com o que está registrado.
+"""prisma.md/.html: support for reporting by the PRISMA 2020 and PRISMA-S checklists, filled in with what is recorded.
 
-Só afirma o que o banco mostra; o que a ferramenta não sabe fica marcado para os autores. Não é declaração de conformidade.
+Only states what the database shows; what the tool does not know is marked for the authors. It is not a compliance statement.
 
-Texto dos itens reproduzido de (licença CC BY 4.0):
+Item text reproduced from (CC BY 4.0 license):
 - Page MJ et al. The PRISMA 2020 statement. BMJ 2021;372:n71. doi:10.1136/bmj.n71
 - Rethlefsen ML et al. PRISMA-S. Syst Rev 2021;10:39. doi:10.1186/s13643-020-01542-z
 """
@@ -132,7 +132,7 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
 
 
 def _human(samples: list[tuple[str, dict | None]], p: Protocol) -> str:
-    """O que foi de fato verificado por uma pessoa."""
+    """What was actually verified by a person."""
     if not p.human_check:
         return NO_HUMAN
     got = "; ".join(f"{name}: " + ("sample not completed" if not r else f"{r['errors']} disagreements in {r['n']} sampled items")
@@ -232,7 +232,7 @@ def _flow_figure(n: dict, included_now: int) -> str:
 
 
 def build(con, root: Path, study: str, p: Protocol, n: dict) -> Path:
-    """`n`: os números de flow.numbers."""
+    """`n`: the numbers from flow.numbers."""
     out = folder(root, study)
     (out / "figures").mkdir(exist_ok=True)
     (out / "figures" / "prisma-flow.svg").write_text(_flow_figure(n, len(included(con, study, p)[0])))

@@ -1,15 +1,15 @@
-"""Registro de pesquisa: cada chamada a um modelo, as respostas reaproveitáveis e as versões dos relatórios.
+"""Research record: each call to a model, the reusable answers and the versions of the reports.
 
-- <projeto>/record/calls.jsonl: uma linha por chamada (prompt, resposta, modelo pedido e informado, versões). Só cresce.
-- As linhas de `decisions`, `answers` e `survey` guardam na coluna `calls` os ids das chamadas que as produziram: as funções de
-  gravação leem `attached()`, preenchido por quem juntou os ids com `collect()`.
-- outputs/.../versions/<data>/: cópia de cada versão dos relatórios.
-- record/responses.jsonl + record/http/: cada resposta das bases (uma linha por pedido; corpo comprimido, endereçado pelo
-  SHA-256). `query_runs`, `snow_runs` e `cite_runs` guardam na coluna `responses` os ids das que produziram a linha.
-- record/embeddings.jsonl e record/texts.jsonl: vetores pedidos e hash do texto extraído de cada artigo.
-Segredos são redigidos antes de gravar.
+- <project>/record/calls.jsonl: one line per call (prompt, answer, requested and reported model, versions). Only grows.
+- The rows of `decisions`, `answers` and `survey` keep in the `calls` column the ids of the calls that produced them: the write
+  functions read `attached()`, filled by whoever gathered the ids with `collect()`.
+- outputs/.../versions/<date>/: copy of each version of the reports.
+- record/responses.jsonl + record/http/: each database response (one line per request; compressed body, addressed by
+  SHA-256). `query_runs`, `snow_runs` and `cite_runs` keep in the `responses` column the ids of those that produced the row.
+- record/embeddings.jsonl and record/texts.jsonl: requested vectors and hash of the text extracted from each article.
+Secrets are redacted before writing.
 
-`replaying()` troca a rede e os modelos pelo que está gravado (usado por `study replay`): pedido sem gravação é erro.
+`replaying()` swaps the network and the models for what is recorded (used by `study replay`): a request without a recording is an error.
 """
 import base64
 import contextlib
@@ -33,7 +33,7 @@ SECRET_PARAMS = {"api_key", "apikey", "mailto", "insttoken", "key", "access_toke
 
 
 class ReplayMiss(RuntimeError):
-    """Na repetição: não há gravação para o pedido (nada é buscado fora)."""
+    """In replay: there is no recording for the request (nothing is fetched outside)."""
 
 
 def calls_path(root: Path) -> Path:
@@ -66,7 +66,7 @@ def tool_version() -> str:
 
 @contextlib.contextmanager
 def call(model: str, messages: list[dict], params: dict):
-    """Envolve uma chamada; quem chama põe a resposta em rec["response"]. Falhas também ficam registradas."""
+    """Wraps a call; the caller puts the answer in rec["response"]. Failures are recorded too."""
     rec = {"id": uuid.uuid4().hex[:16], "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "run": obs.RUN_ID,
            "command": obs.command(), "tool": tool_version(), "model": model, "params": params,
            "messages": [dict(m) for m in messages]}
@@ -89,7 +89,7 @@ def active() -> bool:
 
 
 def note(**fields) -> None:
-    """Acrescenta ao registro da chamada em andamento o que só o provedor sabe (modelo informado, versão do CLI)."""
+    """Adds to the record of the ongoing call what only the provider knows (reported model, CLI version)."""
     if active():
         _local.current.update(fields)
 
@@ -105,7 +105,7 @@ def _append(path: Path, rec: dict) -> None:
 def _write(rec: dict) -> None:
     root = obs.root()
     if not root or _replay:
-        return  # fora de um projeto não há pesquisa a registrar; a repetição não é pesquisa nova
+        return  # outside a project there is no research to record; replay is not new research
     try:
         _append(calls_path(root), obs.redact(rec))
     except OSError as e:
@@ -122,7 +122,7 @@ def read_lines(path: Path) -> list[dict]:
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         try:
             out.append(json.loads(line))
-        except json.JSONDecodeError as e:  # linha cortada por queda de energia ou disco cheio
+        except json.JSONDecodeError as e:  # line cut by a power failure or full disk
             obs.error("record.read", e, path=str(path), line=n)
     return out
 
@@ -131,10 +131,10 @@ def read_calls(root: Path) -> list[dict]:
     return read_lines(calls_path(root))
 
 
-# ---------------------------------------------------------------- respostas das bases
+# ---------------------------------------------------------------- database responses
 
 def clean_params(params) -> dict | None:
-    """Parâmetros do pedido sem chaves nem e-mail: é o que se grava e o que identifica o pedido na repetição."""
+    """Request parameters without keys or e-mail: it is what is recorded and what identifies the request in replay."""
     if params is None:
         return None
     return obs.redact_data({k: v for k, v in dict(params).items() if k.lower() not in SECRET_PARAMS})
@@ -146,7 +146,7 @@ def request_key(method: str, url: str, params, body) -> str:
 
 
 def response(source: str, method: str, url: str, params, body, r=None, error: str = "") -> None:
-    """Grava a resposta de um pedido a uma base. PDFs ficam só com o hash (o arquivo está em pdfs/)."""
+    """Records the response of a request to a database. PDFs keep only the hash (the file is in pdfs/)."""
     root = obs.root()
     if not root or _replay:
         return
@@ -155,7 +155,7 @@ def response(source: str, method: str, url: str, params, body, r=None, error: st
            "params": clean_params(params), "body": obs.redact_data(body), "key": request_key(method, url, params, body)}
     try:
         if r is None:
-            rec["error"] = obs.redact(error)  # texto de erro, não dado: mascaragem ampla
+            rec["error"] = obs.redact(error)  # error text, not data: broad masking
         else:
             content, kind = r.content, r.headers.get("content-type", "")
             rec |= {"status": r.status_code, "content_type": kind}
@@ -186,7 +186,7 @@ def add_responses(ids: list[str]) -> None:
 
 @contextlib.contextmanager
 def collect_responses():
-    """Junta os ids das respostas das bases obtidas nesta thread dentro do bloco."""
+    """Gathers the ids of the database responses obtained in this thread inside the block."""
     ids: list[str] = []
     outer = getattr(_local, "responses", ())
     _local.responses = (*outer, ids)
@@ -200,7 +200,7 @@ def dumped(ids: list[str]) -> str | None:
     return json.dumps(list(dict.fromkeys(ids))) if ids else None
 
 
-# ---------------------------------------------------------------- embeddings e texto extraído
+# ---------------------------------------------------------------- embeddings and extracted text
 
 def embeddings(model: str, texts: list[str], vectors: list, revision: str = "") -> None:
     root = obs.root()
@@ -224,7 +224,7 @@ _texts: dict[Path, set] = {}
 
 
 def extracted(candidate_id: int, text: str, origin: str) -> None:
-    """Registra o hash do texto de um artigo que foi (ou será) lido por um modelo; mudou o extrator, aparece outra linha."""
+    """Records the hash of the text of an article that was (or will be) read by a model; if the extractor changed, another line appears."""
     root = obs.root()
     if not root or _replay:
         return
@@ -244,13 +244,13 @@ def extracted(candidate_id: int, text: str, origin: str) -> None:
         obs.error("record.text", e, candidate_id=candidate_id)
 
 
-# ---------------------------------------------------------------- repetição
+# ---------------------------------------------------------------- replay
 
 _replay: "Replay | None" = None
 
 
 class Replay:
-    """O que está gravado em `root`, consultado pelo pedido. Entre vários iguais vale o último (os anteriores são tentativas)."""
+    """What is recorded in `root`, looked up by the request. Among several equal ones the last counts (the earlier are attempts)."""
 
     def __init__(self, root: Path):
         self.root = root
@@ -263,11 +263,11 @@ class Replay:
             if "response" in c:
                 self.calls.setdefault(self.call_key(c["model"], c["messages"]), []).append(c)
         self.vectors = {(x["model"], x["text_sha256"]): x["vector"] for x in read_lines(embeddings_path(root))}
-        # ids ligados ao que está sendo conferido: o mesmo pedido pode ter sido feito de novo (study stability, nova coleta)
+        # ids linked to what is being checked: the same request may have been made again (study stability, new collection)
         self.prefer: set[str] = set()
 
     def pick(self, found: list[dict]) -> dict:
-        """A gravação ligada ao que se confere; sem ligação, a última."""
+        """The recording linked to what is being checked; without a link, the last one."""
         return ([x for x in found if x["id"] in self.prefer] or found)[-1]
 
     @staticmethod
@@ -277,10 +277,10 @@ class Replay:
     def body(self, entry: dict) -> bytes:
         path = body_path(self.root, entry["sha256"])
         if not entry.get("stored") or not path.is_file():
-            raise ReplayMiss(f"o corpo da resposta de {entry['url']} não está gravado")
+            raise ReplayMiss(f"the response body of {entry['url']} is not recorded")
         data = gzip.decompress(path.read_bytes())
         if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-            raise ReplayMiss(f"o corpo gravado de {entry['url']} não confere com o SHA-256")
+            raise ReplayMiss(f"the recorded body of {entry['url']} does not match the SHA-256")
         return data
 
 
@@ -301,7 +301,7 @@ def replaying(source: Replay):
 def replay_response(method: str, url: str, params, body) -> tuple[dict, bytes]:
     found = _replay.responses.get(request_key(method, url, params, body))
     if not found:
-        raise ReplayMiss(f"sem resposta gravada para {method} {obs.redact_data(url)} {clean_params(params)}")
+        raise ReplayMiss(f"no recorded response for {method} {obs.redact_data(url)} {clean_params(params)}")
     entry = _replay.pick(found)
     return entry, _replay.body(entry)
 
@@ -309,7 +309,7 @@ def replay_response(method: str, url: str, params, body) -> tuple[dict, bytes]:
 def replay_call(model: str, messages: list[dict]) -> str:
     found = _replay.calls.get(Replay.call_key(model, messages))
     if not found:
-        raise ReplayMiss(f"sem chamada gravada a {model} com este prompt")
+        raise ReplayMiss(f"no recorded call to {model} with this prompt")
     return _replay.pick(found)["response"]
 
 
@@ -319,14 +319,14 @@ def replay_vectors(model: str, texts: list[str]) -> list[list[float]]:
     for text in texts:
         found = _replay.vectors.get((model, text_sha(text)))
         if found is None:
-            raise ReplayMiss(f"sem embedding gravado ({model}) para um dos textos")
+            raise ReplayMiss(f"no recorded embedding ({model}) for one of the texts")
         out.append(np.frombuffer(base64.b64decode(found), dtype=np.float32).tolist())
     return out
 
 
 @contextlib.contextmanager
 def collect():
-    """Junta os ids das chamadas feitas nesta thread dentro do bloco."""
+    """Gathers the ids of the calls made in this thread inside the block."""
     ids: list[str] = []
     outer = getattr(_local, "collecting", ())
     _local.collecting = (*outer, ids)
@@ -338,7 +338,7 @@ def collect():
 
 @contextlib.contextmanager
 def attach(ids: list[str]):
-    """O que for gravado no banco dentro do bloco veio destas chamadas."""
+    """Whatever is saved to the database inside the block came from these calls."""
     previous = getattr(_local, "attached", None)
     _local.attached = ids
     try:
@@ -357,7 +357,7 @@ def _cache_key(kind: str, inputs: list) -> str:
 
 
 def lookup(con, kind: str, inputs: list):
-    """A saída guardada para estas entradas, ou None."""
+    """The output saved for these inputs, or None."""
     r = con.execute("SELECT output FROM survey WHERE key=?", (_cache_key(kind, inputs),)).fetchone()
     return json.loads(r[0]) if r else None
 
@@ -369,9 +369,9 @@ def keep(con, kind: str, inputs: list, out, calls: list[str]) -> None:
 
 
 def cached(con, kind: str, inputs: list, make, fresh: bool = False):
-    """Saída de `make()` (JSON) guardada por [tipo, modelo, prompts]: entradas iguais devolvem o mesmo texto.
+    """Output of `make()` (JSON) saved by [type, model, prompts]: equal inputs return the same text.
 
-    `fresh` pede uma saída nova; a anterior continua na tabela `history`.
+    `fresh` asks for a new output; the previous one stays in the `history` table.
     """
     if not fresh and (saved := lookup(con, kind, inputs)) is not None:
         return saved
@@ -381,7 +381,7 @@ def cached(con, kind: str, inputs: list, make, fresh: bool = False):
     return out
 
 
-# ---------------------------------------------------------------- versões dos relatórios
+# ---------------------------------------------------------------- report versions
 
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
@@ -392,19 +392,19 @@ def sha256(path: Path) -> str:
 
 
 def _outputs(folder: Path) -> list[Path]:
-    """Os arquivos da pasta e das figuras (não as subpastas de outros estudos nem as versões)."""
+    """The files of the folder and of the figures (not the subfolders of other studies nor the versions)."""
     return sorted(p for d in (folder, folder / "figures") if d.is_dir() for p in d.iterdir() if p.is_file())
 
 
-REPORTS = ("mapping.md", "slr.md", "citations.md", "review.md")  # há relatório a preservar
+REPORTS = ("mapping.md", "slr.md", "citations.md", "review.md")  # there is a report to preserve
 
 
 def snapshot(folder: Path) -> Path | None:
-    """Copia os arquivos atuais para versions/<data>/ se diferirem da última versão guardada. Devolve a pasta criada."""
+    """Copies the current files to versions/<date>/ if they differ from the last saved version. Returns the folder created."""
     files = _outputs(folder)
     if not any(p.name in REPORTS for p in files):
-        return None  # ainda não há relatório
-    def content(base: Path, found: list) -> dict:  # o HTML é só a formatação do .md (menu, estilo): não faz versão nova
+        return None  # there is no report yet
+    def content(base: Path, found: list) -> dict:  # the HTML is only the formatting of the .md (menu, style): it does not make a new version
         return {str(p.relative_to(base)): sha256(p) for p in found if p.suffix != ".html"}
 
     versions = folder / "versions"

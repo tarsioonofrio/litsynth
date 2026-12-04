@@ -1,8 +1,8 @@
-"""`study replay`: refaz o estudo só com o que está gravado e compara com o que ele diz.
+"""`study replay`: redoes the study only from what is recorded and compares with what it says.
 
-Nada é buscado nas bases nem pedido a modelos: pedido sem gravação é "não verificável". São conferências por etapa, do dado
-bruto ao relatório (respostas das bases -> registros; chamadas -> decisões e respostas; banco -> relatórios), não uma nova
-execução do estudo. Cada uma termina em "igual", "diferente" ou "não verificável" (com o motivo).
+Nothing is searched in the databases or asked of models: a request without a recording is "not verifiable". These are checks per
+step, from the raw data to the report (database responses -> records; calls -> decisions and answers; database -> reports), not a
+new run of the study. Each ends in "same", "different" or "not verifiable" (with the reason).
 """
 import contextlib
 import hashlib
@@ -35,7 +35,7 @@ SHOWN = 100
 
 class Results:
     def __init__(self):
-        self.rows: list[tuple[str, str, str, str]] = []  # etapa, estado, o que, detalhe
+        self.rows: list[tuple[str, str, str, str]] = []  # step, state, what, detail
 
     def add(self, stage: str, status: str, what: str, detail: str = "") -> None:
         self.rows.append((stage, status, what, detail))
@@ -44,7 +44,7 @@ class Results:
         if expected == got:
             self.add(stage, SAME, what)
             return
-        if isinstance(expected, list) and isinstance(got, list):  # mostra só o que difere
+        if isinstance(expected, list) and isinstance(got, list):  # shows only what differs
             expected, got = [x for x in expected if x not in got], [x for x in got if x not in expected]
         self.add(stage, DIFF, what, f"recorded {str(expected)[:300]} | rebuilt {str(got)[:300]}")
 
@@ -53,7 +53,7 @@ class Results:
 
 
 class Source:
-    """Onde está o gravado: o projeto, ou um pacote aberto numa pasta temporária."""
+    """Where the recording is: the project, or a package opened in a temporary folder."""
 
     def __init__(self, con, records: Path, outputs: Path, config: Path, pdfs: Path | None = None):
         self.con, self.records, self.outputs, self.config, self.pdfs = con, records, outputs, config, pdfs
@@ -71,7 +71,7 @@ def _opened(con, root: Path, study: str, given: Path | None, tmp: Path, found: R
         yield Source(con, root, protocol.folder(root, study), names.config(root))
         return
     if not given.is_file():
-        raise SystemExit(f"litsynth: pacote não encontrado: {given}")
+        raise SystemExit(f"litsynth: package not found: {given}")
     base = tmp / "package"
     try:
         with zipfile.ZipFile(given) as z:
@@ -80,13 +80,13 @@ def _opened(con, root: Path, study: str, given: Path | None, tmp: Path, found: R
         manifest = json.loads((base / "manifest.json").read_text())
     except (zipfile.BadZipFile, OSError, ValueError) as e:
         obs.error("study.replay.package", e, path=str(given))
-        raise SystemExit(f"litsynth: {given} não é um pacote de estudo: {type(e).__name__}: {e}") from e
+        raise SystemExit(f"litsynth: {given} is not a study package: {type(e).__name__}: {e}") from e
     if manifest.get("study") != study:
-        raise SystemExit(f"litsynth: o pacote é do estudo '{manifest.get('study')}'; use --study {manifest.get('study')}.")
+        raise SystemExit(f"litsynth: the package is of study '{manifest.get('study')}'; use --study {manifest.get('study')}.")
     present = {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()} - {"SHA256SUMS"}
     for name in sorted(present | set(sums)):
         ok = name in present and name in sums and record.sha256(base / name) == sums[name]
-        found.add("integrity", SAME if ok else DIFF, name, "" if ok else "ausente, a mais ou alterado")
+        found.add("integrity", SAME if ok else DIFF, name, "" if ok else "missing, extra or changed")
     target = names.database(base)
     packaged = copy_database_from(target, tmp / "package.db")
     try:
@@ -98,12 +98,12 @@ def _opened(con, root: Path, study: str, given: Path | None, tmp: Path, found: R
 def copy_database_from(source: Path, target: Path):
     from ..db import connect
     if not source.is_file():
-        raise SystemExit("litsynth: o pacote não traz o banco (litsynth.db).")
-    shutil.copy2(source, target)  # abrir cria colunas novas: nunca no arquivo conferido
+        raise SystemExit("litsynth: the package does not bring the database (litsynth.db).")
+    shutil.copy2(source, target)  # opening creates new columns: never on the checked file
     return connect(target)
 
 
-# ---------------------------------------------------------------- respostas das bases
+# ---------------------------------------------------------------- database responses
 
 def _responses(rep: record.Replay, found: Results) -> None:
     for entries in rep.responses.values():
@@ -138,7 +138,7 @@ def _search(src: Source, study: str, rep: record.Replay, tmp: Path, found: Resul
             _miss(found, "search", what, e)
             continue
         ids: list[int] = []
-        search.add_candidates(scratch, items, ids)  # a mesma deduplicação; em cópia
+        search.add_candidates(scratch, items, ids)  # the same deduplication; on a copy
         hits = {r[0] for r in src.con.execute("SELECT candidate_id FROM hits WHERE run_id=?", (run["id"],))}
         found.compare("search", what, (run["total"], run["retrieved"], sorted(hits)), (total, len(items), sorted(set(ids))))
     scratch.close()
@@ -149,7 +149,7 @@ def _snowball(src: Source, study: str, rep: record.Replay, tmp: Path, found: Res
     scratch = copy_database(src.con, tmp / "snowball.db")
     for run in runs:
         if run["note"] not in ("", snowball.UNAVAILABLE):
-            continue  # recusa de acesso, limite ou lacuna aceita: não há lista a reconstruir
+            continue  # access refusal, limit or accepted gap: there is no list to rebuild
         what = f"{run['source']} {run['direction']} of paper {run['parent_id']} (run {run['id']})"
         if not run["responses"] or not run["input"]:
             found.add("snowball", UNKNOWN, what, "no recorded response (run before this version)")
@@ -195,7 +195,7 @@ def _citation_lists(src: Source, study: str, rep: record.Replay, found: Results)
     snowball._found.clear()
 
 
-# ---------------------------------------------------------------- respostas dos modelos
+# ---------------------------------------------------------------- model responses
 
 def _vote(call: dict, phase: str, role: str, cid: int) -> str:
     raw = _extract_json(call["response"])
@@ -226,7 +226,7 @@ def _decisions(src: Source, study: str, found: Results) -> None:
             found.add("decisions", UNKNOWN, what, "no recorded model call")
             continue
         got, why = None, ""
-        for call in reversed(used):  # a última resposta válida é a que valeu
+        for call in reversed(used):  # the last valid answer is the one that counted
             try:
                 got = _vote(call, r["phase"], r["role"], r["candidate_id"])
                 break
@@ -239,7 +239,7 @@ def _decisions(src: Source, study: str, found: Results) -> None:
 
 
 def _priorities(src: Source, study: str, found: Results) -> None:
-    """As notas da seleção por prioridade são as que estão nas respostas gravadas?"""
+    """Are the priority selection scores the ones in the recorded answers?"""
     calls = {c["id"]: c for c in record.read_calls(src.records)}
     rows: dict = {}
     for r in src.con.execute("SELECT * FROM answers WHERE study=? AND kind=? ORDER BY candidate_id, role, item", (study, select.KIND)):
@@ -262,7 +262,7 @@ def _priorities(src: Source, study: str, found: Results) -> None:
 
 
 def _workspace(src: Source, target: Path):
-    """Cópia do banco com os PDFs apontando para onde estão nesta repetição."""
+    """Copy of the database with the PDFs pointing to where they are in this replay."""
     con = copy_database(src.con, target)
     for r in con.execute("SELECT candidate_id, path FROM pdfs WHERE status='ok'").fetchall():
         con.execute("UPDATE pdfs SET path=? WHERE candidate_id=?", (str(src.pdf(r["candidate_id"], r["path"])), r["candidate_id"]))
@@ -285,15 +285,15 @@ def _linked(con, table: str, where: str = "", args: tuple = ()) -> set[str]:
 
 
 def _recorded_models(con, calls: dict, study: str, kind: str, version: str, cid: int, models: dict) -> dict:
-    """Os modelos que responderam sobre este artigo (podem não ser os do arquivo de configuração atual)."""
+    """The models that answered about this article (they may not be those of the current configuration file)."""
     rows = con.execute("SELECT role, model, calls FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id=?",
                        (study, kind, version, cid)).fetchall()
     by = {r["role"]: r["model"] for r in rows}
     if kind == "quality":
-        found = {"A": by.get("A"), "B": by.get("B") or "none"}  # o resultado é calculado pelo código; sem B, um só avaliou
+        found = {"A": by.get("A"), "B": by.get("B") or "none"}  # the result is computed by the code; without B, only one assessed
     else:
         found = {"A": by.get("final")}
-        if kind == "extraction":  # o Reviewer confere sem gravar resposta própria: está nas chamadas ligadas
+        if kind == "extraction":  # the Reviewer checks without saving an answer of its own: it is in the linked calls
             linked = [calls[i]["model"] for r in rows for i in json.loads(r["calls"] or "[]") if i in calls]
             found["B"] = next((m for m in reversed(linked) if m != found["A"]), None)
     return {role: found.get(role) or model for role, model in models.items()}
@@ -324,7 +324,7 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
             con.close()
             continue
         before = {c: _answer_rows(con, study, kind, version, c) for c in todo}
-        earlier = set()  # qualidade decidida por um terceiro modelo (versões anteriores): confere só as duas avaliações
+        earlier = set()  # quality decided by a third model (previous versions): checks only the two assessments
         if kind == "quality":
             earlier = {r[0] for r in con.execute("SELECT candidate_id FROM answers WHERE study=? AND kind=? AND version=? AND "
                                                  "role='final' AND model!=?", (study, kind, version, slr.RULE))}
@@ -334,7 +334,7 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
             used = _recorded_models(con, calls, study, kind, version, cid, models)
             groups.setdefault(tuple(sorted(used.items())), []).append(cid)
         said: list[str] = []
-        for used, ids in groups.items():  # apaga e refaz um grupo de cada vez, com os modelos dele
+        for used, ids in groups.items():  # deletes and redoes one group at a time, with its models
             con.execute(f"DELETE FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id IN ({','.join('?' * len(ids))})",
                         (study, kind, version, *ids))
             con.commit()
@@ -348,7 +348,7 @@ def _answers(src: Source, study: str, p, models: dict, rep: record.Replay, tmp: 
             except (Exception, SystemExit) as e:  # noqa: BLE001
                 obs.error("study.replay.answers", e, kind=kind)
                 said.append(f"{type(e).__name__}: {e}")
-        reason = next((s.strip() for s in said if "ERRO" in s or "Error" in s or "litsynth:" in s), "")
+        reason = next((s.strip() for s in said if "ERROR" in s or "Error" in s or "litsynth:" in s), "")
         for cid, rows in before.items():
             got = _answer_rows(con, study, kind, version, cid)
             if cid in earlier:
@@ -379,15 +379,15 @@ def _texts(src: Source, found: Results) -> None:
                             "null.)\n" + html[:MAX_PAPER_CHARS]]
             else:
                 variants = [body_text(pdf_pages(str(pdf)))]
-        except Exception as e:  # noqa: BLE001  (PDF ilegível)
+        except Exception as e:  # noqa: BLE001  (unreadable PDF)
             _miss(found, "texts", what, e)
             continue
         now = {record.text_sha(v) for v in variants}
-        # cada hash gravado tem de reaparecer; um que sumiu indica outro arquivo ou outro extrator
+        # each recorded hash has to reappear; one that disappeared indicates another file or another extractor
         found.add("texts", SAME if shas <= now else DIFF, what, "" if shas <= now else "the extracted text changed (file or extractor)")
 
 
-# ---------------------------------------------------------------- relatórios
+# ---------------------------------------------------------------- reports
 
 def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Path, found: Results) -> None:
     rep.prefer = _linked(src.con, "survey")
@@ -427,21 +427,21 @@ def _reports(src: Source, study: str, p, cfg: dict, rep: record.Replay, tmp: Pat
             same = _text(original / stored) == _text(out / name)
             found.add("reports", SAME if same else DIFF, name,
                       "" if same else "differs (changed study, edited file or other tool version)")
-        elif not failed and name != "report.md":  # estudos anteriores ao relatório único não o têm
+        elif not failed and name != "report.md":  # studies prior to the single report do not have it
             found.add("reports", DIFF, name, "generated now, but not among the study outputs")
     con.close()
 
 
 def _text(path: Path) -> bytes:
-    """Relatórios escritos antes da troca de nome citam a ferramenta como lit-review: não é diferença do estudo."""
+    """Reports written before the name change cite the tool as lit-review: it is not a difference of the study."""
     return path.read_bytes().replace(names.OLD.encode(), b"litsynth").replace(b"slr.md", b"review.md")
 
 
-# ---------------------------------------------------------------- execução
+# ---------------------------------------------------------------- execution
 
 @contextlib.contextmanager
 def _environment(config: dict):
-    """O modelo de embeddings do estudo, sem tocar no que já estava no ambiente depois."""
+    """The embedding model of the study, without touching what was already in the environment afterwards."""
     previous = os.environ.get("EMBED_MODEL")
     if config.get("embedding", {}).get("model"):
         os.environ["EMBED_MODEL"] = embedding_settings(config["embedding"])[1]  # "builtin" e "openai:x" viram o nome usado
@@ -464,7 +464,7 @@ def run(con, root: Path, study: str, given: Path | None = None, say=print) -> Pa
                 config = tomllib.loads(src.config.read_text()) if src.config.is_file() else {}
             except tomllib.TOMLDecodeError as e:
                 obs.error("study.replay.config", e)
-                raise SystemExit(f"litsynth: {src.config} inválido: {e}") from e
+                raise SystemExit(f"litsynth: invalid {src.config}: {e}") from e
             cfg = config.get("models", {})
             models = {"A": cfg.get("candidate"), "B": cfg.get("reviewer"), "C": cfg.get("advisor")}
             rep = record.Replay(src.records)
@@ -474,12 +474,12 @@ def run(con, root: Path, study: str, given: Path | None = None, say=print) -> Pa
                 steps = [("respostas gravadas", lambda: _responses(rep, found)),
                          ("buscas", lambda: _search(src, study, rep, tmp, found)),
                          ("snowballing", lambda: _snowball(src, study, rep, tmp, found)),
-                         ("listas do grafo", lambda: _citation_lists(src, study, rep, found)),
-                         ("decisões", lambda: _decisions(src, study, found)),
-                         ("seleção por prioridade", lambda: _priorities(src, study, found)),
-                         ("classificação, qualidade e extração", lambda: _answers(src, study, p, models, rep, tmp, found)),
+                         ("graph lists", lambda: _citation_lists(src, study, rep, found)),
+                         ("decisions", lambda: _decisions(src, study, found)),
+                         ("priority selection", lambda: _priorities(src, study, found)),
+                         ("classification, quality and extraction", lambda: _answers(src, study, p, models, rep, tmp, found)),
                          ("textos", lambda: _texts(src, found)),
-                         ("relatórios", lambda: _reports(src, study, p, cfg, rep, tmp, found))]
+                         ("reports", lambda: _reports(src, study, p, cfg, rep, tmp, found))]
                 for label, step in steps:
                     say(f"  conferindo: {label}")
                     rep.prefer = set()
@@ -489,7 +489,7 @@ def run(con, root: Path, study: str, given: Path | None = None, say=print) -> Pa
     for stage in LABEL:
         t = found.totals(stage)
         if t:
-            say(f"  {stage}: {t[SAME]} iguais, {t[DIFF]} diferentes, {t[UNKNOWN]} não verificáveis")
+            say(f"  {stage}: {t[SAME]} same, {t[DIFF]} different, {t[UNKNOWN]} not verifiable")
     return path.with_suffix(".html")
 
 

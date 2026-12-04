@@ -36,7 +36,7 @@ def test_panorama_calculado_do_banco_e_das_respostas_gravadas(world):
     assert "Brazil" in (out / "figures" / f"{path.stem}-countries.json").read_text() and "| 7 |" in text
     page = path.with_suffix(".html").read_text()
     assert 'class="viz chart"' in page and "<b>FPGA</b>" not in page and "<img " not in page
-    assert any("Palavras-chave: " in x and "Softmax" in x for x in landscape.summary(out, path.stem.split("-")[1]))
+    assert any("Keywords: " in x and "Softmax" in x for x in landscape.summary(out, path.stem.split("-")[1]))
     (out / "figures" / f"{path.stem}-countries.svg").write_text("<svg/>")  # dados e figura divergem: mostra a imagem
     assert report_html.write(path).read_text().count('<img class="fit"') == 1
 
@@ -69,7 +69,7 @@ def test_sem_embeddings_o_resto_do_panorama_sai(world, monkeypatch):
     monkeypatch.setattr("litsynth.study.ask.embed", broken)
     said = []
     path = landscape.build(con, root, "main", p, "base" if p.queries else "snowball", said.append)
-    assert "Theme map not available" in path.read_text() and any("sem mapa de temas" in s for s in said)
+    assert "Theme map not available" in path.read_text() and any("no topic map" in s for s in said)
 
 
 def test_resultado_do_estudo_para_e_so_pergunta_uma_vez(world):

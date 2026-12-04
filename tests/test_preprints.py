@@ -47,7 +47,7 @@ def test_troca_venue_ano_e_doi_pelos_da_versao_publicada(tmp_path, monkeypatch):
     dup = other["Already in the base"]
     assert dup["venue"] == "IEEE TC" and dup["doi"] is None  # o DOI já é de outro registro
     assert con.execute("SELECT duplicate_of FROM preprints WHERE candidate_id=?", (dup["id"],)).fetchone()[0] == other["Already in the base (journal)"]["id"]
-    assert "2 de 4 têm versão publicada" in preprints.describe(counts) and "já existem na base" in preprints.describe(counts)
+    assert "2 of 4 have a published version" in preprints.describe(counts) and "already exist in the database" in preprints.describe(counts)
 
 
 def test_nao_consulta_de_novo_antes_do_prazo_e_falha_de_rede_fica_para_depois(tmp_path, monkeypatch):
@@ -74,8 +74,8 @@ def test_efeito_nos_anos_do_estudo(tmp_path, monkeypatch):
     p = protocol.Protocol(methods=["mapping"], question="q", research_questions=["r"], inclusion=["i"], exclusion=["e"],
                           year_from=2025, year_to=2026)
     text = "\n".join(preprints.effect(con, p))
-    assert "mudaram de ano: 2 (entram na faixa 2025–2026: 2; saem dela: 0)" in text and "HPCA" in text
-    assert "repete #" in text
+    assert "changed year: 2 (enter the range 2025–2026: 2; leave it: 0)" in text and "HPCA" in text
+    assert "repeats #" in text
 
 
 def test_arxiv_traz_o_doi_publicado_dos_autores():
@@ -107,7 +107,7 @@ def test_funde_o_mesmo_artigo_ficando_com_o_que_tem_mais_trabalho(tmp_path, monk
     ids2: list[int] = []
     add_candidates(con, [{"title": "Already in the base", "year": 2025, "source": "scopus"}], ids2)
     assert ids2 == [journal]
-    assert "fundidos" in "\n".join(preprints.effect(con, protocol.Protocol(methods=["mapping"], question="q", research_questions=["r"],
+    assert "merged" in "\n".join(preprints.effect(con, protocol.Protocol(methods=["mapping"], question="q", research_questions=["r"],
                                                                          inclusion=["i"], exclusion=["e"])))
 
 

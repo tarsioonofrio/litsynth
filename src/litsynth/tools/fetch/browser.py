@@ -1,9 +1,9 @@
-"""PDFs de editoras: o agente (browser-use + LLM local) navega até o PDF; o código baixa os bytes.
+"""Publisher PDFs: the agent (browser-use + local LLM) navigates to the PDF; the code downloads the bytes.
 
-Divisão de trabalho (aprendida no teste com Qwen3.8 no IEEE): o LLM acha a página e a URL do PDF, mas
-falha ao extrair o arquivo (salvou o HTML do visualizador). Então o download é feito aqui, com um
-`fetch()` dentro da aba (mesmo proxy e cookies do navegador) e validação do PDF.
-O login institucional (CAFe/MFA) é manual; o agente nunca digita credenciais.
+Division of labor (learned in the test with Qwen3.8 on IEEE): the LLM finds the page and the PDF URL, but
+fails to extract the file (it saved the viewer's HTML). So the download is done here, with a
+`fetch()` inside the tab (same proxy and cookies of the browser) and PDF validation.
+Institutional login (CAFe/MFA) is manual; the agent never types credentials.
 """
 import asyncio
 import base64
@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
-os.environ.setdefault("BROWSER_USE_LOGGING_LEVEL", "result")  # os passos do agente enchiam a tela; o resultado vai para o log
+os.environ.setdefault("BROWSER_USE_LOGGING_LEVEL", "result")  # the agent steps filled the screen; the result goes to the log
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -35,7 +35,7 @@ WALK_JS = """async (u) => {
     s += String.fromCharCode.apply(null, b.subarray(i,i+32768)); return btoa(s); };
   const abs = (base) => (h) => { try { return new URL(h, base).href } catch { return null } };
   const links = (doc, base) => [...new Set([
-    // meta padrão de periódicos (Google Scholar): vale mesmo sem "pdf" na URL (ex.: OJS/AAAI)
+    // standard journal meta tag (Google Scholar): counts even without "pdf" in the URL (e.g. OJS/AAAI)
     ...[...doc.querySelectorAll('meta[name="citation_pdf_url"][content]')]
       .map(e => e.getAttribute('content')).map(abs(base)).filter(Boolean),
     ...[...doc.querySelectorAll('iframe[src],embed[src],object[data],a[href]')]
@@ -54,7 +54,7 @@ WALK_JS = """async (u) => {
       if (pdf) return buf;
       doc = new DOMParser().parseFromString(new TextDecoder().decode(buf), 'text/html');
     } else {
-      trace.push({depth, url, note: 'DOM vivo da aba', links: links(doc, url)});
+      trace.push({depth, url, note: 'live DOM of the tab', links: links(doc, url)});
     }
     if (depth >= 3) return null;
     for (const c of links(doc, url)) { const b = await walk(c, depth + 1, null); if (b) return b; }
@@ -91,12 +91,12 @@ def summarize_trace(trace: list[dict]) -> str:
     out = []
     for t in trace:
         if t.get("error"):
-            out.append(f"d{t['depth']} ERRO {t['error'][:60]}")
+            out.append(f"d{t['depth']} ERROR {t['error'][:60]}")
         elif "status" in t:
             out.append(f"d{t['depth']} {t['status']} {(t.get('ctype') or '')[:24]} {t.get('bytes')}B{' PDF' if t.get('pdf') else ''}")
         else:
-            out.append(f"d{t['depth']} DOM com {len(t.get('links', []))} link(s) de PDF")
-    return "; ".join(out) or "nenhuma tentativa (nenhum link de PDF na página)"
+            out.append(f"d{t['depth']} DOM with {len(t.get('links', []))} PDF link(s)")
+    return "; ".join(out) or "no attempt (no PDF link on the page)"
 
 
 class BrowserAgent:
@@ -107,10 +107,10 @@ class BrowserAgent:
         self.vision = os.environ.get("BROWSER_VISION", "") == "1"
         self.base = os.environ.get("LLM_BASE_URL", "http://localhost:11435/v1")
         self.max_steps = max_steps
-        self.min_interval = min_interval  # reservado: browser-use controla o ritmo dos passos
+        self.min_interval = min_interval  # reserved: browser-use controls the step pace
 
     def _ensure(self) -> None:
-        """Sobe o Chromium se não houver um respondendo (no início e antes de cada artigo: ele pode cair no meio da etapa)."""
+        """Starts Chromium if there is none responding (at the start and before each article: it may crash in the middle of the step)."""
         if names.getenv("NO_AUTOSTART") == "1":
             return
         try:
@@ -120,7 +120,7 @@ class BrowserAgent:
         except Exception as e:  # noqa: BLE001
             obs.error("fetch.autostart", e, cdp=self.cdp)
 
-    # ---- diagnóstico ----
+    # ---- diagnostics ----
     def _snapshot(self, pg, name: str, extra: dict) -> str:
         files = dict(extra)
         try:
@@ -150,20 +150,20 @@ class BrowserAgent:
         return urls, text, str(hist)[:8000]
 
     def _download_in_tab(self, url: str) -> tuple[bytes | None, list[dict]]:
-        """fetch() dentro de uma aba da mesma origem: usa proxy, cookies e sessão do navegador."""
+        """fetch() inside a tab of the same origin: uses the browser's proxy, cookies and session."""
         host = re.match(r"https?://([^/]+)", url).group(1)
         with sync_playwright() as p:
             b = p.chromium.connect_over_cdp(self.cdp)
             pages = [pg for c in b.contexts for pg in c.pages]
             page = next((pg for pg in pages if host in pg.url), None)
             if page is None:
-                return None, [{"depth": 0, "url": url, "error": f"nenhuma aba aberta em {host}"}]
+                return None, [{"depth": 0, "url": url, "error": f"no open tab on {host}"}]
             res = page.evaluate(WALK_JS, url)
             return (base64.b64decode(res["data"]) if res["data"] else None), res["trace"]
 
-    # ---- caminho direto (sem LLM) ----
+    # ---- direct path (no LLM) ----
     def _resolve(self, ref: dict) -> str | None:
-        """DOI -> URL do editor, em Python (sem navegador); força https."""
+        """DOI -> publisher URL, in Python (no browser); forces https."""
         if ref.get("url"):
             return ref["url"]
         if not ref.get("doi"):
@@ -174,7 +174,7 @@ class BrowserAgent:
         return loc.replace("http://", "https://", 1) if loc else f"https://doi.org/{ref['doi']}"
 
     def _direct(self, url: str, wait_ms: int = 8000) -> tuple[bytes | None, dict]:
-        """Abre a página do editor numa aba e procura o PDF no DOM, sem LLM. Em falha, salva o estado da página."""
+        """Opens the publisher page in a tab and looks for the PDF in the DOM, without LLM. On failure, saves the page state."""
         info: dict = {"start_url": url}
         with sync_playwright() as p:
             b = p.chromium.connect_over_cdp(self.cdp)
@@ -188,7 +188,7 @@ class BrowserAgent:
                     obs.error("fetch.goto", e, url=url)
                 pg.wait_for_timeout(wait_ms)
                 info["final_url"], info["title"] = pg.url, pg.title()
-                res = pg.evaluate(WALK_JS, pg.url)  # na própria aba: proxy, cookies e DOM renderizado
+                res = pg.evaluate(WALK_JS, pg.url)  # in the tab itself: proxy, cookies and rendered DOM
                 info["trace"] = res["trace"]
                 data = base64.b64decode(res["data"]) if res["data"] else None
                 if data is None:
@@ -200,12 +200,12 @@ class BrowserAgent:
     def fetch(self, ref: dict, out_dir: Path) -> dict:
         start = self._resolve(ref)
         if not start:
-            return {"status": "error", "source": "browser", "error": "sem url/doi"}
+            return {"status": "error", "source": "browser", "error": "no url/doi"}
         out_dir.mkdir(parents=True, exist_ok=True)
         name = re.sub(r"[^\w.-]+", "_", ref.get("doi") or start)[:120] + ".pdf"
         path = out_dir / name
         why: list[str] = []
-        # 1) caminho rápido e determinístico (sem LLM)
+        # 1) fast and deterministic path (no LLM)
         try:
             self._ensure()
             try:
@@ -213,21 +213,21 @@ class BrowserAgent:
             except Exception as e:  # noqa: BLE001
                 if not _browser_gone(e):
                     raise
-                obs.error("fetch.browser_gone", e, ref=ref, cdp=self.cdp)  # caiu durante o artigo: reabre e tenta uma vez
+                obs.error("fetch.browser_gone", e, ref=ref, cdp=self.cdp)  # crashed during the article: reopens and tries once
                 self._ensure()
                 data, info = self._direct(start)
             obs.event("fetch_direct", ref=ref, ok=bool(data), **{k: v for k, v in info.items() if k != "trace"},
                       trace=summarize_trace(info.get("trace", [])))
-            why.append(f"direto: {info.get('goto_error') or summarize_trace(info.get('trace', []))}"
+            why.append(f"direct: {info.get('goto_error') or summarize_trace(info.get('trace', []))}"
                        + (f" [artefatos: {info['artifact']}]" if info.get("artifact") else ""))
         except Exception as e:  # noqa: BLE001
             data, info = None, {}
             obs.error("fetch.direct", e, ref=ref, cdp=self.cdp)
             unreachable = _browser_gone(e)
-            hint = f" (Chrome com CDP em {self.cdp} não respondeu? rode `litsynth doctor`)" if unreachable else ""
-            why.append(f"direto: {type(e).__name__}: {str(e)[:200]}{hint}")
-            if unreachable:  # o agente também precisa do Chrome: não adianta tentar
-                return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | agente não tentado (Chrome inacessível)"}
+            hint = f" (Chrome with CDP at {self.cdp} did not respond? run `litsynth doctor`)" if unreachable else ""
+            why.append(f"direct: {type(e).__name__}: {str(e)[:200]}{hint}")
+            if unreachable:  # the agent also needs Chrome: no use trying
+                return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | agent not tried (Chrome unreachable)"}
         if data:
             path.write_bytes(data)
             ok, msg = validate_pdf(path)
@@ -237,20 +237,20 @@ class BrowserAgent:
             head = path.read_bytes()[:600].decode("latin-1", "replace")
             path.unlink(missing_ok=True)
             art = obs.capture("fetch-invalid-pdf", {"validate.txt": msg, "head.txt": head, "ref.json": ref})
-            why.append(f"direto: PDF inválido ({msg}) [artefatos: {art}]")
-        if data is None and _captcha_site(info.get("final_url", "")):  # o agente gastaria minutos e não passa do captcha
-            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | site da editora exige captcha: baixe no seu "
-                    "navegador e coloque o PDF em inbox/"}
-        # 2) fallback: agente com LLM
+            why.append(f"direct: invalid PDF ({msg}) [artifacts: {art}]")
+        if data is None and _captcha_site(info.get("final_url", "")):  # the agent would spend minutes and not get past the captcha
+            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | publisher site requires a captcha: download it in your "
+                    "browser and put the PDF in inbox/"}
+        # 2) fallback: agent with LLM
         if not self.model:
-            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | agente: BROWSER_MODEL não configurado"}
+            return {"status": "pending", "source": "browser", "error": " | ".join(why) + " | agent: BROWSER_MODEL not configured"}
         try:
             urls, text, hist = asyncio.run(self._navigate(start, out_dir / ".agent"))
         except Exception as e:  # noqa: BLE001
             obs.error("fetch.agent", e, ref=ref, model=self.model)
             return {"status": "pending", "source": "browser", "error": " | ".join(why) + f" | agente falhou: {type(e).__name__}: {str(e)[:200]}"}
         obs.event("fetch_agent", ref=ref, urls=urls, final=text[:1500])
-        last = "nenhuma URL de PDF encontrada pelo agente"
+        last = "no PDF URL found by the agent"
         for u in urls[:5]:
             try:
                 data, trace = self._download_in_tab(u)
@@ -267,7 +267,7 @@ class BrowserAgent:
                 return {"status": "ok", "source": "browser", "path": str(path), "url": u,
                         "sha256": hashlib.sha256(data).hexdigest(), "detail": msg}
             path.unlink(missing_ok=True)
-            last = f"{u}: inválido ({msg})"
+            last = f"{u}: invalid ({msg})"
         art = obs.capture("fetch-agent-fail", {"agent_final.txt": text, "agent_history.txt": hist, "urls.json": urls,
                                                "why.json": why, "ref.json": ref})
         return {"status": "pending", "source": "browser", "error": " | ".join(why) + f" | agente: {last} [artefatos: {art}]"}
