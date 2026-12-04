@@ -1,12 +1,46 @@
 # litsynth
 
-State-of-the-art research with hosted or local models, chosen per role.
-The user talks only to the **Advisor**; a Python orchestrator runs the **Candidate**
-and the **Reviewer** on top of deterministic tools. State lives in one SQLite database per topic.
+**Traceable and replicable literature reviews with AI models.**
 
-> The program's interface (prompts, menus, reports' interaction text) is currently in Portuguese. This documentation is in
-> English, and where it quotes something the program prints or accepts (for example `/study set anos`, `AVISO`, `FALHA`), it
-> quotes it literally.
+You say what you want to research; litsynth proposes a plan (questions, criteria, database queries), you approve it, and it
+searches Scopus, OpenAlex and arXiv, screens, downloads, classifies and writes the reports. Every step is recorded, so that each
+number can be traced to its articles and the study can be checked again later.
+
+![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
+
+![HTML report: tables, interactive charts and the citation graph of the included studies](docs/images/report.gif)
+
+<sub>Real screens of the program and of a report of a real study; in the terminal animation the plan and the result counts of that
+study are replayed, without calling the models.</sub>
+
+## Quick start
+
+On Linux, with `git` and `curl`:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh        # installs uv; then open a new terminal
+git clone https://github.com/tarsioonofrio/litsynth.git
+cd litsynth && uv tool install --editable .
+litsynth
+```
+
+**You do not need to read the rest before starting:** the first time, `litsynth` guides you step by step (AI model programs and
+logins, database keys, browser, search model), creates your project folder and opens the chat, which asks what you want to
+review. You need at least one subscription among Claude, ChatGPT and OpenCode Go; with all three, an independent model reviews the
+work. macOS was not tested, and it does not run on Windows as is.
+
+## Traceable and replicable
+
+- **Everything is recorded:** queries, database responses (with date and SHA-256), candidates, decisions with reasons and quotes,
+  every model call with prompt, answer, model and version, and each version of the reports.
+- **Numbers lead to articles:** counts in the reports are links to the studies behind them; quotes are checked by the code against
+  the text of the article.
+- **Replay:** `study replay` rebuilds the records, decisions and reports from what was saved, without querying databases or models,
+  and says what came out the same, different or not verifiable.
+- **Archive:** `study package` produces a zip with database, records, outputs and `SHA256SUMS`, to deposit with the paper.
+- **Limits, stated:** language models are not deterministic and databases change, so running a study again may give different
+  results (`study stability` measures how much). Without human verification, every report says so and does not present itself as a
+  systematic review.
 
 ## Installation
 
@@ -109,8 +143,8 @@ Check that `opencode --version` shows `2.x`.
 
 #### I do not have all three subscriptions
 
-You do not need to do anything: `litsynth init` (step 6) checks which programs are installed and logged in and distributes the
-roles among them (with Claude and Codex: Sonnet advises, Luna writes and Haiku reviews). Log in to at least one **before** step 5. To
+You do not need to do anything: the first run (step 5) checks which programs are installed and logged in and distributes the
+roles among them (with Claude and Codex: Sonnet advises, Luna writes and Haiku reviews). At least one is needed. To
 change it later, edit `litsynth.toml`. The format is `provider:model[@effort]`, with providers `claude`, `codex` and `opencode`.
 With only Claude, for example, it looks like this:
 
@@ -175,7 +209,7 @@ Details: [API authentication](https://dev.elsevier.com/tecdoc_api_authentication
 
 #### Where to put them
 
-Run `litsynth setup` (step 5) and paste each key when it asks. To do it by hand, edit `~/.config/litsynth/env`
+The first run (step 5) asks for each key; later, `litsynth setup` does it again. To do it by hand, edit `~/.config/litsynth/env`
 (permission 600), one per line:
 
 ```bash
@@ -190,26 +224,27 @@ Reopen `litsynth` after changing the file.
 > over the steps above, ask them to run `litsynth setup` in their own terminal, and check the result only with `litsynth doctor`,
 > which does not show values. A missing key does not block the installation: say what stops working.
 
-### 5. Prepare the machine
+### 5. First run: guided preparation
 
 ```bash
-litsynth setup
+litsynth
 ```
 
-The command asks for the keys (they **do not appear on screen**; Enter skips any you do not have), saves them to
-`~/.config/litsynth/env` with permission 600, checks the model logins, offers to install the browser and download the
-embedding model and, inside a project, runs the diagnostics. It can be repeated: what already exists is kept. Run it **in a
-terminal of your own**.
+The first time on a machine, it guides you through five steps: AI model programs (shows the official install command and offers
+to open the login), database keys (they **do not appear on screen**; Enter skips; saved to `~/.config/litsynth/env` with
+permission 600), browser, embedding model and, finally, the project folder. If you stop in the middle, it is offered again the
+next time. `litsynth setup` repeats the preparation whenever you want; what already exists is kept. Run it **in a terminal of your
+own**.
 
 The keys are the ones from step 4. Outside the institution's network, with no proxy or VPN, Scopus may deny abstracts and many
 publisher PDFs will not download (you can download them by hand).
 
 > **Home on a network disk (NFS):** add a local folder for the model to `~/.config/litsynth/env`,
-> `LITSYNTH_MODELS=/local/path/litsynth-models`, before running `setup`.
+> `LITSYNTH_MODELS=/local/path/litsynth-models`, before the first run.
 
-### 6. Create a project and check
+### 6. Create other projects and check
 
-A project is a folder per review topic:
+A project is a folder per review topic. Running `litsynth` in a new folder offers to create one; by hand:
 
 ```bash
 mkdir -p ~/reviews/pilot && cd ~/reviews/pilot
@@ -217,20 +252,20 @@ litsynth init            # detects the logged-in programs and chooses the models
 litsynth doctor --deep
 ```
 
-Each line with `AVISO` (warning) or `FALHA` (failure) is followed by `->` with what to do.
+Each line with `WARN` or `FAIL` is followed by `->` with what to do.
 
 `doctor --deep` makes a real call to each model, downloads the embedding model (a few minutes the first time) and queries
 Scopus and Semantic Scholar. How to read it:
 
 | Line | Must be `OK`? |
 |---|---|
-| `modelo advisor / candidate / reviewer` and `(chamada real)` (real call) | yes |
-| `navegador instalado` (browser installed) | yes, to download publisher PDFs |
+| `model advisor / candidate / reviewer` and `(real call)` | yes |
+| `browser installed` | yes, to download publisher PDFs |
 | `embeddings` | yes |
-| `banco`, `projeto`, `disco` (database, project, disk) | yes |
-| `broker de modelos`, `modelo browser` (model broker, browser model) | no, if you do not use a local model |
+| `database`, `project`, `disk` | yes |
+| `model broker`, `model browser` | no, if you do not use a local model |
 | `Chrome (CDP)` | no: the browser starts by itself when needed |
-| `env ...`, `proxy institucional`, real queries | only for what you configured in steps 4 and 5 |
+| `env ...`, `institution proxy`, real queries | only for what you configured in steps 4 and 5 |
 
 ### 7. First use
 
@@ -239,8 +274,7 @@ cd ~/reviews/pilot
 litsynth
 ```
 
-In a new project the research starts right away (it is the same as typing `/auto` in the chat); in a folder without a project,
-the command offers to create one. The program asks what you want to research in a single text and extracts what it can: how to
+In a new project the research starts right away (it is the same as typing `/auto` in the chat). The program asks what you want to research in a single text and extracts what it can: how to
 obtain the articles (databases, snowballing or both), how to analyze them (mapping, systematic review or both), period,
 exclusions, seeds and search string (yours is used as written; only the syntax is converted for each database). It shows the
 plan and, after your `a`, does the rest by itself until the report. `Ctrl+C` pauses; `/auto` resumes.
@@ -254,8 +288,8 @@ there is the manual flow (`/plan`, `/approve`, `/run`), described in [Usage](#us
 
 It serves to find where installation or use gets stuck, before a real review. About 30 to 60 minutes.
 
-1. `litsynth init` in a new folder and `litsynth chat`; type `/auto`.
-2. Choose **mapping only** (`1`) and a question you know well.
+1. Run `litsynth` in a new folder.
+2. Write a question you know well and ask for **mapping only**.
 3. On the plan screen, press `t` (**trial run**: few results per query) and check the estimated size of the work.
 4. Approve and go on to the report, checking the samples for real.
 5. Write down and send to whoever maintains the tool: `litsynth --version`; where you stopped or got confused; how long it took;
@@ -289,11 +323,11 @@ Projects (`~/reviews`) and credentials (`~/.config/litsynth`) remain. The embedd
 | Symptom | What to do |
 |---|---|
 | `Permission denied (publickey)` on `git clone` | set up the SSH key on GitHub and confirm access to the repository |
-| `CLI não encontrado` in `doctor` | open a new terminal; if it is installed outside the `PATH`, set `LITSYNTH_CLAUDE_BIN`, `LITSYNTH_CODEX_BIN` or `LITSYNTH_OPENCODE_BIN` in the credentials file |
-| `chamada real` (real call) fails | log in to that program again and check that the subscription includes the model |
+| `CLI not found` in `doctor` | open a new terminal; if it is installed outside the `PATH`, set `LITSYNTH_CLAUDE_BIN`, `LITSYNTH_CODEX_BIN` or `LITSYNTH_OPENCODE_BIN` in the credentials file |
+| `(real call)` fails | log in to that program again and check that the subscription includes the model |
 | Scopus search refused (401/403) | check the key; abstracts require institutional access |
 | PDFs that do not download | download in your browser, save as `<number>.pdf` in the project's `inbox/` and run `/auto` |
-| `Chromium/Chrome não encontrado` | run `litsynth setup` again (or see [Details](#details-browser-and-credentials-by-hand)) |
+| `Chromium/Chrome not found` | run `litsynth setup` again (or see [Details](#details-browser-and-credentials-by-hand)) |
 | embeddings fail to download | check network and space; the folder can be changed with `LITSYNTH_MODELS` |
 
 **Asking for help:** in the project folder, run `litsynth debug` and send the file generated in `debug/`. It gathers the
@@ -335,7 +369,7 @@ You are installing litsynth for a person. Follow the steps above, in order. Thes
 **Limits**
 - **Secrets:** never ask for keys or passwords in the chat, do not read them, do not display them and do not copy them from
   another user or machine.
-- **`litsynth setup`** asks questions and receives keys: ask the person to run it in their own terminal. Do not run it yourself.
+- **`litsynth setup`** (and the first run of `litsynth`) asks questions and receives keys: ask the person to run it in their own terminal. Do not run it yourself.
 - **Logins** (`claude auth login`, `codex login`, OpenCode's `/connect`) are interactive and done by the person. Show the command
   and wait.
 - **Installers** `curl | bash` and any command with `sudo`: explain what it does and ask for authorization before running it.
@@ -354,12 +388,12 @@ You are installing litsynth for a person. Follow the steps above, in order. Thes
 | 5 | `stat -c %a ~/.config/litsynth/env` and `ls ~/.cache/ms-playwright` | `600` and a `chromium-*` folder (or the one in `PLAYWRIGHT_BROWSERS_PATH`) |
 | 6 | `litsynth doctor --deep` in the project folder | the required lines of step 6 are `OK` |
 
-`doctor` exits with code 1 if there is any `FALHA`; read the lines. `--deep` uses one call on each subscription: warn before and
+`doctor` exits with code 1 if there is any `FAIL`; read the lines. `--deep` uses one call on each subscription: warn before and
 do not repeat without reason.
 
 **If something fails:** read the message, check "Common problems", try the indicated fix and verify again. If it persists, run
 `litsynth debug` in the project folder and give the person the file path, with a summary of what you tried. Do not work around
-checks and do not declare the installation done with required lines in `FALHA`.
+checks and do not declare the installation done with required lines in `FAIL`.
 
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
@@ -511,45 +545,44 @@ database: if interrupted, run `/run synthesize` again and it continues.
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
 **As an automatic research:** you say what you want to research and what to consider, confirm the plan and receive the report.
-The plan appears summarized (in Portuguese): start (`a`), see the details (`d`), try it with a few articles (`t`) or **write what
+The plan appears summarized: start (`a`), see the details (`d`), try it with a few articles (`t`) or **write what
 you want to change**. After that the program decides by itself (including search fixes, recorded in the history) and only stops
 if there is no safe way out.
 
 The report will say that there was **no human verification**: it serves to explore a topic, not as a publishable systematic
 review. For that, press `c` on the plan: the program starts asking for sample checks and approvals. The steps are numbered, and
-`/help` shows only the essentials (`/help tudo` brings the manual flow).
+`/help` shows only the essentials (`/help all` brings the manual flow).
 
 **Automatic mode.** `/auto` in the chat (or `litsynth auto`) asks for the question and the methods, and runs the steps in
-sequence. With checking turned on (`c`), it asks for approvals, samples in the terminal itself (one item at a time: `s`, `n` or
+sequence. With checking turned on (`c`), it asks for approvals, samples in the terminal itself (one item at a time: `y`, `n` or
 `p`) and an Enter before long steps. `Ctrl+C` pauses; calling it again resumes. Each study (`/auto NAME`) has its own protocol
 and writes to `outputs/<study>/`; PDFs and database are the project's.
 
 **Changing the configuration** of a study, without editing files: `/study set FIELD VALUE` changes any field of
-`protocol.json` and `facets.json`; `/study set` alone shows the current fields and values. List items count from 1 (field names
-are the program's Portuguese ones):
+`protocol.json` and `facets.json`; `/study set` alone shows the current fields and values. List items count from 1:
 
 ```
-/study set anos 2024-2026                 (or 2024, or todos)
-/study set metodos review,mapping
-/study set volume 100                     (also detalhe and selecao)
-/study set inclusao.2 The study reports measured results.
-/study set exclusao.+ The study is a poster.
-/study set exclusao.3 -                   (removes the item)
-/study set consultas.1.query TITLE-ABS-KEY("transformer" AND "accelerator")
-/study set facetas.1.categories.+ Chiplet
+/study set years 2024-2026                (or 2024, or all)
+/study set methods review,mapping
+/study set checkpoint 100                 (also deep_limit and selection_limit)
+/study set inclusion.2 The study reports measured results.
+/study set exclusion.+ The study is a poster.
+/study set exclusion.3 -                  (removes the item)
+/study set queries.1.query TITLE-ABS-KEY("transformer" AND "accelerator")
+/study set facets.1.categories.+ Chiplet
 ```
 
 The program validates before saving; with the protocol (or the facets) already approved, each change becomes a version, with the
 reason in the history (`--reason "..."` adds yours). It warns when the change redoes screening, assessment or reports. You can
 ask the Advisor in words ("add the mapping"): it proposes the command, the program shows the before and after and only executes
-if you answer `s` (yes). `litsynth.toml` and `.env` are not changed by this path.
+if you answer `y` (yes). `litsynth.toml` and `.env` are not changed by this path.
 
 **Changing a criterion discards the screening.** The question, research questions, inclusion and exclusion criteria define the
 screening. Changing any of them throws away the title and full-text decisions already made. Every way of saving the protocol
 (`/study set`, plan approval, an adjustment in plain words) warns about this first and says how many decisions would be lost; plan
-approval requires typing `refazer` (redo) to go ahead, and `r` (or `study revert`) goes back to the last approved version. To
-narrow the period use the `anos` field, not the text of the inclusion criteria; to change how the mapping reads, use `alcance` and
-`leitura`.
+approval requires typing `redo` to go ahead, and `r` (or `study revert`) goes back to the last approved version. To
+narrow the period use the `years` field, not the text of the inclusion criteria; to change how the mapping reads, use `scope` and
+`reading`.
 
 **Switching models** in the middle of a study (in `litsynth.toml`) is recorded: the next time `/auto` asks for the reason, and the
 change appears in the reports' limitations.
@@ -559,13 +592,13 @@ You write what matters most (e.g. `language models; results measured on hardware
 questions). The Candidate scores from 0 to 2 by title and abstract; the Reviewer scores a sample of 30 to measure agreement. The
 code sorts: 70% adherence and 30% metadata (citations compared within the same year, published or preprint, in how many queries it
 appeared), reserving slots per question and per year. The Advisor recommends how many to keep, and you decide: a number, `+12`
-forces entry, `-7` exit, `peso 0.8` changes the weight, `0` undoes, `a` approves. None of this repeats the scores. The full list
+forces entry, `-7` exit, `weight 0.8` changes the weight, `0` undoes, `a` approves. None of this repeats the scores. The full list
 is in `outputs/<study>/selection.html` (and `.csv`). Whoever is excluded at full-text reading or has no PDF opens a slot for the
 next one. The rest appear as **not prioritized** (they are not excluded), and the report states the rule and that the review is
 not exhaustive. An abstract may promise more than the article: check the list just below the cut.
 
 **When there are many articles** (more than 200), `/auto` stops before the expensive steps, even in autonomous mode. It shows how
-many are left, how many remain from each year and the model calls still missing. You go on (`s`), keep the most important (`m`),
+many are left, how many remain from each year and the model calls still missing. You go on (`y`), keep the most important (`m`),
 cut by year (`a`, reuses what was already done) or write a narrower criterion (redoes screening). The cut becomes a new version
 of the protocol and the report declares it as a change made after seeing the results. The limit is `checkpoint` in
 `protocol.json` (0 turns it off).
@@ -588,7 +621,7 @@ ones that are missing go to `missing_pdfs.csv` so you can download them by hand 
 To redo or control a specific step there is `litsynth study` (or `/study`), described next.
 
 **Common base**
-1. `study new --methods review,mapeamento,snowballing "question"`: the Advisor proposes `protocol.json` (questions, PICOC, criteria,
+1. `study new --methods review,mapping,snowballing "question"`: the Advisor proposes `protocol.json` (questions, PICOC, criteria,
    one Boolean query per database; for the review, a quality checklist and extraction form). Edit, `study count` (pilot) and
    `study approve`; changing it later requires `--reason`.
 2. `study search` downloads **all** results, with the queries as approved; above `max_per_query` the query is refused, not
@@ -610,7 +643,7 @@ stays pending.
 the source generated by the program). Copy the `.html` to another computer or print it to PDF from the browser.
 
 **To read:** `/open` in the chat (or `litsynth open`) opens the study report in the browser, first redoing any outdated HTML;
-`/open mapeamento`, `/open grafo`, `/open revisao` etc. open the others. Without a local display (SSH), it shows the file path;
+`/open mapping`, `/open graph`, `/open review` etc. open the others. Without a local display (SSH), it shows the file path;
 to read on another computer, copy the whole `outputs/<study>` folder, and the links between the reports keep working.
 
 **In the browser:**
@@ -733,7 +766,7 @@ preprint x publication) and DOI. Statuses: `verified` (found in ≥1 source with
 differs) or `unverified` (not found). Network/limit errors (e.g. Semantic Scholar's 429 without a key) are recorded as errors and
 do not count as verification; set `SEMANTIC_SCHOLAR_API_KEY` to avoid the limit. It only fills in empty DOI/venue/year when the
 title matches almost exactly; it never overwrites. The result goes to the `refcheck` table, `outputs/refcheck.csv`, the
-`ref_status` column of `candidates.csv`, the `note` field of `references.bib` and the "Verificação das referências" section of
+`ref_status` column of `candidates.csv`, the `note` field of `references.bib` and the "Reference verification" section of
 `report.md` (with the citation count from each source). This checks that the reference exists and the metadata match; it does not
 check whether the article's content supports the claim.
 
@@ -769,7 +802,7 @@ confirmation), `/outline`, `/status`, `/open [report]`, `/clear`, `/help`, `/qui
 **Overview and decision:** after the search, the screening of the databases, the snowballing and the mapping, `/auto` shows the
 result and asks where to go next: Enter continues, `a` opens the report, `p` pauses, or you write what you want to change
 (queries, years, criteria, methods) and the Advisor adjusts the protocol for you to approve. The overview
-(`landscape-base.html` and `landscape-snowball.html`; `/study explore` redoes it, `/open panorama` opens it) covers everything
+(`landscape-base.html` and `landscape-snowball.html`; `/study explore` redoes it, `/open landscape` opens it) covers everything
 each part returned, not only the included ones: years, what the selection did, an interactive map of topics, keywords and terms
 per year, venues, document types, authors, institutions, countries, co-author pairs, most cited, the citation network and a CSV.
 The **citation network** covers the whole set: a spiral graph with the most cited at the center (control of the minimum number of
@@ -789,22 +822,22 @@ ones that remain preprints. With `--merge`, it merges those that are the same ar
 same DOI): the record with more recorded work stays, which receives the other's identifiers and searches; the other leaves the
 studies, but is not deleted.
 
-**Scope of the mapping:** by default it covers the same articles as the analysis. With `/study set alcance todos`, it covers all
+**Scope of the mapping:** by default it covers the same articles as the analysis. With `/study set scope all`, it covers all
 the eligible ones, without the priority-selection cut, plus those accepted by title and abstract that have no full-text decision
-(no PDF or not read); the report says how many there are. With `/study set leitura resumo`, it classifies only by title and
-abstract (much cheaper); with `leitura trechos`, it sends the model the title, the abstract and only the passages of the text
+(no PDF or not read); the report says how many there are. With `/study set reading abstract`, it classifies only by title and
+abstract (much cheaper); with `reading excerpts`, it sends the model the title, the abstract and only the passages of the text
 most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a test it
-found again 78% of the full-text categories, against 89% for the repeated full text); the default, `texto`, uses the full text
+found again 78% of the full-text categories, against 89% for the repeated full text); the default, `fulltext`, uses the full text
 when there is one. Before starting the mapping, `/auto` asks which reading to use and shows the consumption of each. The readings
 are stored separately, and switching modes erases none. `study mapcheck [N]` classifies by abstract articles already classified
-by the text and measures, per facet, how much they agree (`mapping-reading.html`, `/open comparacao`); run it before deciding on
+by the text and measures, per facet, how much they agree (`mapping-reading.html`, `/open comparison`); run it before deciding on
 reading by abstract. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic Scholar
 and OpenAlex), without spending Scopus quota.
 
 **Questions about the articles:** `/ask <question>` (or `litsynth ask "..."`) answers with the text of the articles included in
 the study. The Advisor receives only the question and the protocol summary and proposes the search terms; the code finds the
 passages by embeddings; the Candidate answers only with them, with one literal quote per claim; and the code checks whether each
-quote is in the passage (one that is not appears as `NÃO CONFERIDO`, not checked). Paragraphs of the review and the mapping appear
+quote is in the passage (one that is not appears as `NOT CHECKED`). Paragraphs of the review and the mapping appear
 separately, as generated text, and articles outside the answer whose abstract resembles the question are listed with the reason
 (excluded, not prioritized...). `--check` asks the Reviewer to check whether the quotes support the claims; `--new` forgets the
 previous two questions; `--study NAME` chooses the study. The first question indexes the abstracts and the articles that are

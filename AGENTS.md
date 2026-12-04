@@ -1,6 +1,9 @@
 # litsynth — rules
 
-- Final answers in Portuguese (the user-facing interface is in Portuguese); literature search mainly in English. Documentation (README, CHANGELOG, `docs/`, this file) is in English.
+- Everything in the repository is in English: interface, reports, prompts, code, tests and documentation (user decision, 03/12/2026).
+  Portuguese command words are still accepted, and the Advisor answers in the language the person writes in. Literature search mainly in English.
+- Product words to keep visible (README, GitHub, promotion): **traceable** and **replicable** (user request, 03/12/2026); state the limit
+  (models are not deterministic; `study replay` redoes from the record).
 - Never invent a title, author, DOI, arXiv ID, venue, URL, metric, page or quotation.
 - Summaries and abstracts are discovery material, not evidence for technical claims.
 - Distinguish fact, authors' claim, experimental result and own inference.
@@ -34,7 +37,7 @@
   input with `obs.capture(name, {file: content})`; error messages returned to the user must point to the artifact.
 - Never write secrets to logs, artifacts or messages: `obs.event/capture/error` redact automatically, but do not print sensitive variables on your own.
 
-## Code state (updated 2026-11-27)
+## Code state (updated 2026-12-04)
 - Roles (`[models]`, format `provider:model[@effort]`; no prefix = local broker): Advisor `claude:sonnet`, Candidate
   `opencode:opencode-go/deepseek-v4.1-flash`, Reviewer `codex:gpt-6-luna@high`. Browser only local; embeddings by default
   `builtin:bge-m3-int8` (FastEmbed on the CPU, `embed_builtin.py`; user decision), with server or hosted by configuration. Old projects keep the models in their own toml.
@@ -133,11 +136,11 @@
 
 - PDF download (user request, 02/12/2026; `commands.fetch_included`): each failure costs minutes (anti-robot, timeout), so whatever already
   has a row in `pdfs` is not repeated without `--force`; 5 failures in a row from a DOI prefix close the publisher for the round; the missing ones
-  go to `pdfs_faltando.csv`. `/auto` only has questions at the stops: during download, Ctrl+C pauses (the state is saved per article).
+  go to `missing_pdfs.csv`. `/auto` only has questions at the stops: during download, Ctrl+C pauses (the state is saved per article).
 
 - Avoid redoing stages (user request, 03/12/2026): `edit.lost_decisions` counts the decisions that a criteria change discards
   (hash of question, research questions, inclusion, exclusion). Every door that saves the protocol (`/study set`, plan approval,
-  plain-words adjustment) must warn first; `Guide.approve` requires "refazer" and offers `r`/`study revert`. Year through the field
+  plain-words adjustment) must warn first; `Guide.approve` requires "redo" and offers `r`/`study revert`. Year through the field
   `anos`, never through the inclusion text.
 
 ## Git and machines

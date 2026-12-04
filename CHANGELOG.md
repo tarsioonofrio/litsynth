@@ -4,6 +4,12 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- **The whole program is now in English** (screen, reports, prompts, files and result messages). The Portuguese words you already
+  typed (`anos`, `alcance`, `leitura`, `refazer`, `s`/`n`...) are still accepted, and the Advisor answers in the language you write
+  in. Some names changed: `missing_pdfs.csv`, `WARN`/`FAIL` in `doctor`, `weight 0.8` in the priority selection. `study replay` of
+  studies made before this version may show some items as different or not verifiable, because texts and prompts changed.
+- Plain `litsynth` guides the first run step by step (model programs and logins, database keys, browser, search model, project).
+- README with a quick start, animations of the terminal and of a report, and what is traceable and replicable.
 - arXiv: 3 s interval also between processes, retry with a wait when it refuses (403/429/503), and `ARXIV_CONTACT` in the User-Agent.
 - `/auto` no longer drops a database because of an access or quota error: it pauses without changing the protocol.
 - The Advisor now sees the output of the diagnostic commands you ran (`/doctor`, `/status`, `/show`, `/study show|quota|count|resolve|select|set`...), without secrets and limited to 8 thousand characters.
