@@ -1,4 +1,4 @@
-"""Busca completa nas bases (consultas enviadas exatamente como aprovadas) e resumos dos candidatos."""
+"""Full search in the databases (queries sent exactly as approved) and abstracts of the candidates."""
 import re
 import time
 
@@ -16,16 +16,16 @@ UA = {"User-Agent": "litsynth/0.1"}
 
 class TooMany(RuntimeError):
     def __init__(self, total: int):
-        super().__init__(f"{total} resultados, acima do limite do protocolo")
+        super().__init__(f"{total} results, above the protocol limit")
         self.total = total
 
 
-# ---------------------------------------------------------------- uma página por base: (itens, total, próxima posição)
+# ---------------------------------------------------------------- one page per database: (items, total, next position)
 
 def _scopus(query: str, pos):
     r = scopus.request({"query": query, "view": "COMPLETE", "count": 25, "cursor": pos or "*"})
     if r.status_code in (401, 403):
-        raise RuntimeError("Scopus: sem acesso à visão COMPLETE (resumos); confira a chave e o proxy institucional")
+        raise RuntimeError("Scopus: no access to the COMPLETE view (abstracts); check the key and the institutional proxy")
     r.raise_for_status()
     res = r.json()["search-results"]
     entries = [e for e in res.get("entry", []) if "error" not in e]
@@ -45,14 +45,14 @@ def _openalex(query: str, pos):
 
 def _arxiv(query: str, pos):
     start = pos or 0
-    for attempt in range(4):  # a API às vezes devolve uma página vazia no meio dos resultados
+    for attempt in range(4):  # the API sometimes returns an empty page in the middle of the results
         if attempt and not record.replay_now():
             time.sleep(3.0 * attempt)
         r = arxiv.get(ARXIV, {"search_query": query, "start": start, "max_results": 200, "sortBy": "submittedDate"}, timeout=90)
         r.raise_for_status()
         m = re.search(r"totalResults[^>]*>(\d+)<", r.text)
         if not m:
-            raise RuntimeError("arXiv: resposta sem totalResults")
+            raise RuntimeError("arXiv: response without totalResults")
         total, items = int(m.group(1)), arxiv.parse(r.text)
         if items or start >= total:
             break
@@ -64,12 +64,12 @@ PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv}
 
 
 def count(q: Query) -> int:
-    """Total de resultados da consulta (uma chamada)."""
+    """Total results of the query (one call)."""
     return PAGES[q.source](q.query, None)[1]
 
 
 def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0) -> tuple[list[dict], int]:
-    """Todos os resultados; `TooMany` em vez de cortar em silêncio. No piloto, só os primeiros `pilot` (declarado no relatório)."""
+    """All results; `TooMany` instead of cutting silently. In pilot mode, only the first `pilot` (declared in the report)."""
     key = {"full": q.query} | ({"pilot": pilot} if pilot else {})
     hit = cache_get(cache_dir, f"{q.source}-full", key, ttl_days)
     if hit is not None:
@@ -92,7 +92,7 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
 
 
 def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: list | None = None) -> dict:
-    """`failures` (se dado) recebe um registro por consulta que não terminou: fonte, consulta, tipo, total e mensagem."""
+    """`failures` (if given) receives one record per query that did not finish: source, query, type, total and message."""
     failures = [] if failures is None else failures
     done = failed = 0
     for q in p.queries:
@@ -105,13 +105,13 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
                 items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
         except TooMany as e:
             failed += 1
-            say(f"  {q.source}: {e.total} resultados > {p.max_per_query}; refine a consulta ou aumente max_per_query: {q.query}")
+            say(f"  {q.source}: {e.total} results > {p.max_per_query}; refine the query or increase max_per_query: {q.query}")
             failures.append({"source": q.source, "query": q.query, "kind": "too_many", "total": e.total, "message": str(e)})
             continue
         except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
             failed += 1
             obs.error("study.search", e, source=q.source, query=q.query)
-            say(f"  {q.source}: ERRO {type(e).__name__}: {str(e)[:200]}")
+            say(f"  {q.source}: ERROR {type(e).__name__}: {str(e)[:200]}")
             failures.append({"source": q.source, "query": q.query, "kind": classify(e), "message": f"{type(e).__name__}: {e}"[:600]})
             continue
         ids: list[int] = []
@@ -126,12 +126,12 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
         say(f"  {q.source}: {len(items)}/{total} resultados, {new} novos{'' if complete else ' (INCOMPLETA: rode de novo)'}")
         if not complete:
             failures.append({"source": q.source, "query": q.query, "kind": "incomplete", "total": total,
-                             "message": f"{len(items)} de {total}"})
+                             "message": f"{len(items)} of {total}"})
     return {"consultas_completas": done, "com_problema": failed}
 
 
 def runs(con, study: str, p: Protocol) -> list:
-    """Última execução completa de cada consulta do protocolo atual."""
+    """Last complete run of each query of the current protocol."""
     out = []
     for q in p.queries:
         r = con.execute("SELECT * FROM query_runs WHERE study=? AND source=? AND query=? AND complete=1 AND pilot=? "
@@ -142,13 +142,13 @@ def runs(con, study: str, p: Protocol) -> list:
 
 
 def records(con, study: str, p: Protocol) -> list:
-    """Candidatos únicos do estudo: consultas do protocolo atual e snowballing. `batch` = iteração em que surgiu (0 = bases)."""
+    """Unique candidates of the study: queries of the current protocol and snowballing. `batch` = iteration in which it appeared (0 = databases)."""
     batch: dict[int, int] = {}
     ids = [r["id"] for r in runs(con, study, p)]
     if ids:
         marks = ",".join("?" * len(ids))
         batch = {r[0]: 0 for r in con.execute(f"SELECT candidate_id FROM hits WHERE run_id IN ({marks})", ids)}
-    # snowballing: tudo; nos outros métodos: só os artigos citados pelo usuário (conjunto inicial)
+    # snowballing: everything; in the other methods: only the articles cited by the user (initial set)
     only = "" if "snowballing" in p.methods else " AND s.direction='start'"
     for r in con.execute("SELECT l.candidate_id, min(s.iteration) FROM snow_links l JOIN snow_runs s ON s.id=l.run_id "
                          f"WHERE s.study=?{only} GROUP BY l.candidate_id", (study,)):
@@ -163,7 +163,7 @@ def known_found(con, study: str, p: Protocol) -> list[tuple[str, bool]]:
     dois = {norm_doi(r["doi"]) for r in rows if r["doi"]}
     titles = {norm_title(r["title"]) for r in rows}
     arxiv = {(r["arxiv_id"] or "").split("v")[0] for r in rows}
-    # "achado pela busca" conta só o que veio das consultas (rodada 0 das bases), não o que o próprio usuário informou
+    # "found by the search" counts only what came from the queries (database round 0), not what the user informed
     return [(k, arxiv_ref(k) in arxiv if arxiv_ref(k) else norm_doi(k) in dois or norm_title(k) in titles) for k in p.known_papers]
 
 
@@ -191,7 +191,7 @@ ABSTRACT_SOURCES = (("scopus", _by_scopus, 25), ("semanticscholar", _by_s2, 500)
 
 
 def fill_abstracts(con, rows: list, say=print) -> dict:
-    """Completa por DOI os resumos que faltam, fonte por fonte; o que sobrar fica vazio (e é informado)."""
+    """Fills in the missing abstracts by DOI, source by source; what remains stays empty (and is reported)."""
     missing = {norm_doi(r["doi"]): r["id"] for r in rows
                if not (r["abstract"] or "").strip() and r["doi"] and not re.search(r'["|,()\s]', r["doi"])}
     got: dict[str, int] = {}
@@ -203,14 +203,14 @@ def fill_abstracts(con, rows: list, say=print) -> dict:
                 found = fn(part)
             except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
                 obs.error("study.abstracts", e, source=name, n=len(part))
-                say(f"  resumos ({name}): ERRO {type(e).__name__}: {str(e)[:160]}")
+                say(f"  abstracts ({name}): ERROR {type(e).__name__}: {str(e)[:160]}")
                 break
             for doi, text in found.items():
                 if text and doi in missing:
                     con.execute("UPDATE candidates SET abstract=? WHERE id=?", (text, missing.pop(doi)))
                     got[name] = got.get(name, 0) + 1
             con.commit()
-        say(f"  resumos via {name}: {got.get(name, 0)}; ainda sem: {len(missing)}")
+        say(f"  abstracts via {name}: {got.get(name, 0)}; still without: {len(missing)}")
     ids = [r["id"] for r in rows]
     left = sum(not (con.execute("SELECT abstract FROM candidates WHERE id=?", (i,)).fetchone()[0] or "").strip() for i in ids)
     return {"obtidos": got, "sem_resumo": left, "total": len(ids)}

@@ -1,4 +1,4 @@
-"""Gráficos em SVG desenhados pelo código a partir das contagens (sem dependência de biblioteca de gráficos)."""
+"""SVG charts drawn by the code from the counts (no dependency on a charting library)."""
 import math
 import textwrap
 from html import escape
@@ -17,7 +17,7 @@ def _text(x, y, s, anchor="start", extra="") -> str:
 
 
 def bars(title: str, data: list[tuple[str, int]]) -> str:
-    """Barras horizontais: (rótulo, contagem)."""
+    """Horizontal bars: (label, count)."""
     left, width, row = 230, 640, 26
     top = max([v for _, v in data] + [1])
     body = [_text(10, 20, title, extra=' font-weight="bold"')]
@@ -30,7 +30,7 @@ def bars(title: str, data: list[tuple[str, int]]) -> str:
 
 
 def bubbles(title: str, rows: list[str], cols: list[str], counts: dict[tuple[str, str], int]) -> str:
-    """Gráfico de bolhas (linhas x colunas); a área da bolha é proporcional à contagem. Célula vazia fica vazia."""
+    """Bubble chart (rows x columns); the bubble area is proportional to the count. An empty cell stays empty."""
     left, cw, rh, top = 230, 96, 52, 40
     height = top + rh * len(rows) + 70
     width = left + cw * len(cols) + 30
@@ -55,7 +55,7 @@ def bubbles(title: str, rows: list[str], cols: list[str], counts: dict[tuple[str
 
 
 def _rings(nodes: list[dict]) -> list[tuple[float, list[dict]]]:
-    """Anéis de dentro para fora: um nível por número de citações recebidas; sem citação e depois sem ligação por último."""
+    """Rings from the inside out: one level per number of citations received; uncited and then unlinked last."""
     def level(n):
         return (0, -n["cited"]) if n["cited"] else (1, 0) if n["cites"] else (2, 0)
 
@@ -63,11 +63,11 @@ def _rings(nodes: list[dict]) -> list[tuple[float, list[dict]]]:
     radius = 0.0
     for key in sorted({level(n) for n in nodes}):
         rest = sorted((n for n in nodes if level(n) == key), key=lambda n: (-n["cites"], n["key"]))
-        space, gap = (125, 78) if key[0] == 0 else (19, 125 if key[0] == 1 else 135)  # rótulo horizontal ou radial
+        space, gap = (125, 78) if key[0] == 0 else (19, 125 if key[0] == 1 else 135)  # horizontal or radial label
         while rest:
             if rings:
                 radius += gap
-            elif len(rest) > 1:  # empate no topo: um anel pequeno em volta do centro
+            elif len(rest) > 1:  # tie at the top: a small ring around the center
                 radius = max(70.0, space * len(rest) / math.tau)
             if key[0]:
                 radius = max(radius, min(len(rest), 150) * space / math.tau)
@@ -78,7 +78,7 @@ def _rings(nodes: list[dict]) -> list[tuple[float, list[dict]]]:
 
 
 def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
-    """(meio lado do desenho, {id: (x, y, raio do círculo, ângulo, nó)}) do grafo circular."""
+    """(half side of the drawing, {id: (x, y, circle radius, angle, node)}) of the circular graph."""
     biggest = max([n["cited"] for n in nodes] + [1])
     rings = _rings(nodes)
     half = (rings[-1][0] if rings else 0) + 150
@@ -91,7 +91,7 @@ def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
     for number, (radius, ring) in enumerate(rings):
         step = math.tau / len(ring)
 
-        def wanted(n):  # direção média dos vizinhos já colocados, para encurtar as setas
+        def wanted(n):  # mean direction of the neighbors already placed, to shorten the arrows
             near = [angle[o] for o in beside.get(n["id"], ()) if o in angle]
             if not near:
                 return None
@@ -112,8 +112,8 @@ def layout(nodes: list[dict], edges: list[tuple]) -> tuple[float, dict]:
 
 
 def spiral(nodes: list[dict]) -> tuple[float, dict]:
-    """Como `layout`, para grafos grandes: espiral compacta (girassol) com os mais citados no centro; cada círculo ocupa
-    uma área proporcional ao seu tamanho, sem anéis vazios entre níveis de citação."""
+    """Like `layout`, for large graphs: compact (sunflower) spiral with the most cited at the center; each circle occupies
+    an area proportional to its size, without empty rings between citation levels."""
     biggest = max([n["cited"] for n in nodes] + [1])
     order = sorted(nodes, key=lambda n: (-n["cited"], -n["cites"], n["id"]))
     placed, area = [], 0.0
@@ -128,8 +128,8 @@ def spiral(nodes: list[dict]) -> tuple[float, dict]:
 
 
 def citations(nodes: list[dict], edges: list[tuple], large: bool = False) -> str:
-    """Grafo de citações circular: os mais citados no centro; a área do círculo cresce com as citações recebidas.
-    `large`: grafo de todo o levantamento (espiral; nomes só nos mais citados)."""
+    """Circular citation graph: the most cited at the center; the circle area grows with the citations received.
+    `large`: graph of the whole survey (spiral; names only on the most cited)."""
     half, at = spiral(nodes) if large else layout(nodes, edges)
     named = {n["id"] for n in sorted(nodes, key=lambda n: (-n["cited"], n["id"]))[:25]}
     body = ['<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
@@ -148,10 +148,10 @@ def citations(nodes: list[dict], edges: list[tuple], large: bool = False) -> str
         label = textwrap.shorten(n["key"], 30, placeholder="…")
         if large and n["id"] not in named:
             continue
-        if n["cited"]:  # número dentro do círculo, chave embaixo
+        if n["cited"]:  # number inside the circle, key below
             body += [_text(f"{x:.1f}", f"{y + 4:.1f}", n["cited"], "middle"),
                      _text(f"{x:.1f}", f"{y + r + 13:.1f}", label, "middle", halo)]
-        else:  # chave na direção do raio, para fora
+        else:  # key in the radial direction, outwards
             deg, left = math.degrees(t), math.pi / 2 < t < 3 * math.pi / 2
             lx, ly = x + (r + 4) * math.cos(t), y + (r + 4) * math.sin(t)
             body.append(_text(f"{lx:.1f}", f"{ly:.1f}", label, "end" if left else "start",
@@ -161,12 +161,12 @@ def citations(nodes: list[dict], edges: list[tuple], large: bool = False) -> str
     return _svg(size, size, body)
 
 
-# cor de cada tema (sempre junto do número): paleta categórica na ordem validada
+# color of each topic (always with the number): categorical palette in the validated order
 THEMES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 
 
 def map_points(points: list, width: int = 900) -> dict:
-    """{id: (x, y, tema)} no desenho, a partir de [[id, x, y, tema]] em coordenadas livres."""
+    """{id: (x, y, topic)} in the drawing, from [[id, x, y, topic]] in free coordinates."""
     xs, ys = [p[1] for p in points], [p[2] for p in points]
     span = max(max(xs) - min(xs), max(ys) - min(ys)) or 1
     scale = (width - 60) / span
@@ -175,7 +175,7 @@ def map_points(points: list, width: int = 900) -> dict:
 
 
 def centres(at: dict) -> dict:
-    """Onde escrever o número de cada tema: a mediana dos seus pontos."""
+    """Where to write each topic's number: the median of its points."""
     groups: dict = {}
     for x, y, g in at.values():
         groups.setdefault(g, ([], []))
@@ -198,7 +198,7 @@ def theme_map(title: str, points: list, groups: list[str]) -> str:
 
 
 def threshold(nodes: list[dict], most: int = 150) -> int:
-    """Menor número de citações que deixa no máximo `most` registros à mostra de início."""
+    """Smallest number of citations that leaves at most `most` records shown at first."""
     for least in range(0, max([n["cited"] for n in nodes] + [0]) + 1):
         if sum(n["cited"] >= least for n in nodes) <= most:
             return least
@@ -212,8 +212,8 @@ def shown_graph(spec: dict) -> tuple[list[dict], list[tuple]]:
 
 
 def from_spec(spec: dict) -> str:
-    """O SVG de uma figura descrita em dados (as do panorama)."""
-    if spec["kind"] == "graph":  # a imagem parada mostra só os mais citados; o resto fica para a versão interativa
+    """The SVG of a figure described in data (those of the overview)."""
+    if spec["kind"] == "graph":  # the still image shows only the most cited; the rest is left to the interactive version
         return citations(*shown_graph(spec), large=True)
     if spec["kind"] == "bars":
         return bars(spec["title"], [(label, len(ids)) for label, ids in spec["rows"]])
@@ -223,7 +223,7 @@ def from_spec(spec: dict) -> str:
 
 
 def flow(main: list[tuple[str, list[str]]], side: dict[int, tuple[str, list[str]]]) -> str:
-    """Diagrama de fluxo: caixas principais de cima para baixo; `side[i]` é o que sai ao lado da caixa i."""
+    """Flow diagram: main boxes from top to bottom; `side[i]` is what leaves beside box i."""
     width, box, gap, line = 330, 20, 34, 17
 
     def lines(content: list[str]) -> list[str]:

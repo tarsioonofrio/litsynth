@@ -1,7 +1,7 @@
-"""Grafo de citações entre os estudos incluídos ("A cita B"), calculado pelo código, sem modelo.
+"""Citation graph among the included studies ("A cites B"), computed by the code, without a model.
 
-Usa as listas do snowballing e, para os incluídos sem elas, busca as referências (mesmas fontes: Scopus primeiro). Essas
-listas ficam em tabelas próprias (`cite_runs`, `cite_refs`) e NÃO acrescentam artigos ao estudo.
+Uses the snowballing lists and, for the included ones without them, fetches the references (same sources: Scopus first). These
+lists are kept in their own tables (`cite_runs`, `cite_refs`) and do NOT add articles to the study.
 """
 import csv
 import re
@@ -17,14 +17,14 @@ from .screen import in_years, included
 from .search import records
 
 NAMES = {"scopus": "Scopus", "semanticscholar": "Semantic Scholar", "openalex": "OpenAlex"}
-SHARED_MIN = 2  # trabalho de fora aparece se citado por pelo menos tantos incluídos
+SHARED_MIN = 2  # an outside work shows up if cited by at least this many included ones
 TOP = 20
 
 
 # ---------------------------------------------------------------- coleta
 
 def _rows(con, study: str, paper: int) -> list:
-    """Respostas completas sobre as referências de um artigo, do snowballing e da coleta do grafo."""
+    """Complete responses about an article's references, from snowballing and from the graph's collection."""
     return [*con.execute("SELECT source, note FROM snow_runs WHERE study=? AND parent_id=? AND direction='backward' AND complete=1",
                          (study, paper)),
             *con.execute("SELECT source, note FROM cite_runs WHERE study=? AND paper_id=? AND complete=1", (study, paper))]
@@ -35,7 +35,7 @@ def has_list(con, study: str, paper: int) -> bool:
 
 
 def pending(con, study: str, paper: int) -> bool:
-    """Sem lista e ainda há fonte a consultar."""
+    """No list and there is still a source to query."""
     if has_list(con, study, paper):
         return False
     answered = {r["source"] for r in _rows(con, study, paper)}
@@ -52,7 +52,7 @@ def _record(con, study: str, paper: int, source: str, items: list, complete: boo
 
 
 def _ask(con, study: str, c: dict, name: str, fn, limit: int, say) -> str:
-    """"ok", "none" (a fonte não tem a lista) ou "failed" (passageiro: fica pendente)."""
+    """"ok", "none" (the source does not have the list) or "failed" (transient: stays pending)."""
     asked = snowball.lookup_input(c)
     try:
         with record.collect_responses() as got:
@@ -67,7 +67,7 @@ def _ask(con, study: str, c: dict, name: str, fn, limit: int, say) -> str:
     except snowball.ERRORS as e:
         obs.error("study.citations", e, source=name, candidate_id=c["id"])
         _record(con, study, c["id"], name, [], False, f"{type(e).__name__}: {str(e)[:200]}")
-        say(f"  #{c['id']} {name}: ERRO {type(e).__name__}: {str(e)[:120]}")
+        say(f"  #{c['id']} {name}: ERROR {type(e).__name__}: {str(e)[:120]}")
         return "failed"
     _record(con, study, c["id"], name, items or [], True, "" if items is not None else snowball.UNAVAILABLE, got, asked)
     return "ok" if items is not None else "none"
@@ -76,19 +76,19 @@ def _ask(con, study: str, c: dict, name: str, fn, limit: int, say) -> str:
 def collect(con, study: str, p: Protocol, papers: list[dict], say=print) -> None:
     todo = [c for c in papers if pending(con, study, c["id"])]
     if todo:
-        say(f"  grafo de citações: buscando as referências de {len(todo)} incluídos")
+        say(f"  citation graph: fetching the references of {len(todo)} included studies")
     for n, c in enumerate(todo, 1):
         answered = {r["source"] for r in _rows(con, study, c["id"])}
         got = None
         for name, fn in snowball.primary().items():
             if name not in answered:
                 got = _ask(con, study, c, name, fn, p.max_per_paper, say)
-        if got not in ("ok", "failed"):  # falha passageira do Scopus não troca de fonte
+        if got not in ("ok", "failed"):  # a transient Scopus failure does not switch source
             for name, fn in snowball.SOURCES.items():
                 if name not in answered:
                     _ask(con, study, c, name, fn, p.max_per_paper, say)
         if n % 10 == 0 or n == len(todo):
-            say(f"  grafo de citações: {n}/{len(todo)}")
+            say(f"  citation graph: {n}/{len(todo)}")
 
 
 # ---------------------------------------------------------------- grafo
@@ -100,7 +100,7 @@ def _keys(w: dict) -> list[tuple]:
 
 
 class _Works:
-    """Junta o mesmo trabalho vindo de fontes diferentes (DOI, arXiv, EID ou título igual)."""
+    """Joins the same work coming from different sources (DOI, arXiv, EID or equal title)."""
 
     def __init__(self):
         self.items: list[dict] = []
@@ -141,7 +141,7 @@ def graph(con, study: str, p: Protocol, papers: list[dict]) -> dict:
             continue
         if r["direction"] == "backward":
             link(node[parent], work(other), r["source"])
-        elif other in node:  # citação recebida: só interessa se quem cita também foi incluído
+        elif other in node:  # citation received: only matters if the citing one was also included
             link(node[other], node[parent], r["source"])
     for r in con.execute("SELECT c.paper_id, c.source, f.* FROM cite_runs c JOIN cite_refs f ON f.run_id=c.id "
                          "WHERE c.study=? AND c.note='' AND c.complete=1 ORDER BY c.id", (study,)).fetchall():
@@ -241,7 +241,7 @@ def _section(g: dict) -> list[str]:
 
 
 def build(con, root: Path, study: str, p: Protocol, say=print) -> list[str]:
-    """Coleta o que falta, grava figura, GraphML, CSVs e citations.md/.html; devolve as linhas da seção para os relatórios."""
+    """Collects what is missing, writes figure, GraphML, CSVs and citations.md/.html; returns the section's lines for the reports."""
     papers = included(con, study, p)[0]
     collect(con, study, p, papers, say)
     g = graph(con, study, p, papers)
@@ -264,5 +264,5 @@ def build(con, root: Path, study: str, p: Protocol, say=print) -> list[str]:
     path.write_text("\n".join([f"# Citation graph: {study}", "", *([f"> **PILOT RUN:** only the first {p.pilot} results of each "
                     "query were retrieved. Not a valid review.", ""] if p.pilot else []), *lines]) + "\n")
     report_html.write(path)
-    say(f"  grafo de citações: {len(g['nodes'])} estudos, {len(g['edges'])} ligações")
+    say(f"  citation graph: {len(g['nodes'])} studies, {len(g['edges'])} links")
     return lines

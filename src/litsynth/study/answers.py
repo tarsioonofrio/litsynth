@@ -1,4 +1,4 @@
-"""Respostas por artigo e item (classificação, qualidade, extração): texto de origem, citação conferida e amostra humana."""
+"""Answers per article and item (classification, quality, extraction): source text, checked quote and human sample."""
 import csv
 import json
 import random
@@ -20,8 +20,8 @@ def pdf_path(con, cid: int) -> str | None:
 
 
 def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False, pick=None) -> tuple[str, list[str], str | None]:
-    """(texto para o modelo, páginas do PDF, HTML). Sem PDF (ou com `abstract_only`), só título e resumo. `pick(id)` devolve os
-    trechos escolhidos do texto (None: usa o texto inteiro); as páginas seguem completas, para conferir as citações."""
+    """(text for the model, PDF pages, HTML). Without a PDF (or with `abstract_only`), title and abstract only. `pick(id)` returns the
+    chosen excerpts of the text (None: uses the whole text); the pages stay complete, to check the quotes."""
     head = f"TITLE: {paper['title']} ({paper['year']}; {paper.get('venue') or 'venue unknown'})\nABSTRACT: {paper.get('abstract') or '(none)'}"
     path = None if abstract_only else pdf_path(con, paper["id"])
     if not path:
@@ -31,13 +31,13 @@ def source(con, paper: dict, limit: int = 150_000, abstract_only: bool = False, 
     record.extracted(paper["id"], text, "html" if html else "pdf")
     if pick and (chosen := pick(paper["id"])):
         return f"{head}\n\nEXCERPTS FROM THE FULL TEXT:\n{chosen}", pages, html
-    if len(text) > limit:  # começo e fim: introdução, método e conclusão
+    if len(text) > limit:  # beginning and end: introduction, method and conclusion
         text = text[:limit * 3 // 4] + "\n[...]\n" + text[-limit // 4:]
     return f"{head}\n\nFULL TEXT:\n{text}", pages, html
 
 
 def verify(quote: str, paper: dict, pages: list[str], html: str | None) -> tuple[bool, int | None]:
-    """A citação está literalmente no resumo, no PDF ou no HTML?"""
+    """Is the quote literally in the abstract, in the PDF or in the HTML?"""
     if pages or html:
         found, page = locate_quote(quote, pages, html, None)
         if found:
@@ -47,14 +47,14 @@ def verify(quote: str, paper: dict, pages: list[str], html: str | None) -> tuple
 
 
 def save(con, study: str, kind: str, version: str, cid: int, role: str, model: str, rows: list[dict]) -> None:
-    """Troca as respostas deste artigo e avaliador. rows: {item, value, quote, page, verified, note}."""
+    """Replaces the answers of this article and assessor. rows: {item, value, quote, page, verified, note}."""
     con.execute("DELETE FROM answers WHERE study=? AND kind=? AND version=? AND candidate_id=? AND role=?",
                 (study, kind, version, cid, role))
     con.executemany(
         "INSERT OR REPLACE INTO answers(study,kind,version,candidate_id,item,role,value,quote,page,verified,note,model,calls) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [(study, kind, version, cid, r["item"], role, r["value"], r.get("quote"), r.get("page"), int(bool(r.get("verified"))),
-          r.get("note", ""), model, r.get("calls") or record.attached()) for r in rows])  # linha copiada mantém a origem
+          r.get("note", ""), model, r.get("calls") or record.attached()) for r in rows])  # a copied row keeps its origin
     con.commit()
 
 
@@ -66,26 +66,26 @@ def load(con, study: str, kind: str, version: str, role: str = "final") -> dict[
     return out
 
 
-# ---------------------------------------------------------------- amostra conferida pelo usuário
+# ---------------------------------------------------------------- sample checked by the user
 
 def _file(root: Path, study: str, kind: str) -> Path:
     return folder(root, study) / f"sample_{kind}.csv"
 
 
 def _universe(con, study: str, kind: str, version: str) -> set[int]:
-    """Artigos que já estavam respondidos quando a amostra foi sorteada."""
+    """Articles that were already answered when the sample was drawn."""
     r = con.execute("SELECT value FROM meta WHERE key=?", (f"universe:{study}:{kind}:{version}",)).fetchone()
     return set(json.loads(r[0])) if r else set()
 
 
 def draw(con, root: Path, study: str, kind: str, version: str, p: Protocol, labels: dict[str, str]) -> Path:
-    """Sorteia respostas (artigo, item) e grava o CSV para o usuário marcar se cada uma está certa.
+    """Draws answers (article, item) and writes the CSV for the user to mark whether each is right.
 
-    Artigos respondidos depois de um sorteio (ex.: vindos do snowballing) ganham a própria amostra; o já marcado fica.
+    Articles answered after a draw (e.g. coming from snowballing) get their own sample; what was already marked stays.
     """
     data = load(con, study, kind, version)
     if not data:
-        raise SystemExit(f"litsynth: nada a conferir em '{kind}' para o esquema atual.")
+        raise SystemExit(f"litsynth: nothing to check in '{kind}' for the current scheme.")
     path = _file(root, study, kind)
     fresh = set(data) - _universe(con, study, kind, version)
     if fresh:
@@ -107,7 +107,7 @@ def draw(con, root: Path, study: str, kind: str, version: str, p: Protocol, labe
     papers = {r["id"]: r for r in con.execute("SELECT id,title,doi FROM candidates")}
     with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["id", "item", "correto (sim/nao)", "pergunta", "resposta", "citacao", "title", "doi", "pdf"])
+        w.writerow(["id", "item", "correct (yes/no)", "question", "answer", "quote", "title", "doi", "pdf"])
         for c, i in random.Random(p.seed).sample(chosen, len(chosen)):
             a = data[c][i]
             w.writerow([c, i, "", labels.get(i.split(":")[0], i), a["value"], a["quote"], papers[c]["title"], papers[c]["doi"],
@@ -123,22 +123,22 @@ def check(con, root: Path, study: str, kind: str, version: str, p: Protocol, pat
         try:
             got = {(int(r[0]), r[1]): _YES.get(r[2].strip().lower()) for r in read_csv(path)}
         except (ValueError, IndexError) as e:
-            raise SystemExit(f"litsynth: {path} fora do formato: {type(e).__name__}: {e}") from e
+            raise SystemExit(f"litsynth: {path} is malformed: {type(e).__name__}: {e}") from e
         blank = sorted(k for k in pending if got.get(k) is None)
         if blank:
-            raise SystemExit(f"litsynth: faltam respostas (sim/nao) para {blank[:10]}")
+            raise SystemExit(f"litsynth: missing answers (yes/no) for {blank[:10]}")
         for c, i in pending:
             con.execute("UPDATE checks SET human=? WHERE study=? AND kind=? AND version=? AND candidate_id=? AND item=?",
                         (got[(c, i)], study, kind, version, c, i))
         con.commit()
     r = result(con, study, kind, version, p)
     if not r:
-        raise SystemExit(f"litsynth: não há amostra atual para todos os artigos; rode study sample {kind}.")
+        raise SystemExit(f"litsynth: there is no current sample for all the articles; run study sample {kind}.")
     return r
 
 
 def result(con, study: str, kind: str, version: str, p: Protocol) -> dict | None:
-    """None se não houver amostra, se faltar marcar algo ou se há artigos respondidos depois do último sorteio."""
+    """None if there is no sample, if something is left unmarked or if there are articles answered after the last draw."""
     rows = con.execute("SELECT candidate_id,item,human FROM checks WHERE study=? AND kind=? AND version=?",
                        (study, kind, version)).fetchall()
     if not rows or any(r["human"] is None for r in rows):
@@ -150,7 +150,7 @@ def result(con, study: str, kind: str, version: str, p: Protocol) -> dict | None
     return {"n": len(rows), "errors": len(wrong), "error": error, "passed": error <= p.max_error, "wrong": wrong}
 
 
-# ---------------------------------------------------------------- relatórios em dia
+# ---------------------------------------------------------------- reports up to date
 
 def _signature(ids: list[int], version: str) -> str:
     return json.dumps([version, sorted(ids)])
@@ -162,7 +162,7 @@ def mark_report(con, study: str, kind: str, ids: list[int], version: str) -> Non
 
 
 def report_current(con, study: str, kind: str, ids: list[int], version: str) -> bool:
-    """False se o relatório não existe ou foi feito com outro protocolo, esquema ou conjunto de artigos."""
+    """False if the report does not exist or was made with another protocol, scheme or set of articles."""
     r = con.execute("SELECT value FROM meta WHERE key=?", (f"report:{study}:{kind}",)).fetchone()
     return bool(r) and r[0] == _signature(ids, version)
 

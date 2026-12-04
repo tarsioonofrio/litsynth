@@ -100,9 +100,9 @@ def test_versao_igual_no_pacote_e_no_changelog():
 
 def test_tamanho_do_trabalho():
     text = "\n".join(workload.estimate(make(methods=["review"], quality=["a"] * 5, extraction=["b"] * 4), 1000))
-    assert "triagem por título e resumo: 100" in text and "texto completo: 30 a 30" not in text and "notas de qualidade: 50 a 150" in text
-    assert "até 25 registros" in "\n".join(workload.estimate(make(pilot=25), 1000))
-    assert "não dá para estimar" in workload.estimate(make(), 0)[0]
+    assert "title and abstract screening: 100" in text and "full-text screening: 30 to 30" not in text and "quality scores: 50 to 150" in text
+    assert "up to 25 records" in "\n".join(workload.estimate(make(pilot=25), 1000))
+    assert "cannot be estimated" in workload.estimate(make(), 0)[0]
 
 
 def test_piloto_corta_declara_e_nao_vale_como_busca_completa(tmp_path, monkeypatch):

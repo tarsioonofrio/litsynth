@@ -65,7 +65,7 @@ def test_busca_completa_sem_corte_silencioso(tmp_path, monkeypatch):
     p = make(max_per_query=20)
     said = []
     res = search.run_queries(con, tmp_path / "cache", "main", p, said.append)
-    assert res == {"consultas_completas": 2, "com_problema": 1} and any("50 resultados > 20" in s for s in said)
+    assert res == {"consultas_completas": 2, "com_problema": 1} and any("50 results > 20" in s for s in said)
     assert len(search.records(con, "main", p)) == 10
     with pytest.raises(SystemExit, match="incompleta"):
         screen.screen(con, "main", p, "title", {})

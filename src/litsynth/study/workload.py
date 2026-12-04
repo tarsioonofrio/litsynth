@@ -1,11 +1,11 @@
-"""Estimativa grosseira do que o usuário terá de conferir, mostrada antes de aprovar o protocolo."""
+"""Rough estimate of what the user will have to check, shown before approving the protocol."""
 import math
 
 from . import answers
 from .protocol import Protocol
 
-INCLUDED = (0.10, 0.30)  # fração incluída suposta (não há como saber antes da triagem)
-MINUTES = {"title": 0.5, "fulltext": 5.0, "answer": 1.5}  # por item conferido, suposição
+INCLUDED = (0.10, 0.30)  # assumed included fraction (no way to know before screening)
+MINUTES = {"title": 0.5, "fulltext": 5.0, "answer": 1.5}  # per checked item, assumption
 
 
 def _sample(total: float, p: Protocol) -> int:
@@ -13,51 +13,51 @@ def _sample(total: float, p: Protocol) -> int:
 
 
 def estimate(p: Protocol, records: int) -> list[str]:
-    """records: soma dos resultados das consultas (com duplicatas: é um teto)."""
+    """records: sum of the query results (with duplicates: it is a ceiling)."""
     if p.pilot:
         records = min(records, p.pilot * len(p.queries))
     if not records:
-        return ["Tamanho do trabalho: não dá para estimar sem os totais das consultas."]
+        return ["Size of the work: cannot be estimated without the query totals."]
     low, high = (records * f for f in INCLUDED)
-    rows = [("triagem por título e resumo", _sample(records, p), _sample(records, p), MINUTES["title"])]
+    rows = [("title and abstract screening", _sample(records, p), _sample(records, p), MINUTES["title"])]
     if set(p.methods) & {"review", "snowballing"} or "mapping" in p.methods:
-        rows.append(("triagem por texto completo", _sample(low, p), _sample(high, p), MINUTES["fulltext"]))
-    if "mapping" in p.methods:  # facetas ainda não existem: supõe 3 a 6 respostas por artigo
-        rows.append(("classificações do mapeamento", _sample(low * 3, p), _sample(high * 6, p), MINUTES["answer"]))
+        rows.append(("full-text screening", _sample(low, p), _sample(high, p), MINUTES["fulltext"]))
+    if "mapping" in p.methods:  # facets do not exist yet: assumes 3 to 6 answers per article
+        rows.append(("mapping classifications", _sample(low * 3, p), _sample(high * 6, p), MINUTES["answer"]))
     if "review" in p.methods:
-        rows.append(("notas de qualidade", _sample(low * len(p.quality), p), _sample(high * len(p.quality), p), MINUTES["answer"]))
-        rows.append(("valores extraídos", _sample(low * len(p.extraction), p), _sample(high * len(p.extraction), p), MINUTES["answer"]))
+        rows.append(("quality scores", _sample(low * len(p.quality), p), _sample(high * len(p.quality), p), MINUTES["answer"]))
+        rows.append(("extracted values", _sample(low * len(p.extraction), p), _sample(high * len(p.extraction), p), MINUTES["answer"]))
     hours = [sum(row[i] * row[3] for row in rows) / 60 for i in (1, 2)]
-    out = [f"Tamanho do trabalho (estimativa grosseira): até {records} registros antes de remover duplicados.",
-           "Itens que VOCÊ vai conferir:"]
-    out += [f"  - {name}: {a if a == b else f'{a} a {b}'}" for name, a, b, _ in rows]
-    out.append(f"  tempo seu: cerca de {hours[0]:.1f} a {hours[1]:.1f} h (supondo {INCLUDED[0]:.0%} a {INCLUDED[1]:.0%} incluídos, "
-               f"{MINUTES['title']} min por resumo, {MINUTES['fulltext']:.0f} min por texto completo e {MINUTES['answer']} min por resposta)")
+    out = [f"Size of the work (rough estimate): up to {records} records before removing duplicates.",
+           "Items YOU will check:"]
+    out += [f"  - {name}: {a if a == b else f'{a} to {b}'}" for name, a, b, _ in rows]
+    out.append(f"  your time: about {hours[0]:.1f} to {hours[1]:.1f} h (assuming {INCLUDED[0]:.0%} to {INCLUDED[1]:.0%} included, "
+               f"{MINUTES['title']} min per abstract, {MINUTES['fulltext']:.0f} min per full text and {MINUTES['answer']} min per answer)")
     if "snowballing" in p.methods:
-        out.append("  o snowballing acrescenta rodadas e novas amostras; não está na conta")
-    out.append("  o tempo da máquina é à parte: a leitura dos artigos e a redação podem levar horas")
+        out.append("  snowballing adds rounds and new samples; it is not counted")
+    out.append("  machine time is separate: reading the articles and writing may take hours")
     return out
 
 
 def remaining(con, study: str, p: Protocol, rows: list, phase: str, solo: bool = False) -> list[str]:
-    """Chamadas a modelos que faltam para estes artigos (máximos: nem todo item gera conferência ou desempate)."""
+    """Model calls still missing for these articles (maxima: not every item generates a check or a tie-break)."""
     from .slr import versions
     n = len(rows)
-    each = 1 if solo else 2  # avaliadores por artigo
+    each = 1 if solo else 2  # assessors per article
     ids = {r["id"] for r in rows}
     out = []
     if phase == "title":
-        out.append(f"  texto completo: baixar {n} PDFs e {each * n} leituras" + ("" if solo else ", mais os desempates"))
+        out.append(f"  full text: download {n} PDFs and {each * n} readings" + ("" if solo else ", plus the tie-breaks"))
     if "mapping" in p.methods:
-        out.append(f"  mapeamento: leitura e classificação de {n} artigos")
+        out.append(f"  mapping: reading and classification of {n} articles")
     if "review" in p.methods:
         v = versions(p)
         graded = [ids & set(answers.load(con, study, "quality", v["quality"], role)) for role in ("A", "B")[:each]]
         extracted = ids & set(answers.load(con, study, "extraction", v["extraction"]))
         if left := each * n - sum(map(len, graded)):
-            out.append(f"  qualidade: {left} leituras")
+            out.append(f"  quality: {left} readings")
         if left := n - len(extracted):
-            out.append(f"  extração: {left} leituras e até {left * len(p.extraction)} conferências do Reviewer")
+            out.append(f"  extraction: {left} readings and up to {left * len(p.extraction)} Reviewer checks")
         deep = min(n, p.deep_limit or n)
-        out.append(f"  redação: {deep} estudos lidos em detalhe, se mantido o limite atual (você decide antes de escrever)")
-    return ["O que falta, em chamadas a modelos:", *out] if out else []
+        out.append(f"  writing: {deep} studies read in detail, if the current limit is kept (you decide before writing)")
+    return ["What is missing, in model calls:", *out] if out else []

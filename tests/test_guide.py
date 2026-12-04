@@ -168,7 +168,7 @@ def test_volume_grande_para_e_recorta_por_ano_sem_refazer_a_triagem(tmp_path, mo
 
     guide.run(con, tmp_path, CFG, ask=nobody, say=said.append)  # sem ninguém para responder: pausa, não segue
     assert said[-1] == guide.RESUME and not con.execute("SELECT 1 FROM pdfs").fetchone()
-    assert any("de 2025 em diante: 2" in x for x in said) and any("O que falta" in x for x in said)
+    assert any("de 2025 em diante: 2" in x for x in said) and any("What is missing" in x for x in said)
     replies = iter(["a", "2025"])
     g = guide.Guide(con, tmp_path, CFG, ask=lambda prompt: next(replies), say=said.append)
     g.step("main", *guide.state(con, tmp_path, "main"))

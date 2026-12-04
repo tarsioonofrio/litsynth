@@ -427,7 +427,7 @@ class Guide:
                  + (" (alguma base não respondeu à contagem)" if errors else ""))
         if p.human_check:
             estimate = workload.estimate(p, records)
-            if hours := next((line for line in estimate if "tempo seu" in line), ""):
+            if hours := next((line for line in estimate if "your time" in line), ""):
                 items = next(line for line in estimate if "título e resumo" in line).split(": ")[-1]
                 total = hours.split(" (")[0].replace("  tempo seu: cerca de ", "")
                 self.say(f"Você vai conferir amostras (a primeira, de {items} artigos); ao todo, cerca de {total.replace('.', ',')}, "
