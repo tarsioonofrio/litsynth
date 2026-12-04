@@ -42,6 +42,9 @@ def _isolado(monkeypatch, tmp_path):
     def no_network(*a, **k):
         raise AssertionError("teste tentou acessar a rede")
 
+    from litsynth.study import intent  # free text in /auto is taken as the answer; the interpretation tests replace this
+    monkeypatch.setattr(intent, "chat_model", lambda *a, **k: intent.Intent(kind="input"))
+
     from litsynth import backends
     monkeypatch.setattr(backends, "codex_usage", lambda *a: None)  # the tests do not ask the machine's CLI for usage
 

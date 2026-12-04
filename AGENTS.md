@@ -57,6 +57,9 @@
   is a single command, `/auto` (`study/guide.py`); `study ...` is for isolated steps. The old flow (`/plan`, `/run`), manual, the user likes it and it must be kept.
 - Volume (29/11/2026): `/auto` stops above `checkpoint` articles; before writing, the Advisor recommends how many studies to discuss
   (`deep_limit`; quality score, then year) and the user decides. Roles: Candidate writes, Advisor guides, Reviewer reviews.
+- Free text at a question of `/auto` (user request, 04/12/2026; `study/intent.py`, `Guide.understand`): the Advisor reads it first
+  (answer, side question, command, pause); side questions never enter `request.txt`; a command is only suggested; when in doubt, ask.
+  New free-text prompts must go through `understand`.
 - Chat: the Advisor does not execute anything or access files. It only proposes `/study set FIELD VALUE` (any field of
   `protocol.json`/`facets.json`; user request, 30/11/2026) or `/study select`; the code validates (`study/edit.py`), shows the
   before and after and executes after the person confirms. Do not give direct access to files, do not include `litsynth.toml` or

@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from . import (advice, answers, edit, estimate, flow, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, intent, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
@@ -254,6 +254,7 @@ def command_for(code: str, arg: str | None) -> str:
 class Guide:
     def __init__(self, con, root: Path, cfg: dict, ask=input, say=print, talk: str = "", edit_in_terminal: bool = True):
         self.changes: list[str] = []  # change requests since the last approval (they become the reason in the history)
+        self.asides: list[tuple[str, str]] = []  # questions the person asked in the middle of the guide
         self.recent: deque[str] = deque(maxlen=40)  # last lines shown: input for the diagnosis of an error
         self.con, self.root, self.cfg, self.ask_, self.talk = con, root, cfg, ask, talk
 
@@ -276,6 +277,38 @@ class Guide:
         except EOFError:
             raise Pause from None
 
+    def understand(self, text: str, waiting_for: str) -> str | None:
+        """Free text typed at a question: the text, if it answers it; None if it was something else, already replied to."""
+        if text.startswith("/"):
+            self.say(f"'{text.split()[0]}' is a command: type p to leave this step, run it in the chat and come back with /auto.")
+            return None
+        from ..chat import COMMANDS, _system
+        try:
+            context = _system(self.con, self.cfg, self.root)
+        except Exception as e:  # noqa: BLE001  (the reading still works without the state of the project)
+            obs.error("study.guide.understand", e)
+            context = "You are the Advisor of litsynth, a tool for literature reviews."
+        got = intent.interpret(self.models["C"], context, waiting_for, text, self.asides)
+        if got is None or got.kind == "unclear":
+            if got and got.reply:
+                self.say(f"Advisor: {got.reply}")
+            sure = self.ask(f"Should I use what you wrote as {waiting_for}? [y] yes  [n] no\n> ").lower()
+            return text if sure in ("y", "yes", "s", "sim") else None
+        obs.event("study_intent", meaning=got.kind, command=got.command)
+        if got.kind == "pause":
+            raise Pause
+        if got.kind == "input":
+            return text
+        if got.reply:
+            self.say(f"Advisor: {got.reply}")
+        self.asides.append((text, got.reply))
+        if got.kind == "both":
+            return text
+        name = got.command.strip().lstrip("/").split(" ")[0]
+        if got.kind == "command" and name in COMMANDS:
+            self.say(f"To run it: type p to pause, then {'/' + got.command.strip().lstrip('/')} (and /auto to come back).")
+        return None
+
     def choose(self, prompt: str, options: dict[str, str]) -> str:
         menu = "  ".join(f"[{k}] {v}" for k, v in options.items())
         while True:
@@ -286,6 +319,8 @@ class Guide:
                 if got == "p":
                     raise Pause
                 return got
+            if len(got) >= 6:
+                self.understand(got, f"one of these letters: {menu} (question: {prompt})")
             self.say(f"Answer with one of the letters: {', '.join(options)}")
 
     def go(self, what: str) -> None:
@@ -333,10 +368,14 @@ class Guide:
 
     # ---- protocolo ----
     def new(self, study: str) -> None:
-        question = self.ask("What do you want to research? Write or paste a text with the topic and, if you want, the period, what is left "
-                            "out and articles that cannot be missing." + (" (Enter = use the conversation)" if self.talk else "") + "\n> ")
-        if not question and not self.talk:
-            raise Pause
+        while True:
+            question = self.ask("What do you want to research? Write or paste a text with the topic and, if you want, the period, what is "
+                                "left out and articles that cannot be missing." + (" (Enter = use the conversation)" if self.talk else "")
+                                + "\n> ")
+            if question.lower() == "p" or not question and not self.talk:
+                raise Pause
+            if not question or (question := self.understand(question, "the research topic")) is not None:
+                break
         request = "\n".join(x for x in (f"USER: {question}" if question else "", self.talk) if x)
         (protocol.folder(self.root, study) / "request.txt").write_text(request)
         self.say("The Advisor is building the plan...")
@@ -474,7 +513,9 @@ class Guide:
                     raise Pause
                 return got.lower(), ""
             if len(got) >= 6:
-                return "mudar", got
+                if (change := self.understand(got, f"a letter of the menu or a change request (question: {prompt})")) is not None:
+                    return "mudar", change
+                continue
             self.say(f"Answer with one of the letters ({', '.join(options)}) or write the change you want.")
 
     def revise(self, study: str, p, change: str) -> None:
@@ -497,9 +538,12 @@ class Guide:
         self.changes.append(change)
 
     def ask_change(self, study: str, why: str) -> None:
-        change = self.ask(f"{why}\n> ")
-        if not change:
-            raise Pause
+        while True:
+            change = self.ask(f"{why}\n> ")
+            if not change or change.lower() == "p":
+                raise Pause
+            if (change := self.understand(change, f"a change request ({why})")) is not None:
+                break
         self.revise(study, protocol.require(self.con, study), change)
 
     def approve(self, study: str) -> None:
@@ -955,8 +999,13 @@ class Guide:
                 continue
             if got.lower() == "p":
                 raise Pause
-            if not got or len(got) >= 6:
+            if not got:
                 break
+            if len(got) >= 6:
+                if (change := self.understand(got, "a change to the plan, or Enter to continue")) is not None:
+                    got = change
+                    break
+                continue
             self.say("I did not understand.")
         for passed in reached:  # seen: does not ask again while the results are these
             self.con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?, '1')", (key(passed),))
@@ -1056,6 +1105,10 @@ class Guide:
                            if adjustable else "") + ("a to map all the accepted ones, s for only the ones selected for the review; "
                            if choose_scope else "") + ("t, e or r to read the full text, only excerpts by embeddings or only the abstract; "
                            if choose_reading else "") + "p to pause > ").lower()
+            if len(got) >= 6 and not got.isdigit():
+                if self.understand(got, f"Enter, a number or a letter to start the stage {name}") is not None:
+                    self.say("I did not understand.")
+                continue
             if got.startswith("p"):
                 raise Pause
             if not got:

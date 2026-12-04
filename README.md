@@ -667,6 +667,10 @@ title is still tried) and go to `missing_pdfs.csv`, to download by hand. In `lit
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
+**Writing at a question:** the Advisor reads what you type before using it. A question about something else (keys, a method, the
+program) is answered and the guide asks again; a request for a command is explained, and you run it. If the Advisor cannot tell,
+it asks you. This costs one short Advisor call per text.
+
 **As an automatic research:** you say what you want to research and what to consider, confirm the plan and receive the report.
 The plan appears summarized: start (`a`), see the details (`d`), try it with a few articles (`t`) or **write what
 you want to change**. After that the program decides by itself (including search fixes, recorded in the history) and only stops
