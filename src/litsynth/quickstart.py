@@ -32,7 +32,7 @@ def prepare(here: Path, ask=input, say=print) -> tuple[Path, str | None] | None:
                 for note in notes[1:]:
                     say(f"  {note}")
                 return None
-            root = project.init(target, models=accounts.offer_solo(states, models, ask))
+            root = project.init(target, models=accounts.offer_third(states, models, ask, say))
             say(f"Project created in {root}. Next time, go into this folder and run litsynth.")
     first = first_message(root)
     if first:

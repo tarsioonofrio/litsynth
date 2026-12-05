@@ -13,10 +13,13 @@ SOLO = {"A": "A", "B": "none", "C": "C"}
 def test_choice_at_creation_with_one_program(tmp_path):
     one = {"claude": "ok", "codex": "no-cli", "opencode": "no-cli"}
     models = accounts.choose_models(one)[0]
-    assert accounts.offer_solo(one, models, lambda q: "")["reviewer"] != "none"
-    assert accounts.offer_solo(one, models, lambda q: "s")["reviewer"] == "none"
+    assert models["reviewer"] == "none"  # two agents by default
+    assert accounts.offer_third(one, models, lambda q: "")["reviewer"] == "none"
+    assert accounts.offer_third(one, models, lambda q: "y", lambda s: None)["reviewer"] == "claude:haiku"
     two = one | {"codex": "ok"}
-    accounts.offer_solo(two, models, lambda q: pytest.fail("com dois programas não pergunta"))
+    pair = accounts.choose_models(two)[0]
+    assert pair["reviewer"] != "none"
+    accounts.offer_third(two, pair, lambda q: pytest.fail("with two programs there is no question"))
     root = project.init(tmp_path / "p", models=models | {"reviewer": "none"})
     cfg = project.load(root)
     assert cfg["models"]["reviewer"] == "none" and backends.checker(cfg["models"]) == cfg["models"]["advisor"]

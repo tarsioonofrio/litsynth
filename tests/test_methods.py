@@ -19,7 +19,7 @@ def make(**kw):
                 picoc={"population": "transformers", "intervention": "approximation", "outcome": "energy"},
                 inclusion=["About softmax hardware."], exclusion=["Training only."], quality=["Is the baseline fair?", "Is energy measured?"],
                 extraction=["energy reduction", "technology node"], known_papers=["Seed paper about softmax units"], sample_min=100,
-                human_check=True)
+                human_check=True, mapping_reading="fulltext")
     return protocol.Protocol(**(base | kw))
 
 

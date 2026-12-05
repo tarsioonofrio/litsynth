@@ -1,4 +1,6 @@
 """Scope and reading mode of the mapping, and the comparison between abstract and full text."""
+import json
+
 import numpy as np
 import pytest
 
@@ -36,7 +38,15 @@ def world(tmp_path, monkeypatch):
     return tmp_path, con, p, models, seen
 
 
-def test_default_changes_nothing(world):
+def test_new_plans_read_the_abstract_and_older_saved_ones_keep_the_full_text():
+    new = protocol.Protocol(methods=["mapping"], question="x")
+    assert new.mapping_reading == "abstract"
+    old = new.model_dump(exclude={"mapping_reading"})
+    assert protocol.stored(json.dumps(old)).mapping_reading == "fulltext"
+    assert protocol.stored(new.model_dump_json()).mapping_reading == "abstract"
+
+
+def test_full_text_reading_keeps_the_unmarked_version(world):
     root, con, p, models, seen = world
     assert [r["id"] for r in mapping.mapped(con, "main", p)] == [1, 2]
     assert mapping.answer_version(con, "main", p) == mapping.scheme(con, "main").version()

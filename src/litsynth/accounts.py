@@ -77,20 +77,28 @@ def choose_models(states: dict[str, str]) -> tuple[dict[str, str], list[str]]:
         models = dict(CLAUDE_CODEX)
     if ready == ["codex"]:
         models["advisor"] = TERRA
-        notes.insert(0, "only Codex is ready: the same model writes and reviews, which weakens the independent review")
+    if len(ready) == 1:  # two agents by default (user decision, 04/12/2026); a third is offered when creating the project
+        models["reviewer"] = backends.NO_REVIEWER
+        notes.insert(0, "only one model program is ready: two agents (Advisor and Candidate), without a reviewer; each article is "
+                        "assessed by a single model, and the reports declare it")
     elif models["candidate"] == models["reviewer"]:
         notes.insert(0, "the same model writes and reviews, which weakens the independent review")
     return models, notes
 
 
-def offer_solo(states: dict[str, str], models: dict, ask) -> dict:
-    """With a single program ready, the person may waive the reviewer when creating the project."""
-    if models and sum(s == "ok" for s in states.values()) == 1:
-        got = ask("Only one model program is ready. Create the project without a reviewer? It spends much less quota, but each article is "
-                  "assessed by a single model, and the reports declare it [y/N] ").strip().lower()
-        if got in ("y", "yes", "s", "sim"):
-            return models | {"reviewer": backends.NO_REVIEWER}
-    return models
+def offer_third(states: dict[str, str], models: dict, ask, say=print) -> dict:
+    """With a single program ready the project has two agents; the person is asked whether they want the third."""
+    ready = [p for p, s in states.items() if s == "ok"]
+    if not models or len(ready) != 1:
+        return models
+    third = next(m for m in PREFERENCE["reviewer"] if m.split(":")[0] == ready[0])
+    same = " It is the same model that writes, so its review is less independent." if third == models["candidate"] else ""
+    got = ask("The project will have two agents (Advisor and Candidate). Do you want a third one, a Reviewer? It spends much more "
+              f"quota.{same} [y/N] ").strip().lower()
+    if got not in ("y", "yes", "s", "sim"):
+        return models
+    say(f"Reviewer: {third}")
+    return models | {"reviewer": third}
 
 
 def detect() -> dict[str, str]:

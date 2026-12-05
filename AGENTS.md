@@ -71,7 +71,8 @@
   the lists in batches (Semantic Scholar and OpenAlex) for `batch_refs`, without changing the study; a database's failure is declared in the
   report. The large graph uses a spiral (`charts.spiral`): the rings of the included-studies graph do not work for thousands of nodes.
 - Scope and reading of the mapping (user request, 01/12/2026): `mapping_scope` and `mapping_reading`, set only by the
-  person; the default repeats the previous behavior. Whoever uses the mapping calls `mapping.mapped` and `mapping.answer_version`
+  person. The default reading is `abstract` (user decision, 04/12/2026); protocols saved before the field existed keep `fulltext`
+  (`protocol.stored`: always load saved protocols through it). Whoever uses the mapping calls `mapping.mapped` and `mapping.answer_version`
   (abstract goes under version `...-abs`), never `included` and the facets version directly. Every report declares the classification base
   and those not assessed at full text. Reading by excerpts (`study/excerpts.py`, user request, 01/12/2026): only in the mapping,
   offered at the stop before the stage with the consumption of the three modes. Measured on 30 articles: with ~20 thousand characters, it finds again 78% of the
@@ -108,7 +109,8 @@
   repository became `litsynth` on 30/11/2026.
 - User request (30/11/2026): `slr` is called `review` (method, command, files). Module `study/slr.py` and database keys
   `report:*:slr` keep the name internally; the old `slr` and `slr.md` are still read.
-- No reviewer (approved 30/11/2026): `reviewer = "none"` is an explicit choice, never the default. One assessor in screening and
+- No reviewer (approved 30/11/2026; user decision, 04/12/2026): with only one model program ready, a new project defaults to two
+  agents (`reviewer = "none"`) and asks whether the person wants a third; with more programs it has a reviewer. One assessor in screening and
   quality, no tie-break; `backends.checker` passes the quote checks to the Advisor; every report declares the
   single assessment. Every new use of the Reviewer role must handle this case.
 - Report format (user request, 30/11/2026): academic, clickable citations and DOI. All formatting is done in

@@ -209,7 +209,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
             raise SystemExit('litsynth: describe the question: study new --methods ... "question"')
         say("The Advisor is building the protocol...")
         path = protocol.propose(root, a.study, methods, asked, cfg["models"]["advisor"])
-        p = protocol.Protocol.model_validate_json(path.read_text())
+        p = protocol.stored(path.read_text())
         say(path.read_text())
         say(f"\nDraft in {path}. Edit the file if you want and run study approve.")
         if p.problems():
@@ -241,7 +241,7 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     cache = root / "cache"
     if a.action == "count":  # pilot: also valid before approving, reading the draft
         draft = protocol.folder(root, a.study) / "protocol.json"
-        p = protocol.Protocol.model_validate_json(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
+        p = protocol.stored(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
         for q in p.queries:
             if manual.by_hand(q.source):
                 say(f"   manual  {q.source}: {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")

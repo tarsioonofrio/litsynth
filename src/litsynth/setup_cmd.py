@@ -122,7 +122,7 @@ def guide_provider(provider: str, state: str, ask, say, run=subprocess.run) -> s
 def models(ask, say, run=subprocess.run) -> dict[str, str]:
     _title(say, 1, "AI models")
     say("  litsynth does the reading and writing with the subscription programs you already pay for. It works with one, two or\n"
-        "  three of them (all three give an independent reviewer). No API key and no GPU are needed for this.")
+        "  three of them. With only one, a project has two agents (a third is offered when you create it); with more, it has an\n  independent reviewer. No API key and no GPU are needed for this.")
     states = accounts.detect()
     for provider, state in states.items():
         say(f"  {accounts.NAMES[provider]}: " + ("ready" if state == "ok" else "not installed" if state == "no-cli"
@@ -187,6 +187,9 @@ def adjust_project(root: Path, chosen: dict[str, str], ask, say) -> None:
         return
     for role, (old, new) in broken.items():
         say(f"  in this project, {role} = {old} is not available; suggestion: {new}")
+    if "reviewer" in broken and broken["reviewer"][1] == backends.NO_REVIEWER:  # one program: two agents, or three if wanted
+        third = accounts.offer_third({backends.parse(chosen["advisor"])[0]: "ok"}, chosen, ask, say)
+        broken["reviewer"] = (broken["reviewer"][0], third["reviewer"])
     if _yes(ask, "  Update the litsynth.toml of this project?", True):
         path = names.config(root)
         path.write_text(project.set_models(path.read_text(), {role: new for role, (_, new) in broken.items()}))

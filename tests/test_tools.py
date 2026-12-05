@@ -44,8 +44,9 @@ def test_setup_saves_keys_hidden_and_preserves(tmp_path, monkeypatch):
     assert values["SCOPUS"] == "ja-tenho" and values["SEMANTIC_SCHOLAR_API_KEY"] == "s2-segredo" and values["PROXY_PASS"] == "se nha'#\\x"
     assert values["PROXY_USER"] == "joao" and not any("Elsevier" in a for a in asked)
     assert not any("s2-segredo" in line or "se nha" in line for line in said)
+    assert any("Do you want a third one" in a for a in asked)
     models = tomllib.loads((root / "litsynth.toml").read_text())["models"]
-    assert models["candidate"] == "claude:haiku" and models["reviewer"] == "claude:haiku" and models["browser"] == "qwen3.8-27b"
+    assert models["candidate"] == "claude:haiku" and models["reviewer"] == "none" and models["browser"] == "qwen3.8-27b"
 
 
 def test_setup_installs_missing_browser(monkeypatch):

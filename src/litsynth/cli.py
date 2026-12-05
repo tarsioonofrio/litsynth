@@ -183,7 +183,7 @@ def _main() -> None:
             states = accounts.detect()
             models, notes = accounts.choose_models(states)
             if sys.stdin.isatty():
-                models = accounts.offer_solo(states, models, input)
+                models = accounts.offer_third(states, models, input)
         try:
             p = project.init(Path(a.path), a.name, models)
         except FileExistsError as e:
@@ -191,7 +191,8 @@ def _main() -> None:
         if models:
             print("Models: " + ", ".join(f"{r} = {m}" for r, m in models.items()))
         for note in notes:
-            print(f"  warning: {note}")
+            if not (note.startswith("only one model program") and models.get("reviewer") != "none"):
+                print(f"  warning: {note}")
         print(f"Project created in {p}\n  litsynth.toml  .env  plan.md  litsynth.db  pdfs/ inbox/ cache/ outputs/")
         print("Check with: litsynth doctor --deep")
         return

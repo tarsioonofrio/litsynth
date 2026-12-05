@@ -71,7 +71,7 @@ def _draft_changed(root: Path, study: str, approved) -> bool:
     if not path.exists():
         return False
     try:
-        return protocol.Protocol.model_validate_json(path.read_text()) != approved
+        return protocol.stored(path.read_text()) != approved
     except ValidationError:
         return True
 
@@ -533,7 +533,7 @@ class Guide:
                 "research questions or criteria for the sake of mapping or the report.")
         path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
                                 f"{change}{keep}", self.models["C"], previous=p)
-        new = protocol.Protocol.model_validate_json(path.read_text()).model_copy(update=kept)
+        new = protocol.stored(path.read_text()).model_copy(update=kept)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
 
@@ -552,7 +552,7 @@ class Guide:
         counted: tuple | None = None
         while True:
             try:
-                p = protocol.Protocol.model_validate_json(path.read_text())
+                p = protocol.stored(path.read_text())
             except ValidationError as e:
                 self.say(f"protocol.json is invalid: {str(e)[:400]}")
                 self.choose("What to do?", {"e": "edit", "p": "pause"})

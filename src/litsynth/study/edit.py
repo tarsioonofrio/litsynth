@@ -260,7 +260,7 @@ def plan(con, root: Path, study: str, field: str, value: str) -> Change:
     path = root / "outputs" / study / "protocol.json"
     cur = protocol.latest(con, study)
     try:
-        draft = protocol.Protocol.model_validate_json(path.read_text()) if path.exists() else None
+        draft = protocol.stored(path.read_text()) if path.exists() else None
     except ValidationError as e:
         if not cur:
             raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
@@ -340,7 +340,7 @@ def show(con, root: Path, study: str, field: str | None = None) -> str:
     path = root / "outputs" / study / "protocol.json"
     try:
         if cur or path.exists():
-            data |= (cur[1] if cur else protocol.Protocol.model_validate_json(path.read_text())).model_dump(exclude=set(HIDDEN))
+            data |= (cur[1] if cur else protocol.stored(path.read_text())).model_dump(exclude=set(HIDDEN))
         facets = root / "outputs" / study / "facets.json"
         if facets.exists():
             data |= mapping.Scheme.model_validate_json(facets.read_text()).model_dump()

@@ -83,8 +83,8 @@ class Protocol(BaseModel):
     force_out: list[int] = Field(default_factory=list)
     # mapping: "all" covers all eligible ones (without the selection cut, and those accepted by abstract that were not read)
     mapping_scope: Literal["selected", "all"] = "selected"
-    mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "fulltext"  # full text when there is one (otherwise the abstract); only
-    # the excerpts chosen by embeddings (plus title and abstract); or only title and abstract
+    mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "abstract"  # only title and abstract (default; user decision,
+    # 04/12/2026); the full text when there is one (otherwise the abstract); or the excerpts chosen by embeddings (plus title and abstract)
     max_per_paper: int = 2000  # snowballing: references or citations of one article
     quality: list[str] = Field(default_factory=list)  # review: quality questions (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # review: fields of the extraction form
@@ -225,9 +225,14 @@ def folder(root: Path, study: str) -> Path:
     return d
 
 
+def stored(text: str) -> Protocol:
+    """A saved protocol. Those from before the choice of reading existed were mapped by full text, and stay that way."""
+    return Protocol.model_validate({"mapping_reading": "fulltext"} | json.loads(text))
+
+
 def latest(con, study: str) -> tuple[int, Protocol] | None:
     r = con.execute("SELECT version, json FROM protocols WHERE study=? ORDER BY version DESC LIMIT 1", (study,)).fetchone()
-    return (r["version"], Protocol.model_validate_json(r["json"])) if r else None
+    return (r["version"], stored(r["json"])) if r else None
 
 
 def revert(con, root: Path, study: str) -> int:
@@ -322,7 +327,7 @@ def approve(con, root: Path, study: str, reason: str = "") -> tuple[int, list[st
     if not path.exists():
         raise SystemExit(f"litsynth: {path} does not exist; run study new.")
     try:
-        p = Protocol.model_validate_json(path.read_text())
+        p = stored(path.read_text())
     except ValidationError as e:
         raise SystemExit(f"litsynth: invalid {path}: {str(e)[:400]}") from e
     if p.problems():
@@ -394,7 +399,7 @@ def amendments(con, study: str) -> list[str]:
     rows = con.execute("SELECT version, reason, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
     out = []
     for old, new in zip(rows, rows[1:]):
-        a, b = (Protocol.model_validate_json(r["json"]) for r in (old, new))
+        a, b = (stored(r["json"]) for r in (old, new))
         changes = []
         before, after = ([(q.source, q.query) for q in p.queries] for p in (a, b))
         if gone := sorted({s for s, _ in before} - {s for s, _ in after}):
@@ -425,7 +430,7 @@ def render(con, study: str) -> str:
     rows = con.execute("SELECT version, reason, ts, json FROM protocols WHERE study=? ORDER BY version", (study,)).fetchall()
     if not rows:
         return "No approved version."
-    p = Protocol.model_validate_json(rows[-1]["json"])
+    p = stored(rows[-1]["json"])
     L = [f"# Protocol: {study} (version {rows[-1]['version']})", "",
          *([f"> **PILOT RUN:** only the first {p.pilot} results of each query. Not a valid review.", ""] if p.pilot else []),
          f"**Methods:** {', '.join(p.methods)}",

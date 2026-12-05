@@ -511,11 +511,11 @@ See `AGENTS.md` and `docs/DESIGN.md`.
 
 With Claude and Codex, without OpenCode: Advisor `claude:sonnet`, Candidate `codex:gpt-6-luna@high` and Reviewer `claude:haiku`.
 
-With only one program available, a new project distributes the roles on it. With only Codex: Advisor `codex:gpt-6.1-terra@high`,
-Candidate and Reviewer `codex:gpt-6-luna@high`.
+**With only one program, a project has two agents**, Advisor and Candidate, both on it (with only Codex: Advisor
+`codex:gpt-6.1-terra@high`, Candidate `codex:gpt-6-luna@high`). When the project is created, litsynth asks whether you want a
+third one, a Reviewer on the same program.
 
-**No reviewer** (`reviewer = "none"`): offered when creating the project if only one program is ready, or written in
-`litsynth.toml`. Screening and quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full
+**No reviewer** (`reviewer = "none"`): the default with only one program, or written in `litsynth.toml`. Screening and quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full
 reading); the Advisor checks the quotes of the extraction and of the text; the reports state that there was no second assessor.
 It spends much less quota, but occasional errors stop showing up as disagreements. The change in the middle of a study is
 recorded.
@@ -987,15 +987,16 @@ studies, but is not deleted.
 
 **Scope of the mapping:** by default it covers the same articles as the analysis. With `/study set scope all`, it covers all
 the eligible ones, without the priority-selection cut, plus those accepted by title and abstract that have no full-text decision
-(no PDF or not read); the report says how many there are. With `/study set reading abstract`, it classifies only by title and
-abstract (much cheaper); with `reading excerpts`, it sends the model the title, the abstract and only the passages of the text
-most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a test it
-found again 78% of the full-text categories, against 89% for the repeated full text); the default, `fulltext`, uses the full text
-when there is one. Before starting the mapping, `/auto` asks which reading to use and shows the consumption of each. The readings
-are stored separately, and switching modes erases none. `study mapcheck [N]` classifies by abstract articles already classified
-by the text and measures, per facet, how much they agree (`mapping-reading.html`, `/open comparison`); run it before deciding on
-reading by abstract. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic Scholar
-and OpenAlex), without spending Scopus quota.
+(no PDF or not read); the report says how many there are. **By default it classifies only by title and abstract** (much
+cheaper). With `/study set reading excerpts`, it sends the model the title, the abstract and only the passages of the text
+most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a
+test it found again 78% of the full-text categories, against 89% for the repeated full text); `reading fulltext` uses the
+full text when there is one. Studies approved before keep the reading they had. Before starting the mapping, `/auto` asks
+which reading to use and shows the consumption of each. The readings are stored separately, and switching modes erases none.
+`study mapcheck [N]` classifies by abstract articles already classified by the text and measures, per facet, how much they
+agree (`mapping-reading.html`, `/open comparison`); it needs articles already classified by the text, and shows what reading
+by abstract loses. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic
+Scholar and OpenAlex), without spending Scopus quota.
 
 **Questions about the articles:** `/ask <question>` (or `litsynth ask "..."`) answers with the text of the articles included in
 the study. The Advisor receives only the question and the protocol summary and proposes the search terms; the code finds the
