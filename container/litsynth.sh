@@ -2,6 +2,7 @@
 # Runs litsynth in a container, with the current project folder mounted at the same path as on this machine.
 #   container/litsynth.sh build          builds (or rebuilds, after git pull) the image
 #   container/litsynth.sh [arguments]    runs litsynth in the current folder
+#   container/litsynth.sh shell          opens a shell inside, with the same folders (to diagnose)
 # Podman is preferred when both are installed. LITSYNTH_ENGINE (podman or docker), LITSYNTH_IMAGE and LITSYNTH_VOLUME change the defaults.
 set -euo pipefail
 
@@ -47,4 +48,5 @@ case "$(basename "$engine")" in
   podman) args+=(--userns=keep-id:uid=1000,gid=1000) ;;  # Podman 4.3 or later
   docker) args+=(--add-host=host.docker.internal:host-gateway) ;;
 esac
+if [ "${1:-}" = shell ]; then shift; exec "$engine" "${args[@]}" --entrypoint bash "$image" "$@"; fi
 exec "$engine" "${args[@]}" "$image" "$@"

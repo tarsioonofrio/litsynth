@@ -9,7 +9,7 @@ ARG BUILD=unknown
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 xauth xvfb \
+ && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 tini xauth xvfb \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir uv
 
@@ -44,4 +44,5 @@ USER litsynth
 ENV PATH=/opt/venv/bin:$PATH HOME=/home/litsynth LITSYNTH_CONTAINER=1 LITSYNTH_BUILD=$BUILD LITSYNTH_NO_SANDBOX=1 \
     DISABLE_AUTOUPDATER=1 LANG=C.UTF-8 TERM=xterm-256color
 WORKDIR /home/litsynth
-ENTRYPOINT ["litsynth"]
+# tini: a first process that forwards signals and reaps the browser and model programs
+ENTRYPOINT ["tini", "--", "litsynth"]

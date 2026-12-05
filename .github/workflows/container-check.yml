@@ -26,11 +26,12 @@ jobs:
           box status
           box doctor --deep > doctor.txt 2>&1 || true
           cat doctor.txt
-          "$LITSYNTH_ENGINE" run --rm --entrypoint sh -v litsynth-home:/home/litsynth litsynth -c '
+          box shell -c '
             set -e
             claude --version; codex --version; opencode --version
             python -c "from litsynth import accounts; print(accounts.detect())"
-            python -c "from litsynth.tools import chrome; assert chrome.ensure(wait_s=60); print(\"browser answered\")"
-            test ! -e /opt/litsynth/.env'
+            test ! -e /opt/litsynth/.env
+            python -c "from litsynth.tools import chrome; assert chrome.ensure(wait_s=60); print(\"browser answered\")" || {
+              tail -n 40 ~/.local/share/litsynth/chrome*.log; exit 1; }'
           grep -E "OK .*browser installed" doctor.txt
           grep -E "OK .*embeddings" doctor.txt
