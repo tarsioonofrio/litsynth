@@ -116,8 +116,8 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
               if d.get(r["id"], {}).get("final", {}).get("decision") == "include" and r["id"] not in skip]
     have = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status='ok'")}
     before = len([r for r in wanted if r["id"] in have])
-    # websites that may be opened: a source the person asked for, and an institutional proxy configured
-    publishers = tuple(sorted({q.source for q in p.queries if q.source in ("ieee", "acm")})) if proxy.configured() else ()
+    # publisher websites that may be opened: those the person asked to download PDFs from, with an institutional proxy
+    publishers = tuple(x for x in ("ieee", "acm") if f"{x}-pdf" in p.publisher_auto) if proxy.configured() else ()
     skipped = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok' AND error LIKE ?", (NOT_ASKED + "%",))}
     # what was left out only because its publisher was not a source is tried again once it becomes one
     again = {r["id"] for r in wanted if r["id"] in skipped and publisher_of({"doi": r["doi"]}) in publishers}
@@ -150,6 +150,9 @@ def fetch_included(con, root: Path, cfg: dict, study: str, p, say=print, retry: 
     out = {"included_by_title": len(wanted), "already_had_pdf": before, "downloaded_now": got, "missing": len(missing)}
     if missing:
         out["list"] = str(missing_list(con, root, study, missing))
+        closed_sites = [h for r in missing if (h := publisher_of({"doi": r["doi"]})) and h not in publishers]
+        if closed_sites:
+            out["publisher_missing"] = {h: closed_sites.count(h) for h in sorted(set(closed_sites))}
     return out
 
 
@@ -167,7 +170,7 @@ def missing_list(con, root: Path, study: str, missing: list) -> Path:
     return path
 
 
-def import_export(con, study: str, p, args: list[str], total: int, force: bool) -> str:
+def import_export(con, study: str, p, args: list[str], total: int, force: bool, cache_dir: Path) -> str:
     """`study import`: the same as the guided step of /auto, for one pending query of the database."""
     if len(args) < 2 or args[0] not in manual.SOURCES:
         raise SystemExit("litsynth: use study import ieee|acm|google_scholar FILES... --total N")
@@ -183,7 +186,7 @@ def import_export(con, study: str, p, args: list[str], total: int, force: bool) 
     if total <= 0 or (total != len(items) and not force and not p.pilot):
         raise SystemExit(f"litsynth: nothing imported: {len(items)} records read from {len(files)} files; give --total with the number "
                          "the website showed. If it differs, export what is missing, or repeat with --force (the report declares it).")
-    new = manual.save(con, study, p, q, items, files, total)
+    new = search.import_manual(con, cache_dir, study, p, q, items, files, total)
     kept = len(manual.articles(items))
     volumes = f" ({len(items) - kept} proceedings volumes left out)" if kept < len(items) else ""
     return f"{manual.NAMES[source]}: {kept} records imported{volumes}, {new} new. Query: {q.query}"
@@ -245,11 +248,12 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         draft = protocol.folder(root, a.study) / "protocol.json"
         p = protocol.stored(draft.read_text()) if draft.exists() else protocol.require(con, a.study)
         for q in p.queries:
-            if manual.by_hand(q.source):
+            if manual.by_hand(q.source, p.publisher_auto):
                 say(f"   manual  {q.source}: {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
                 continue
             try:
-                total = search.count(q, ranked.top_of(q.source, p) or p.max_per_query)
+                total = search.count(q, ranked.top_of(q.source, p) or p.max_per_query,
+                                     **({"auto": p.publisher_auto} if q.source in ("ieee", "acm") else {}))
                 say(f"  {total:>7}{'  ACIMA DO LIMITE' if total > p.max_per_query else ''}  {q.source}: {q.query}")
             except Exception as e:  # noqa: BLE001
                 obs.error("study.count", e, source=q.source, query=q.query)
@@ -300,14 +304,15 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
     stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
     if stage and not (a.action == "facets" and a.args):  # the command is already the decision to run: here the estimate only informs
         try:
-            count = sum(search.count(q, ranked.top_of(q.source, p)) for q in p.queries if not manual.by_hand(q.source)) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
+            count = sum(search.count(q, ranked.top_of(q.source, p),
+                                         **({"auto": p.publisher_auto} if q.source in ("ieee", "acm") else {})) for q in p.queries if not manual.by_hand(q.source, p.publisher_auto)) if stage == "base" and not screen.eligible(con, a.study, "title", p) \
                 else None
             say("\n".join(estimate.stage(con, root, a.study, p, models, stage, count)))
         except (Exception, SystemExit) as e:  # noqa: BLE001
             obs.error("study.estimate.stage", e, study=a.study, stage=stage)
             say(f"Could not estimate the consumption ({type(e).__name__}).")
     if a.action == "import":
-        say(import_export(con, a.study, p, a.args, a.total, a.force))
+        say(import_export(con, a.study, p, a.args, a.total, a.force, root / 'cache'))
         return
     if a.action == "search":
         say(f"  {search.run_queries(con, cache, a.study, p, say)}")

@@ -101,29 +101,29 @@ def _publisher_elsewhere(source: str, query: str, pos, databases: tuple[str, ...
     return items, total, {"streams": left, "total": total} if left else None
 
 
+def _ieee_api(query: str, pos):
+    start = pos or 1
+    items, total = ieee.page(query, start)
+    nxt = start + len(items)
+    return items, total, nxt if items and nxt <= total else None
+
+
 def _ieee(query: str, pos):
-    how = manual.via("ieee")
-    if how == "api":
-        start = pos or 1
-        items, total = ieee.page(query, start)
-        nxt = start + len(items)
-        return items, total, nxt if items and nxt <= total else None
-    if how == "html_scrape":
-        return publisher.page("ieee", query, pos)
-    return _publisher_elsewhere("ieee", query, pos)
+    """Without a permission from the study, the websites are never read here."""
+    return _ieee_api(query, pos) if manual.via("ieee") == "api" else _publisher_elsewhere("ieee", query, pos)
 
 
 def _acm(query: str, pos):
-    if manual.via("acm") == "html_scrape":
-        return publisher.page("acm", query, pos)
     return _publisher_elsewhere("acm", query, pos)
 
 
 PAGES = {"scopus": _scopus, "openalex": _openalex, "arxiv": _arxiv, "dblp": _dblp, "semanticscholar": _semanticscholar, "ieee": _ieee, "acm": _acm}
 
 
-def count(q: Query, top: int = 1000) -> int:
+def count(q: Query, top: int = 1000, auto=()) -> int:
     """Total results of the query (one call); for a ranked database, at most how many works would be examined (no call)."""
+    if q.source in ("ieee", "acm") and manual.via(q.source, auto) == "html_scrape":
+        return publisher.page(q.source, q.query, None)[1]
     if q.source in ranked.SOURCES:
         n = len(ranked.searches(ranked.parse(q.query)))
         return n * ranked.depth(top, n)
@@ -187,11 +187,14 @@ def _abstracts_of(items: list[dict]) -> None:
                     missing.pop(doi)["abstract"] = abstract
 
 
-def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0, page=None) -> tuple[list[dict], int]:
+def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 0, page=None,
+             how: str | None = None) -> tuple[list[dict], int]:
     """All results; `TooMany` instead of cutting silently. In pilot mode, only the first `pilot` (declared in the report)."""
     key = {"full": q.query} | ({"pilot": pilot} if pilot else {})
     if q.source in manual.SOURCES:  # a result obtained one way is never declared as obtained another way
-        key["via"] = manual.method_note(q.source)
+        key["via"] = manual.method_note(q.source, how)
+        if how == "html_scrape" and not page:  # the other ways are what PAGES does by itself
+            page = recorded_page(q.source, how)
     hit = cache_get(cache_dir, f"{q.source}-full", key, ttl_days)
     if hit is not None:
         record.add_responses(hit.get("responses") or [])
@@ -213,12 +216,52 @@ def retrieve(q: Query, cache_dir, limit: int, ttl_days: float = 7, pilot: int = 
 
 
 def recorded_page(source: str, how: str, databases: list | None = None):
-    """The page function of a publisher search as it was recorded (replay)."""
+    """The page function of a publisher search done in this way (also as recorded, for the replay)."""
     if how == "other_db":
-        return lambda query, pos: _publisher_elsewhere(source, query, pos, tuple(databases))
+        return lambda query, pos: _publisher_elsewhere(source, query, pos, tuple(databases) if databases else None)
     if how == "html_scrape":
         return lambda query, pos: publisher.page(source, query, pos)
+    if how == "api":
+        return _ieee_api
     return PAGES[source]
+
+
+def open_part(cache_dir, p: Protocol, q: Query) -> tuple[list[dict], dict]:
+    """A publisher's works in the open databases, consulted before its own search (user decision, 05/12/2026). A failure does
+    not stop the publisher's search: it is declared in the report."""
+    info = {"databases": list(manual.substitutes()), "found": 0, "total": 0, "responses": []}
+    with record.collect_responses() as got:
+        try:
+            items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot, how="other_db",
+                                    page=recorded_page(q.source, "other_db"))
+        except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as e:
+            obs.error("study.search.open", e, source=q.source, query=q.query)
+            return [], info | {"failed": f"{type(e).__name__}: {e}"[:300]}
+    return items, info | {"found": len(items), "total": total, "responses": list(dict.fromkeys(got))}
+
+
+def open_only(con, cache_dir, study: str, p: Protocol, q: Query, say=print) -> bool:
+    """The person does not run the publisher's search: the query is answered by the open databases alone, and declared so."""
+    items, info = open_part(cache_dir, p, q)
+    if info.get("failed"):
+        say(f"  the open databases did not answer: {info['failed']}")
+        return False
+    ids: list[int] = []
+    new, _ = add_candidates(con, items, ids)
+    complete = len(items) >= (min(info["total"], p.pilot) if p.pilot else info["total"])
+    run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,note) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (study, q.source, q.query, info["total"], len(items), int(complete), p.pilot, record.dumped(info["responses"]),
+                       manual.method_note(q.source, "other_db"))).lastrowid
+    con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
+    con.commit()
+    say(f"  {q.source}: {len(items)} from the open databases, {new} new; its own database is not searched.")
+    return complete
+
+
+def import_manual(con, cache_dir, study: str, p: Protocol, q: Query, items: list[dict], files: list, total: int) -> int:
+    """Saves what the person exported; for IEEE and ACM, together with what the open databases have (which comes first)."""
+    opened = open_part(cache_dir, p, q) if q.source in ("ieee", "acm") else None
+    return manual.save(con, study, p, q, items, files, total, opened)
 
 
 def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: list | None = None) -> dict:
@@ -231,7 +274,8 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
                        (study, q.source, q.query, p.pilot, top)).fetchone():
             done += 1
             continue
-        if manual.by_hand(q.source):
+        how = manual.via(q.source, p.publisher_auto) if q.source in ("ieee", "acm") else None
+        if manual.by_hand(q.source, p.publisher_auto):
             failed += 1
             say(f"  {q.source}: searched by you on {manual.NAMES[q.source]}, not imported yet (/auto guides you; or study import "
                 f"{q.source} FILES --total N): {manual.search_url(q.source, q.query, p.year_from, p.year_to)}")
@@ -239,11 +283,13 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
             continue
         try:
             with record.collect_responses() as got:
-                note = None
+                note, opened = None, None
                 if top:
                     items, total, note = retrieve_ranked(q, cache_dir, top)
                 else:
-                    items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot)
+                    if how and how != "other_db":
+                        opened = open_part(cache_dir, p, q)
+                    items, total = retrieve(q, cache_dir, p.max_per_query, pilot=p.pilot, how=how)
         except TooMany as e:
             failed += 1
             say(f"  {q.source}: {e.total} results > {p.max_per_query}; refine the query or increase max_per_query: {q.query}")
@@ -255,13 +301,22 @@ def run_queries(con, cache_dir, study: str, p: Protocol, say=print, failures: li
             say(f"  {q.source}: ERROR {type(e).__name__}: {str(e)[:200]}")
             failures.append({"source": q.source, "query": q.query, "kind": classify(e), "message": f"{type(e).__name__}: {e}"[:600]})
             continue
+        complete = bool(note) or len(items) >= (min(total, p.pilot) if p.pilot else total)
+        saved = json.dumps(note) if note else manual.method_note(q.source, how)
+        if opened:
+            found, info = opened
+            if info.get("failed"):
+                say(f"  {q.source}: the open databases did not answer ({info['failed'][:150]}); going on with its own search")
+            else:
+                say(f"  {q.source}: {len(found)} from the open databases first")
+            items, total = found + items, total + info["total"]
+            saved = json.dumps(json.loads(saved) | {"open": info})
         ids: list[int] = []
         new, _ = add_candidates(con, items, ids)
-        complete = bool(note) or len(items) >= (min(total, p.pilot) if p.pilot else total)
         run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,top,note) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)", (study, q.source, q.query, total, len(items), int(complete), p.pilot,
                                                           record.dumped(got), top,
-                                                          json.dumps(note) if note else manual.method_note(q.source))).lastrowid
+                                                          saved)).lastrowid
         con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
         con.commit()
         done += complete

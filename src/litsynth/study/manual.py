@@ -67,9 +67,9 @@ def files_in(paths: list[Path]) -> list[Path]:
     return out
 
 
-def by_hand(source: str) -> bool:
-    """Google Scholar is queried by the person because it offers no sanctioned bulk-search API."""
-    return source == "google_scholar"
+def by_hand(source: str, auto=()) -> bool:
+    """Does the person run this search on the website? Google Scholar always (it offers no sanctioned bulk-search API)."""
+    return source in SOURCES and via(source, auto) == "manual"
 
 
 API_NOTE = json.dumps({"api": True, "method": "api"})
@@ -86,23 +86,30 @@ def substitutes() -> tuple[str, ...]:
     return ("openalex", "scopus") if os.environ.get("ELSEVIER_API_KEY") else ("openalex",)
 
 
-def via(source: str) -> str:
-    """How a publisher is searched (user decision, 04/12/2026): IEEE through its API when there is a key; the website's pages only
-    with an institutional proxy configured; otherwise its works are looked for in other databases."""
+# automatic access to a publisher's website: off until the person asks for it, per study (user decision, 05/12/2026)
+PERMISSIONS = ("ieee-metadata", "ieee-pdf", "acm-metadata", "acm-pdf")
+
+
+def via(source: str, auto=()) -> str:
+    """How a publisher's own search is done (user decision, 05/12/2026). The open databases are always consulted for its works
+    too; besides them: IEEE through its API when there is a key; with an institutional proxy, by the person on the website, or
+    automatically if they asked (`auto`, the protocol's `publisher_auto`); without either, only the open databases."""
     if source == "google_scholar":
         return "manual"
     if source == "ieee" and ieee.has_key():
         return "api"
-    return "html_scrape" if proxy.configured() else "other_db"
+    if not proxy.configured():
+        return "other_db"
+    return "html_scrape" if f"{source}-metadata" in auto else "manual"
 
 
-def method_note(source: str) -> str | None:
-    """How an automated publisher search was performed; manual imports keep their own file metadata."""
+def method_note(source: str, how: str | None = None) -> str | None:
+    """How a publisher search was performed, for the run's record."""
     if source not in SOURCES:
         return None
-    if source == "google_scholar":
+    how = how or via(source)
+    if how == "manual":
         return json.dumps({"method": "manual"})
-    how = via(source)
     if how == "api":
         return API_NOTE
     return SCRAPE_NOTE if how == "html_scrape" else json.dumps({"method": "other_db", "databases": list(substitutes())})
@@ -275,8 +282,9 @@ def articles(items: list[dict]) -> list[dict]:
     in the comparison with the total of the website, and are not imported."""
     return [it for it in items if not it.get("volume")]
 
-def save(con, study: str, p, q, items: list[dict], files: list[tuple[Path, bytes]], total: int) -> int:
-    """Records one manual search as a run of the query: files, records, hits. `total` is what the website showed. Returns new records."""
+def save(con, study: str, p, q, items: list[dict], files: list[tuple[Path, bytes]], total: int, opened=None) -> int:
+    """Records one manual search as a run of the query: files, records, hits. `total` is what the website showed. `opened`:
+    (records, description) of the same publisher's works in the open databases, which come first. Returns new records."""
     kept = articles(items)
     volumes = len(items) - len(kept)
     kept = kept[:p.pilot] if p.pilot else kept
@@ -284,11 +292,13 @@ def save(con, study: str, p, q, items: list[dict], files: list[tuple[Path, bytes
         for path, content in files:
             reply = SimpleNamespace(content=content, headers={"content-type": "text/plain"}, status_code=200)
             record.response(q.source, "FILE", path.name, {"original_sha256": hashlib.sha256(content).hexdigest()}, None, reply)
+    found, info = opened or ([], None)
+    note = ({"volumes": volumes} if volumes else {}) | ({"open": info} if info else {})
     ids: list[int] = []
-    new, _ = add_candidates(con, kept, ids)
+    new, _ = add_candidates(con, found + kept, ids)
     run = con.execute("INSERT INTO query_runs(study,source,query,total,retrieved,complete,pilot,responses,note) VALUES(?,?,?,?,?,1,?,?,?)",
-                      (study, q.source, q.query, total, len(kept), p.pilot, record.dumped(got),
-                       json.dumps({"volumes": volumes}) if volumes else None)).lastrowid
+                      (study, q.source, q.query, total + (info["total"] if info else 0), len(found) + len(kept), p.pilot,
+                       record.dumped(got + (info["responses"] if info else [])), json.dumps(note) if note else None)).lastrowid
     con.executemany("INSERT OR IGNORE INTO hits(run_id,candidate_id) VALUES(?,?)", [(run, i) for i in ids])
     con.commit()
     obs.event("manual_search_imported", source=q.source, total=total, retrieved=len(kept), files=len(files), new=new)
@@ -325,6 +335,15 @@ def limitations(con, study: str, queries: list) -> list[str]:
                         (study, q.source, q.query)).fetchone()
         if not r:
             continue
+        opened = json.loads(r["note"] or "{}").get("open")
+        total, retrieved = r["total"], r["retrieved"]
+        if opened:  # the numbers below are those of the publisher's own search
+            total, retrieved = total - opened["total"], retrieved - opened["found"]
+            used = " and ".join(DATABASE_NAMES[d] for d in opened["databases"])
+            out.append(f"- The works of {NAMES[q.source]} could not be looked for in {used} before its own search: {opened['failed']}"
+                       if opened.get("failed") else
+                       f"- Before its own search, works with the DOI prefixes of {NAMES[q.source]} were looked for in {used} "
+                       f"({opened['found']} records, which may repeat those of that search).")
         if method(r) == "api":
             out.append(f"- {NAMES[q.source]} was searched through its Metadata API ({r['ts'][:10]}). Study packages leave those "
                        "responses out (IEEE API terms), so a replay from a package cannot check this search.")
@@ -337,14 +356,14 @@ def limitations(con, study: str, queries: list) -> list[str]:
             continue
         if method(r) == "html_scrape":
             out.append(f"- {NAMES[q.source]} search results were collected automatically from its HTML search pages ({r['ts'][:10]}; "
-                       f"{r['retrieved']} records). Publisher pages can change, and the search-page responses are left out of study packages; "
+                       f"{retrieved} records). Publisher pages can change, and the search-page responses are left out of study packages; "
                        "a replay from a package cannot check this search. Search cards may omit abstracts or author details.")
             continue
         volumes = json.loads(r["note"]).get("volumes", 0) if r["note"] else 0
         gap = (f" {volumes} entries for whole proceedings volumes (not studies) were left out." if volumes else "") + (
-            f" The count shown by the website and the entries in the files differ ({r['total']} and {r['retrieved'] + volumes})."
-            if r["total"] != r["retrieved"] + volumes and not r["pilot"] else "")
+            f" The count shown by the website and the entries in the files differ ({total} and {retrieved + volumes})."
+            if total != retrieved + volumes and not r["pilot"] else "")
         out.append(f"- {NAMES[q.source]} was searched by a person on its website; the exported results were imported on {r['ts'][:10]} "
-                   f"({r['retrieved']} records; the files are kept in the study record). The tool cannot verify the query and filters "
+                   f"({retrieved} records; the files are kept in the study record). The tool cannot verify the query and filters "
                    f"used on the website, and cannot repeat this search by itself.{gap}")
     return out

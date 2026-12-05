@@ -32,7 +32,10 @@ question.
 - kind "unclear": you cannot tell whether it is the answer.
 `reply`: in the language the person wrote, short and direct, only with what is above; if you do not know, say so. API keys are set
 with `litsynth setup` in a terminal and checked with /doctor; never ask for a key. Databases: Scopus, OpenAlex, arXiv and Semantic Scholar;
-DBLP, Google Scholar, Crossref, MDPI, IEEE Xplore and ACM only when the person names them in the research description. Empty for "input"."""
+DBLP, Google Scholar, Crossref, MDPI, IEEE Xplore and ACM only when the person names them in the research description (IEEE Xplore
+also enters new plans when there is an IEEE API key). Open databases and open copies come first for IEEE and ACM; reading or
+downloading from their websites automatically is off unless the person asks (/study set publisher_auto.+ ieee-metadata, ieee-pdf,
+acm-metadata or acm-pdf; it needs a proxy). Empty for "input"."""
 
 
 def interpret(model: str, context: str, waiting_for: str, text: str, previous: list[tuple[str, str]]) -> Intent | None:

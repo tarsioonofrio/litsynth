@@ -133,12 +133,21 @@ def _search(src: Source, study: str, rep: record.Replay, tmp: Path, found: Resul
         rep.prefer = set(json.loads(run["responses"]))
         try:
             q = protocol.Query(source=run["source"], query=run["query"])
-            if manual.was_manual(run):  # read again from the saved export files
-                items, total = manual.recorded(rep.root, q.source, json.loads(run["responses"]), run["pilot"]), run["total"]
-            elif q.source in manual.SOURCES:  # the way recorded in the run, whatever this machine has configured now
-                note = json.loads(run["note"] or "{}")
-                items, total = search.retrieve(q, tmp / f"cache-{run['id']}", max(run["total"], 1), pilot=run["pilot"],
-                                               page=search.recorded_page(q.source, manual.method(run), note.get("databases")))
+            if q.source in manual.SOURCES:  # the way recorded in the run, whatever this machine has configured now
+                note, how = json.loads(run["note"] or "{}"), manual.method(run)
+                opened = note.get("open")
+                own = run["total"] - (opened["total"] if opened else 0)
+                if how == "manual":  # read again from the saved export files
+                    files = [i for i in json.loads(run["responses"]) if not opened or i not in opened["responses"]]
+                    items, total = manual.recorded(rep.root, q.source, files, run["pilot"]), own
+                else:
+                    items, total = search.retrieve(q, tmp / f"cache-{run['id']}", max(own, 1), pilot=run["pilot"], how=how,
+                                                   page=search.recorded_page(q.source, how, note.get("databases")))
+                if opened and not opened.get("failed"):
+                    found_open, _ = search.retrieve(q, tmp / f"open-{run['id']}", max(opened["total"], 1), pilot=run["pilot"],
+                                                    how="other_db",
+                                                    page=search.recorded_page(q.source, "other_db", opened["databases"]))
+                    items, total = found_open + items, total + opened["total"]
             elif q.source in ranked.SOURCES:
                 items, total, _ = search.retrieve_ranked(q, tmp / f"cache-{run['id']}", run["top"])
             else:

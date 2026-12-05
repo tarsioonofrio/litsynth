@@ -143,17 +143,21 @@
   30/min; k up to 100; records the searched text; https://api.sciencemadereadable.com/llms.txt; would be the first to test); Asta
   from Ai2 (MCP; passages of ~500 words; limits not stated; https://allenai.org/asta/resources/mcp).
 
-- IEEE Xplore and ACM (user decision, 04/12/2026, latest revision; `manual.via`): IEEE uses its Metadata API when `IEEE_API_KEY` is set.
-  The website search pages (`tools/search/publisher.py`) are read only if the person asked for that database AND an institutional
-  proxy is configured (`tools/proxy.configured`) and, for IEEE, there is no key. Otherwise `search._publisher_elsewhere` looks for
-  the publisher's works in OpenAlex (and Scopus with its key) by DOI prefix, and every report says the database was not searched.
-  The collector connects directly: do not route it through the authenticated proxy. Do not bypass authentication, CAPTCHA, rate
-  limits or access denials. Their terms prohibit or restrict robots; the user asked for it despite the discussed risk. Tested on
-  04/12/2026 from the university network, without proxy: IEEE search page without results in the HTML, ACM PDF 403.
-  PDF download from these websites takes the database as a source and a configured proxy. IEEE and ACM enter the plan only when
-  asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
-- IEEE/ACM websites for download (`tools/fetch.fetch(publishers=...)`): opened only with a configured proxy and for the databases
-  the person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default,
+- IEEE Xplore and ACM (user decision, 05/12/2026; replaces the rules of 04/12/2026). **Open databases and open copies come
+  first**, with or without key or proxy: with IEEE/ACM in the plan, `search.open_part` looks for the publisher's works in
+  OpenAlex (and Scopus with its key) by DOI prefix before the publisher's own search, in the same run (`note.open`); PDFs try
+  arXiv and open-access copies (`tools/fetch/openaccess.py`, never into the publishers' sites) before the publisher.
+  Own search (`manual.via`): IEEE API with `IEEE_API_KEY` (then IEEE enters new plans by itself); with an institutional proxy
+  (`tools/proxy.configured`), by the person on the website (default) or automatically; without either, none, and the report
+  says the database was not searched. **Automatic access to the websites is off by default**: `publisher_auto`
+  (`ieee-metadata`, `ieee-pdf`, `acm-metadata`, `acm-pdf`), per study, set only by the person (never by the Advisor's draft);
+  PDF permission does not require the database in the search. Importing exported files always works. The collector of search
+  pages connects directly: do not route it through the authenticated proxy. Do not bypass authentication, CAPTCHA, rate limits
+  or access denials. Their terms prohibit or restrict robots; the user asked for it despite the discussed risk. Tested on
+  04/12/2026 from the university network, without proxy: IEEE search page without results in the HTML, ACM PDF 403. The RSS
+  feed remains unsupported. The open-copy download was tested only with simulated answers.
+- IEEE/ACM websites for download (`tools/fetch.fetch(publishers=...)`): opened only with a configured proxy and for the
+  publishers the person asked to download from (study: `publisher_auto`; `litsynth fetch --publishers`). Closed by default,
   including the old `/run` flow.
 - Semantic Scholar as a database (user request, 04/12/2026; `semanticscholar.search_page`, `querystring._semantic_scholar`): a default
   database (`protocol.DATABASES`; user decision, 04/12/2026), key optional. Bulk search; stored queries are in its syntax; `total` is
@@ -193,6 +197,9 @@
   (hash of question, research questions, inclusion, exclusion). Every door that saves the protocol (`/study set`, plan approval,
   plain-words adjustment) must warn first; `Guide.approve` requires "redo" and offers `r`/`study revert`. Year through the field
   `anos`, never through the inclusion text.
+
+- Future demand (user request, 05/12/2026), do not implement without a request: find out how to get data through the CAPES
+  Periodicals Portal with CAFe remote access (https://biblioteca.pucrs.br/recursos-tecnologicos/acesso-remoto/cafe/).
 
 ## Git and machines
 - Work on branch `dev` by default (user decisions, 05/12/2026). `main` receives it through a pull request, or by a direct merge
