@@ -9,7 +9,7 @@ ARG BUILD=unknown
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git xauth xvfb \
+ && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 xauth xvfb \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir uv
 
