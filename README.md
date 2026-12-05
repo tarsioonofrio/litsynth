@@ -229,7 +229,8 @@ entitlement, which for academic research means a link with an institution that s
 2. Click **Create API Key**. Fill in a name (e.g. `litsynth`) and, if the form asks for a website, the institution's. Read and
    accept the terms, and copy the key.
 3. Use it **inside the institution's network**, through its VPN or through its proxy (`PROXY_HOST` as `host:port`, `PROXY_USER`,
-   `PROXY_PASS`; `litsynth setup` asks for them).
+   `PROXY_PASS`; `litsynth setup` asks for them, and [finds the address](#finding-the-proxy-address) if you only have the
+   instructions).
 4. Check in a project with `litsynth doctor`.
 
 **Limits and terms:** quotas are renewed every seven days; academic use is non-commercial only and restricts which metadata may
@@ -312,6 +313,21 @@ one.
 > **For the agent:** do not ask for, read or display keys; do not create accounts, accept terms or request keys on the person's
 > behalf. Hand over the steps above, ask them to run `litsynth setup` in their own terminal, and check the result only with
 > `litsynth doctor`, which does not show values. A missing key does not block the installation: say what stops working.
+
+#### Finding the proxy address
+
+Institutions often publish instructions instead of saying "host and port". When `litsynth setup` asks for `PROXY_HOST`, you can
+give any of these:
+
+- the address itself, `host:port`;
+- the link to the **automatic configuration file** (`.pac`), the one browsers call "automatic proxy configuration URL";
+- the link to the library or IT page with the instructions;
+- the path of a saved page or PDF with them, or their text pasted (finish with an empty line).
+
+The program lists the addresses it found and where, and you choose; nothing is saved without that. **Your password is sent to
+this address**, so check that it belongs to your institution. Links that only open inside the institution have to be saved there
+first. **EZproxy** (links with `login?url=`) is not supported: use the VPN or run inside the institution's network. After saving,
+`litsynth doctor` tests the connection.
 
 ### 5. First run: guided preparation
 

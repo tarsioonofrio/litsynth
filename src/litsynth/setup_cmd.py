@@ -5,6 +5,7 @@ Keys are typed without appearing on screen, saved only in the credentials file (
 """
 import getpass
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from . import accounts, backends, doctor, names, obs, project
+from .tools import proxy_find
 
 # (variable, accepted aliases, question, is it a secret)
 KEYS = (
@@ -26,7 +28,8 @@ KEYS = (
     ("ARXIV_CONTACT", (), "arXiv: optional contact e-mail, sent to arXiv with each request; reduces blocks", False),
 )
 PROXY = (
-    ("PROXY_HOST", (), "Proxy host, as host:port", False),
+    ("PROXY_HOST", (), "Proxy of your institution: host:port. If you do not know it, give the link to the instructions or to the "
+     "automatic configuration (.pac) file, the path of a document with them, or paste their text", False),
     ("PROXY_USER", ("PUCRS_USER",), "Proxy user", False),
     ("PROXY_PASS", ("PUCRS_PASS",), "Proxy password", True),
 )
@@ -143,6 +146,35 @@ def models(ask, say, run=subprocess.run) -> dict[str, str]:
     return chosen
 
 
+def ask_proxy(question: str, ask, say) -> str:
+    """The proxy address, typed or found in the institution's instructions and confirmed by the person; empty to skip."""
+    while True:
+        first = ask(f"\n  {question}\n  PROXY_HOST (Enter to skip): ").strip()
+        if not first:
+            return ""
+        if host := proxy_find.address(first):
+            return host
+        lines = [first]
+        if not re.match(r"https?://", first) and not Path(first.strip("'\"")).expanduser().is_file():
+            say("  (pasting text: finish with an empty line)")
+            while line := ask("  > "):
+                lines.append(line)
+        found, notes = proxy_find.discover("\n".join(lines))
+        for note in notes:
+            say(f"  note: {note}")
+        if not found:
+            say("  I found no proxy address (host and port) there. Try the .pac file, another page or the address itself; or ask "
+                "the institution's IT support for the \"HTTP proxy host and port\".")
+            continue
+        say("  Found:")
+        for n, (host, where) in enumerate(found, 1):
+            say(f"    {n}) {host}   (in {where})")
+        say("  Your proxy password will be sent to the address you choose: check that it belongs to your institution.")
+        got = ask(f"  Number of the proxy to use (1-{len(found)}), or Enter for none of them: ").strip()
+        if got.isdigit() and 0 < int(got) <= len(found):
+            return found[int(got) - 1][0]
+
+
 def credentials(ask, ask_secret, say) -> None:
     path = env_file()
     have = {k: v for k, v in dotenv_values(path).items() if v} if path.exists() else {}
@@ -162,12 +194,22 @@ def credentials(ask, ask_secret, say) -> None:
             if value.strip():
                 new[name] = value.strip()
 
+    def proxy_items():
+        if have.get("PROXY_HOST") and not proxy_find.address(have["PROXY_HOST"]):  # a link saved where the address goes
+            say("  PROXY_HOST is not in the form host:port; let us find the address.")
+            have.pop("PROXY_HOST")
+        for item in PROXY:
+            if item[0] != "PROXY_HOST" or have.get("PROXY_HOST"):
+                collect((item,))
+            elif host := ask_proxy(item[2], ask, say):
+                new["PROXY_HOST"] = host
+
     collect(KEYS)
     collect([(name, (), "Key of an API provider declared in this project's litsynth.toml", True)
              for name in sorted(backends.api_keys())])
     if any(have.get(n) for item in PROXY for n in (item[0], *item[1])) or \
             _yes(ask, "\n  Do you need your institution's proxy (you are outside its network)?", False):
-        collect(PROXY)
+        proxy_items()
     if new:
         write_values(path, new)
         obs.register_secrets(new)

@@ -188,7 +188,11 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
 
     # institution proxy (through a local forwarder; spends no API quota)
     host, u, p = os.environ.get("PROXY_HOST"), os.environ.get("PROXY_USER"), os.environ.get("PROXY_PASS")
-    if host and u and p:
+    from .tools import proxy_find
+    if host and not proxy_find.address(host):
+        add("institution proxy", "fail", "PROXY_HOST is not in the form host:port",
+            "run litsynth setup: it finds the address from the instructions or the .pac file of your institution")
+    elif host and u and p:
         from .tools.proxy import AuthProxy
         port = AuthProxy(host, u, p).start()
         for target in ("ieeexplore.ieee.org:443", "dl.acm.org:443", "api.elsevier.com:443"):
