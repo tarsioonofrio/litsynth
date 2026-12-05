@@ -691,7 +691,8 @@ declared);
   those files.
 
 **Pace, to avoid blocks.** Intervals are shared by every litsynth process on the machine. There are 30 seconds between two PDF
-downloads from IEEE, and the same for ACM (5 seconds for other publishers); arXiv gets one request every 3 seconds, counting API,
+downloads from IEEE, and the same for ACM (5 seconds for other publishers); search pages are 30 seconds apart on ACM and 120
+on IEEE; arXiv gets one request every 3 seconds, counting API,
 PDF and HTML pages together. When a site refuses (IEEE or ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops
 sending requests to it for 6 hours (arXiv: 1 hour) and says until when; what was left is tried again after that. This lowers the
 risk of a block, but cannot rule it out.

@@ -19,7 +19,7 @@ from .common import http, throttle
 
 UA = {"User-Agent": "litsynth/0.3 (bibliographic metadata research)"}
 PAGE_SIZE = {"ieee": 25, "acm": 50}
-MIN_INTERVAL = 120.0
+MIN_INTERVAL = {"ieee": 120.0, "acm": 30.0}  # seconds between search pages (ACM: user request, 04/12/2026)
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>?#]+", re.I)
 
 
@@ -246,7 +246,7 @@ def page(source: str, query: str, pos: int | None = None, year_from: int | None 
     url = _url(source, query, pos, year_from, year_to)
     if why := pace.paused(f"site-{source}"):
         raise RuntimeError(f"{source}: no access; {why}")
-    throttle(f"publisher-{source}", MIN_INTERVAL)
+    throttle(f"publisher-{source}", MIN_INTERVAL[source])
     response = http(source, "GET", url, timeout=60, follow_redirects=True, headers=UA)
     if response.status_code in (401, 403, 418, 429):
         pace.pause(f"site-{source}", 6 * 3600, f"the search page was refused ({response.status_code})")
