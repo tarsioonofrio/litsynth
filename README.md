@@ -7,8 +7,8 @@ then searches the databases, screens, downloads, classifies and writes the repor
 can be traced to its articles and the study can be checked again later.
 
 The databases are Scopus, OpenAlex, arXiv and Semantic Scholar. On request it also searches DBLP through its publication API, Crossref and MDPI,
-searches IEEE Xplore (by API with a key) and the ACM Digital Library, looking in the open databases first; their websites are
-read automatically only if you ask. Results that you export from IEEE Xplore, ACM or Google Scholar can be imported too.
+searches IEEE Xplore and the ACM Digital Library. Results that you export from IEEE Xplore, ACM or Google Scholar can be
+imported too.
 
 **Light on resources:** one subscription is enough (the project then has two agents), a mapping reads only titles and abstracts by
 default and downloads no PDF, and the model that does the bulk of the reading can come from [an API with a free
@@ -204,7 +204,7 @@ message**. You type it only in `litsynth setup`, which hides what you type.
 | [OpenAlex](#openalex) | `OPENALEX_API_KEY` | **get it first** | free account; copy it in the settings | queries with more than 200 results fail |
 | [Scopus (Elsevier)](#scopus-elsevier) | `ELSEVIER_API_KEY` | recommended, if your institution subscribes | developer portal | no Scopus search or snowballing |
 | [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | its search is often refused for rate limit; abstracts and citations may be missing |
-| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | no API search; open databases, and [your exports](#ieee-xplore-and-acm-digital-library) |
+| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | no API search; you can [import an export](#ieee-xplore-and-acm-digital-library) |
 
 arXiv, Crossref and MDPI (searched through Crossref) need no key.
 
@@ -797,24 +797,6 @@ replay from a package cannot check that search), but the database and the model 
 Checked against the live API on 04/12/2026 with one boolean query (28 results, all with abstract, DOI, authors and venue); paging
 beyond the first page of results has not been checked live.
 
-**Open databases first.** When IEEE or ACM is in the plan, litsynth first looks for the publisher's works in OpenAlex (and
-Scopus, with its key), by DOI prefix (IEEE: 10.1109 and 10.23919; ACM: 10.1145), with or without a key or proxy. Then the
-publisher's own search completes it, because those databases do not search the same way and may find much less (in one test
-query, the IEEE API returned 28 records and OpenAlex 2):
-
-| You have | Publisher's own search |
-|---|---|
-| `IEEE_API_KEY` (IEEE) | the Metadata API; IEEE also enters every **new** plan by itself (write "without IEEE" to leave it out) |
-| an institutional proxy, no IEEE key; ACM with a proxy | **you** search on the website and export (the default); or ask `/auto` to read the results automatically |
-| neither | none: every report declares that the database itself was **not searched**; an export can still be imported |
-
-At the manual search `/auto` opens the link (or shows it, without a screen) and the folder for the files, and offers: `o` to
-keep only what the open databases have, `a` to read the website automatically from then on.
-
-**Automatic access is off until you ask**, per study: answer `a` at those questions, or type
-`/study set publisher_auto.+ ieee-metadata` (also `ieee-pdf`, `acm-metadata`, `acm-pdf`). It needs the proxy, is recorded in
-the protocol history and cannot be turned on by the Advisor. The terms of both publishers prohibit or restrict robots.
-
 **Importing results you exported.** You search on the website, export, and litsynth reads the files:
 
 - **Add the database to the plan:** ask in the research description ("search Scopus and ACM"), or type
@@ -832,13 +814,6 @@ PDF downloads from IEEE, and the same for ACM (5 seconds for other publishers); 
 120 on IEEE; arXiv gets one request every 3 seconds, counting API, PDF and HTML pages together. When a site refuses (IEEE or
 ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops sending requests to it for 6 hours (arXiv: 1 hour) and
 says until when; what was left is tried again after that. This lowers the risk of a block, but cannot rule it out.
-
-**PDF download.** For IEEE and ACM works, open copies come first, with or without a key or proxy: arXiv (by identifier or
-the same title) and other open-access copies listed by OpenAlex or Semantic Scholar (the report says when the copy may differ
-from the published version). The publisher's website is opened only if you asked for automatic PDF download (`ieee-pdf`,
-`acm-pdf`) and a proxy is configured; whether the database is in the search does not matter. Otherwise the missing ones go to
-`missing_pdfs.csv`: download them by hand into `inbox/`. At that point `/auto` can open their pages in your browser, five at a
-time, or switch the automatic download on. In `litsynth fetch`, ask with `--publishers ieee,acm`.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
