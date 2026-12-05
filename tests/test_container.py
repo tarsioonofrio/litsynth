@@ -27,7 +27,7 @@ def test_mounts_the_project_at_the_same_path_from_a_subfolder(tmp_path):
     real = os.path.realpath(project)
     assert got.returncode == 0 and f"{real}:{real}" in lines and f"{real}/inbox" in lines
     assert "litsynth-home:/home/litsynth" in lines and lines[-3:-1] == ["litsynth", "status"]
-    assert "--userns=keep-id" in run(tmp_path, project, engine="podman").stdout
+    assert "--userns=keep-id:uid=1000,gid=1000" in run(tmp_path, project, engine="podman").stdout
 
 
 def test_refuses_the_home_and_the_code_folder(tmp_path):
@@ -39,6 +39,7 @@ def test_refuses_the_home_and_the_code_folder(tmp_path):
 def test_build_passes_the_user_and_the_commit(tmp_path):
     out = run(tmp_path, tmp_path, "build").stdout
     assert f"UID={os.getuid()}" in out and "BUILD=" in out and str(REPO / "Dockerfile") in out
+    assert "UID=" not in run(tmp_path, tmp_path, "build", engine="podman").stdout  # mapped when it runs
 
 
 def test_the_image_gets_only_the_code_and_updates_by_rebuilding(monkeypatch):

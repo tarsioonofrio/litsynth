@@ -1,4 +1,4 @@
-# litsynth in a container (Docker or Podman). Build and run with container/litsynth.sh.
+# litsynth in a container (Podman or Docker). Build and run with container/litsynth.sh.
 # Logins, keys and the search model live in the volume mounted at /home/litsynth, never in the image.
 FROM python:3.13-slim-bookworm
 

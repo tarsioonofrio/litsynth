@@ -9,11 +9,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [docker, podman]
+        engine: [podman, docker]
     env:
       LITSYNTH_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
+      - run: ${{ matrix.engine }} --version
       - run: container/litsynth.sh build
       - name: program, model programs and browser inside the image
         run: |

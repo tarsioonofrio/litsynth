@@ -28,7 +28,7 @@
   dependencies, environment variables, default models or first use.
 
 ## Container
-- `Dockerfile` + `container/litsynth.sh` (user request, 05/12/2026): logins, keys and models only in the home volume, never in the
+- `Dockerfile` + `container/litsynth.sh` (user request, 05/12/2026; the user prefers Podman: keep it first): logins, keys and models only in the home volume, never in the
   image; `.dockerignore` is an allow list; only the project folder is mounted, at the same path (the database stores paths).
   A new run-time file of the program must be copied by the Dockerfile.
 

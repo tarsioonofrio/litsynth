@@ -64,7 +64,7 @@ work.
 checked on GitHub's Mac machines (macOS 26 on Apple Silicon and macOS 15 on Intel, 04/12/2026). Nobody has used it day to day on
 a Mac yet, and it was not run there with the model programs logged in.
 
-**Containers:** see [Running in a container](#running-in-a-container-docker-or-podman).
+**Containers:** see [Running in a container](#running-in-a-container-podman-or-docker).
 
 **Windows:** it does not run natively. Install [WSL](https://learn.microsoft.com/windows/wsl/install) (`wsl --install`), open
 the Linux terminal and follow the Linux steps there. This was not tested.
@@ -374,10 +374,14 @@ Scopus and Semantic Scholar. How to read it:
 | `Chrome (CDP)` | no: the browser starts by itself when needed |
 | `env ...`, `institution proxy`, real queries | only for what you configured in steps 4 and 5 |
 
-### Running in a container (Docker or Podman)
+### Running in a container (Podman or Docker)
 
 An alternative to steps 1 to 3: the image brings litsynth (with the locked dependencies), the three model programs, Chromium and
-Xvfb. You need `git` and Docker or Podman.
+Xvfb. You need `git` and [Podman](https://podman.io/docs/installation) (4.3 or later; lighter, with no background service and no
+administrator rights to run) or Docker. The script uses Podman when both are installed. On Linux, Podman without root needs a
+range of subordinate user IDs for your account (`/etc/subuid` and `/etc/subgid`) and image storage on a local disk, not on a
+network home; if your account comes from the institution's directory, ask the administrator. On a Mac, run `podman machine init`
+and `podman machine start` first (not tested).
 
 ```bash
 git clone https://github.com/tarsioonofrio/litsynth.git ~/repos/litsynth
@@ -393,8 +397,8 @@ mkdir -p ~/reviews/pilot && cd ~/reviews/pilot
 - **Logins** happen inside the container, during the preparation (or `litsynth.sh setup`): open on your machine the address that
   is shown. Your logins and `~/.config/litsynth/env` from outside the container are not used.
 - **Reports** do not open by themselves: `/open` shows the file path; open it on your machine.
-- **A model server on your machine** (Ollama and the like): use `http://host.docker.internal:PORT/v1` with Docker, or
-  `http://host.containers.internal:PORT/v1` with Podman, and note that [API providers](#a-model-from-an-api-free-tiers-included)
+- **A model server on your machine** (Ollama and the like): use `http://host.containers.internal:PORT/v1` with Podman, or
+  `http://host.docker.internal:PORT/v1` with Docker, and note that [API providers](#a-model-from-an-api-free-tiers-included)
   accept plain `http` only for `localhost`.
 - **Updating:** `git pull` in the code folder and `litsynth.sh build` again (add `--no-cache` to also update the model programs).
 - **Browser:** inside the container Chromium runs without its own sandbox; the container is what isolates it. The model programs
