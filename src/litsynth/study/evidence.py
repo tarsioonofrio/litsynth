@@ -87,6 +87,9 @@ def _selection(con, study: str, p: Protocol, rows: list[dict], phases: dict, det
             if p.selection_limit:
                 L += _section("Not prioritised", "not-prioritised", _papers([r for r in rows if r["id"] in skip], detailed))
             kept = [r for r in rows if final.get(r["id"], {}).get("decision") == "include" and r["id"] not in unread]
+            from .mapping import abstract_only
+            if abstract_only(con, study, p):
+                continue
             L += _section("Included by title and abstract (full texts sought)", "included-title", _papers(kept, detailed))
             L += _section("Full texts not retrieved", "not-retrieved",
                           _papers([r for r in kept if r["id"] not in phases["fulltext"][1]], detailed))

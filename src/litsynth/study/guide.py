@@ -140,6 +140,26 @@ def unsized(con, study: str, p) -> int | None:
     return n
 
 
+def _mapping_step(con, root: Path, study: str, version_number: int, p) -> tuple[str, str | None] | None:
+    """The next step of the mapping; None when its report is up to date."""
+    try:
+        scheme = mapping.scheme(con, study)
+    except SystemExit:
+        return ("facets_approve", None) if mapping.draft_path(root, study).exists() else ("facets", None)
+    if _facets_changed(root, study, scheme):
+        return "facets_approve", "changed"
+    version = mapping.answer_version(con, study, p)
+    covered = [r["id"] for r in mapping.mapped(con, study, p)]
+    if answers.report_current(con, study, "mapping", covered, f"{version_number}:{version}"):
+        return None
+    if any(i not in answers.load(con, study, "classification", version) for i in covered) or not covered:
+        return "classify", None
+    r = answers.result(con, study, "classification", version, p)
+    if p.human_check and (not r or (not r["passed"] and not waived(con, study, "classification", version))):
+        return "sample", "classification"
+    return "map", None
+
+
 def _next(con, root: Path, study: str) -> tuple[str, str | None]:
     cur = protocol.latest(con, study)
     draft = root / "outputs" / study / "protocol.json"
@@ -155,12 +175,19 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
         if set(p.known_papers) - registered:
             return "start_set", None
     crit = p.criteria_hash()
+    abstract_only = mapping.abstract_only(con, study, p)  # a mapping by abstract needs no PDF: only a review downloads
     for phase in screen.PHASES:
         if phase == "fulltext":
             if con.execute("SELECT 1 FROM meta WHERE key=?", (_select_key(study),)).fetchone():
                 return "select", None
             if p.selection_limit and select.unscored(con, study, p):
                 return "prioritize", None
+            if abstract_only:
+                continue
+            # with a review, the mapping by abstract comes first (with snowballing, after it: the set still grows)
+            if "snowballing" not in p.methods and mapping.by_abstract(con, study, p):
+                if step := _mapping_step(con, root, study, cur[0], p):
+                    return step
             title = screen.decisions(con, study, "title", crit)
             ids = {r["id"] for r in screen.eligible(con, study, "title", p)}
             wanted = {c for c, v in title.items() if c in ids and v.get("final", {}).get("decision") == "include"}
@@ -176,22 +203,8 @@ def _next(con, root: Path, study: str) -> tuple[str, str | None]:
         if con.execute("SELECT 1 FROM meta WHERE key=?", (f"snow_open:{study}",)).fetchone() or snowball.frontier(con, study, p):
             return "snowball", None
     ids = [r["id"] for r in screen.included(con, study, p)[0]]
-    if "mapping" in p.methods:
-        try:
-            scheme = mapping.scheme(con, study)
-        except SystemExit:
-            return ("facets_approve", None) if mapping.draft_path(root, study).exists() else ("facets", None)
-        if _facets_changed(root, study, scheme):
-            return "facets_approve", "changed"
-        version = mapping.answer_version(con, study, p)
-        covered = [r["id"] for r in mapping.mapped(con, study, p)]
-        if not answers.report_current(con, study, "mapping", covered, f"{cur[0]}:{version}"):
-            if any(i not in answers.load(con, study, "classification", version) for i in covered) or not covered:
-                return "classify", None
-            r = answers.result(con, study, "classification", version, p)
-            if p.human_check and (not r or (not r["passed"] and not waived(con, study, "classification", version))):
-                return "sample", "classification"
-            return "map", None
+    if "mapping" in p.methods and (step := _mapping_step(con, root, study, cur[0], p)):
+        return step
     if "review" in p.methods:
         versions = slr.versions(p)
         if not answers.report_current(con, study, "slr", ids, str(cur[0])):
@@ -972,6 +985,9 @@ class Guide:
         reached = [name for name, level, wanted in (
             ("search", 1, bool(p.queries)), ("base", 2, bool(p.queries)), ("snowball", 3, "snowballing" in p.methods),
             ("mapping", 4, "mapping" in p.methods and "review" in p.methods)) if wanted and rank >= level]
+        if (code == "fetch" or (code, arg) == ("screen", "fulltext")) and "review" in p.methods and mapping.by_abstract(
+                self.con, study, p) and (protocol.folder(self.root, study) / "mapping.md").is_file():
+            reached.append("mapping")
         if not reached:
             return
         records = search.records(self.con, study, p)
@@ -980,7 +996,7 @@ class Guide:
         def key(name: str) -> str:
             what = [p.criteria_hash(), p.year_from, p.year_to, len(records)]
             if name != "search":
-                what += [p.selection_limit, len(kept)]
+                what += [p.selection_limit, len(mapping.mapped(self.con, study, p)) if name == "mapping" else len(kept)]
             return f"milestone:{study}:{name}:" + hashlib.sha256(json.dumps(what, default=str).encode()).hexdigest()[:16]
 
         name = reached[-1]

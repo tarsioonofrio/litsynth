@@ -59,13 +59,16 @@ def version(p: Protocol) -> str:
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
-def pool(con, study: str, p: Protocol) -> list[dict]:
+def pool(con, study: str, p: Protocol, by_abstract: bool = False) -> list[dict]:
     """Included by title and abstract that can still get in: neither excluded at full reading nor without available text.
 
     Whoever leaves here opens a place for the next in the order."""
-    no_text = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok'")}
     crit = p.criteria_hash()
-    title, full = decisions(con, study, "title", crit), decisions(con, study, "fulltext", crit)
+    title = decisions(con, study, "title", crit)
+    no_text, full = set(), {}  # `by_abstract`: what happens at full text does not change who is in
+    if not by_abstract:
+        no_text = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok'")}
+        full = decisions(con, study, "fulltext", crit)
     return [dict(r) for r in eligible(con, study, "title", p)
             if title.get(r["id"], {}).get("final", {}).get("decision") == "include"
             and full.get(r["id"], {}).get("final", {}).get("decision") != "exclude" and r["id"] not in no_text]
@@ -233,11 +236,11 @@ def cut(ranked: list[dict], p: Protocol, limit: int | None = None) -> dict[int, 
     return out
 
 
-def deferred(con, study: str, p: Protocol) -> set[int]:
+def deferred(con, study: str, p: Protocol, by_abstract: bool = False) -> set[int]:
     """Articles the selection leaves out (empty if there is no selection). Without a score also stays out, until scored."""
     if not p.selection_limit:
         return set()
-    rows = pool(con, study, p)
+    rows = pool(con, study, p, by_abstract)
     chosen = cut(ranking(con, study, p, rows), p)
     return {r["id"] for r in rows if r["id"] not in chosen}
 

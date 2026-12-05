@@ -181,6 +181,8 @@ def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str
         from .slr import versions as form
         return _human([(kind, answers.result(con, study, kind, form(p)[kind], p))], p)
 
+    if n["abstract_only"]:
+        voting = voting.replace(" and on each retrieved full text", "") + "; full texts were not retrieved or assessed"
     chosen, phase = included(con, study, p)
     total = len(chosen)
     basis = " (selected by title and abstract only)" if total and phase == "title" else ""
@@ -206,7 +208,7 @@ def _review_items(con, root: Path, study: str, p: Protocol, n: dict) -> dict[str
         "16a": ("![PRISMA 2020 flow diagram](figures/prisma-flow.svg) — records: " + link(n["unique"], "records")
                 + ", excluded by title and abstract: " + link(t["excluded"], "excluded-title") + ", excluded after full text: "
                 + link(f["excluded"], "excluded-fulltext") + ", included: " + link(total, "included") + basis + "."),
-        "16b": (f"Excluded after full text, with criterion and reason: {link(f['excluded'], 'excluded-fulltext')} records; full texts "
+        "16b": "Full texts were not retrieved or assessed: the mapping reads title and abstract." if n["abstract_only"] else (f"Excluded after full text, with criterion and reason: {link(f['excluded'], 'excluded-fulltext')} records; full texts "
                 f"not retrieved: {link(f['not_retrieved'], 'not-retrieved')}. Which of them “appear to meet the criteria”: {AUTHORS}"),
         "17": f"Included studies{basis}: {link(total, 'included')}.",
         "24a": f"No registration is recorded. {AUTHORS}",
@@ -250,6 +252,10 @@ def _flow_figure(n: dict, included_now: int) -> str:
             2: ("Reports not retrieved", [f"n = {f['not_retrieved']}"]),
             3: ("Reports excluded", ([f"{k}: {v}" for k, v in f["excluded_by_criterion"].items()] or [f"n = {f['excluded']}"])
                 + ([f"not prioritised after reading: {f['not_prioritised_after_reading']}"] if f["not_prioritised_after_reading"] else []))}
+    if n["abstract_only"]:  # nothing was retrieved: from the screening straight to the included ones
+        main = [main[0], main[1], ("Studies included by title and abstract", [f"n = {included_now}", "full texts not sought"])]
+        side = {0: side[0], 1: ("Records excluded", [f"n = {t['excluded']}", *([f"not prioritised: {t['not_prioritised']}"]
+                                                     if t["not_prioritised"] else [])])}
     return charts.flow(main, side)
 
 

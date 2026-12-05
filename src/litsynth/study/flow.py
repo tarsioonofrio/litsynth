@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .. import report_html
 from .protocol import NO_HUMAN, Protocol, amendments, folder
-from .screen import SINGLE, decisions, eligible, in_years, kappa, sample_result
+from .screen import included, SINGLE, decisions, eligible, in_years, kappa, sample_result
 from .search import known_found, records, runs
 from .snowball import ACCEPTED, NO_ACCESS, UNAVAILABLE, served, table
 
@@ -56,7 +56,19 @@ def numbers(con, study: str, p: Protocol) -> dict:
     t["fulltext"]["included"] -= after
     t["fulltext"]["sought"] = t["title"]["included"] - len(unread)
     t["fulltext"]["not_retrieved"] = t["fulltext"]["sought"] - t["fulltext"]["eligible"]
+    from .mapping import abstract_only
+    out["abstract_only"] = abstract_only(con, study, p)  # a mapping by abstract: no full text was sought
+    if out["abstract_only"]:
+        t["title"]["not_prioritised"] = len(skip)
+        t["fulltext"].update(not_prioritised=0, sought=0, not_retrieved=0)
     return out
+
+
+def _abstract_rows(con, study: str, p: Protocol, t: dict, link) -> list[str]:
+    return [*([f"| Not prioritised (see [selection.md](selection.md)) | {link(t['not_prioritised'], 'not-prioritised')} |"]
+              if p.selection_limit else []),
+            "| Full texts | not sought: the mapping reads title and abstract |",
+            f"| **Included by title and abstract** | {link(len(included(con, study, p)[0]), 'included')} |"]
 
 
 def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
@@ -75,14 +87,15 @@ def write_flow(con, root: Path, study: str, p: Protocol) -> Path:
          f"| Without abstract | {link(n['without_abstract'], 'no-abstract')} |",
          f"| Excluded by title and abstract | {link(t['excluded'], 'excluded-title')} |",
          *([f"| Not prioritised, not read (see [selection.md](selection.md)) | {link(f['not_prioritised'], 'not-prioritised')} |"]
-           if p.selection_limit else []),
+           if p.selection_limit and not n["abstract_only"] else []),
+         *(_abstract_rows(con, study, p, t, link) if n["abstract_only"] else [
          f"| Full texts sought | {link(f['sought'], 'included-title')} |",
          f"| Full texts not retrieved | {link(f['not_retrieved'], 'not-retrieved')} |",
          f"| Full texts assessed | {f['decided']} of {f['eligible']} |",
          f"| Excluded after full text | {link(f['excluded'], 'excluded-fulltext')} |",
          *([f"| Passed full text, not prioritised | {link(f['not_prioritised_after_reading'], 'not-prioritised')} |"]
            if p.selection_limit else []),
-         f"| **Included** | {link(f['included'], 'included')} |", "",
+         f"| **Included** | {link(f['included'], 'included')} |"]), "",
          "Each linked number opens the records behind it. Reporting checklists: [prisma.md](prisma.md).", ""]
     if n["queries_complete"] < n["queries"]:
         L += [f"> **Incomplete search:** {n['queries'] - n['queries_complete']} of {n['queries']} queries have not been fully retrieved.", ""]

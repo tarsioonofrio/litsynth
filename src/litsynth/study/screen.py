@@ -376,9 +376,9 @@ def sample_result(con, study: str, phase: str, p: Protocol, batch: int | None = 
             "false_inclusions": sorted(r["candidate_id"] for r in wrong if r["decision"] == "include")}
 
 
-def require_screened(con, study: str, p: Protocol) -> None:
+def require_screened(con, study: str, p: Protocol, phases: tuple = PHASES) -> None:
     """Analyzing with articles still without a decision (e.g. new ones from snowballing) would give an incomplete set without warning."""
-    for phase in PHASES:
+    for phase in phases:
         d = decisions(con, study, phase, p.criteria_hash())
         left = sum("final" not in d.get(r["id"], {}) for r in eligible(con, study, phase, p))
         if left and (phase == "title" or any("final" in v for v in d.values())):

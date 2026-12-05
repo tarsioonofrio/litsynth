@@ -27,6 +27,14 @@ def counts(con, study: str, p: Protocol, ids: set[int]) -> list[str]:
     unread = (deferred(con, study, p) & passed) - set(read)
     with_text = {r["id"] for r in eligible(con, study, "fulltext", p)}
     kept, phase = included(con, study, p)
+    from .mapping import abstract_only
+    if abstract_only(con, study, p):
+        return ["| Step | Records |", "|---|---|", f"| Unique records | {len(rows)} |",
+                f"| Outside the year range | {len(rows) - len(inside)} |",
+                f"| Screened by title and abstract | {len(judged)} of {len(inside)} |",
+                f"| Excluded by title and abstract | {len(judged) - len(passed)} |",
+                "| Full texts | not sought: the mapping reads title and abstract |",
+                f"| **Included by title and abstract** | {sum(r['id'] in ids for r in kept)} |", ""]
     final = sum(r["id"] in ids for r in kept) if phase == "fulltext" else 0
     left_out = sum(d == "include" for d in read.values()) - final  # passed the reading, outside the priority selection
     return ["| Step | Records |", "|---|---|", f"| Unique records | {len(rows)} |",

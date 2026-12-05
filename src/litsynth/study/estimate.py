@@ -118,6 +118,23 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
     rate = judged.count("include") / len(judged) if len(judged) >= 50 else TITLE_RATE
     unjudged = sum("final" not in title.get(r["id"], {}) for r in records)
     inside = [r["id"] for r in records if title.get(r["id"], {}).get("final", {}).get("decision") == "include"]
+    from . import mapping
+    if mapping.abstract_only(con, study, p):  # no PDF and no full-text screening: only priority scores and classification
+        possible = len(inside) + unjudged * rate
+        studies = possible if limit is None else min(limit, possible)
+        if limit is not None and limit < possible:
+            scored = answers.load(con, study, select.KIND, select.version(p))
+            add("priority", "A", sum(c not in scored for c in inside) + unjudged * rate, size["priority"])
+        try:
+            done = set(answers.load(con, study, "classification", mapping.answer_version(con, study, p)))
+            approved = True
+        except SystemExit:  # facets not approved yet
+            done, approved = set(), False
+        left = max(0, studies - len(done & set(inside)))
+        if not approved:
+            add("keywords", "A", left, size["title"])
+        add("classification", "A", left, size["abstract"])
+        return round(studies), need
 
     full = decisions(con, study, "fulltext", crit)
     gone = {r[0] for r in con.execute("SELECT candidate_id FROM pdfs WHERE status!='ok'")}
@@ -148,7 +165,7 @@ def remaining(con, study: str, p: Protocol, limit: int | None, size: dict) -> tu
         else:
             classified = known & set(answers_of(con, study, "classification"))
             add("keywords", "A", studies - len(classified), size["title"])
-            add("classification", "A", studies - len(classified), size["fulltext"])
+            add("classification", "A", studies - len(classified), size["abstract" if p.mapping_reading == "abstract" else "fulltext"])
     if "review" in p.methods:
         v = slr.versions(p)
         for role in ("A", "B"):
@@ -193,6 +210,9 @@ def reading_options(con, root, study: str, p: Protocol, models: dict) -> list[st
         if mode == "excerpts" and (todo := excerpts.to_index(con, papers)):
             line += f" · index {todo} articles first (CPU, about {todo * INDEX_SECONDS // 60 + 1} min)"
         out.append(line + ("   <- current" if mode == p.mapping_reading else ""))
+    if mapping.by_abstract(con, study, p):
+        out.append("  Title and abstract needs no PDF. The other two first download the PDFs and screen them at full text "
+                   "(more time and quota, not counted above).")
     return out
 
 
@@ -212,7 +232,9 @@ def _mapping_need(con, study: str, p: Protocol, size: dict, add) -> int:
     for r in papers:
         if r["id"] in done:
             continue
-        read = p.mapping_reading != "abstract" and answers.pdf_path(con, r["id"])
+        # an article whose PDF was not tried yet is counted as having text, so that the reading modes compare fairly
+        read = p.mapping_reading != "abstract" and (answers.pdf_path(con, r["id"])
+                                                    or not con.execute("SELECT 1 FROM pdfs WHERE candidate_id=?", (r["id"],)).fetchone())
         if not approved:  # keywording only exists before approving the facets
             add("keywords", "A", 1, size["title"])
         add("classification", "A", 1, (size["excerpts"] if p.mapping_reading == "excerpts" else size["fulltext"]) if read
@@ -360,6 +382,11 @@ def _screening(records: float, size: dict) -> dict:
             "fulltext": {"A": read * size["fulltext"], "B": read * size["fulltext"], "C": read * TIEBREAK * size["fulltext"]}}
 
 
+def _no_full_text(con, study: str, p: Protocol) -> bool:
+    from . import mapping
+    return mapping.abstract_only(con, study, p)
+
+
 def _expand(con, study: str, p: Protocol) -> tuple[int, float, str]:
     """(articles to expand, expected new records, where the calculation came from)."""
     open_ = con.execute("SELECT value FROM meta WHERE key=?", (f"snow_open:{study}",)).fetchone()
@@ -385,6 +412,9 @@ def _stage_need(con, study: str, p: Protocol, name: str, size: dict, limit: int,
         records = min(records, p.pilot * len(p.queries)) if p.pilot else records
         need = _screening(records, size)
         available = round(records * TITLE_RATE * FULL_RATE)
+        if _no_full_text(con, study, p):
+            need.pop("fulltext")
+            available = round(records * TITLE_RATE)
         if limit and limit < available:
             need["fulltext"] = {r: v * limit / available for r, v in need["fulltext"].items()}
             need["priority"] = {"A": records * TITLE_RATE * size["priority"]}
@@ -394,7 +424,10 @@ def _stage_need(con, study: str, p: Protocol, name: str, size: dict, limit: int,
         papers, new, how = _expand(con, study, every)
         used = min(papers, limit) if limit else papers
         new = new * used / papers if papers else new
-        return f"{used} articles to expand; about {new:.0f} new records to screen ({how})", _screening(new, size), papers
+        screening = _screening(new, size)
+        if _no_full_text(con, study, p):
+            screening.pop("fulltext")
+        return f"{used} articles to expand; about {new:.0f} new records to screen ({how})", screening, papers
     if name == "mapping" and _own_mapping(p):
         own: dict = {}
 

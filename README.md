@@ -992,7 +992,11 @@ cheaper). With `/study set reading excerpts`, it sends the model the title, the 
 most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a
 test it found again 78% of the full-text categories, against 89% for the repeated full text); `reading fulltext` uses the
 full text when there is one. Studies approved before keep the reading they had. Before starting the mapping, `/auto` asks
-which reading to use and shows the consumption of each. The readings are stored separately, and switching modes erases none.
+which reading to use and shows the consumption of each.
+**Reading title and abstract, the mapping downloads nothing:** the records accepted by title and abstract are classified
+directly, with no PDF and no full-text screening (in a snowballing, the abstract-accepted ones are the ones expanded), and
+the report says so. PDFs are downloaded only for a review, which comes after the mapping (with snowballing in the plan, the
+full texts are read first, for the snowballing). Choosing `excerpts` or `fulltext` downloads and screens the full texts first. The readings are stored separately, and switching modes erases none.
 `study mapcheck [N]` classifies by abstract articles already classified by the text and measures, per facet, how much they
 agree (`mapping-reading.html`, `/open comparison`); it needs articles already classified by the text, and shows what reading
 by abstract loses. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic

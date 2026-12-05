@@ -78,6 +78,9 @@
   offered at the stop before the stage with the consumption of the three modes. Measured on 30 articles: with ~20 thousand characters, it finds again 78% of the
   full-text categories (89% on the repeated full text); in extraction it lost numbers (67% against 80%), so extraction
   and review stay with the full text. Every report declares the mode.
+- Mapping by abstract downloads nothing (user request, 04/12/2026; `mapping.by_abstract`/`abstract_only`): PDF download and
+  full-text screening happen only for a review (or if the person chooses `excerpts`/`fulltext`). The base is the title-and-abstract
+  inclusion and stays so after the review reads the texts (pinned in `meta`); reports declare full texts as not sought.
 - Preprints (user request, 01/12/2026; `study/preprints.py`): arXiv only serves to obtain the article; venue, year and DOI come from where it
   was published (OpenAlex, by `ids.arxiv`, with title check). What was there is kept in `preprints`. A new study swaps before
   title screening; a study in progress only by `study resolve`, because the year changes who is in the range. Duplicates with the same published DOI

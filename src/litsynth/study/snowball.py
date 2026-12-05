@@ -347,6 +347,8 @@ def expanded(con, study: str) -> set[tuple[int, str]]:
 
 def frontier(con, study: str, p: Protocol, from_title: bool = False) -> list[dict]:
     """Included ones not expanded yet. Requires the screening up to date."""
+    from .mapping import abstract_only
+    from_title = from_title or abstract_only(con, study, p)  # no full texts in a mapping by abstract
     phase = "title" if from_title else "fulltext"
     crit = p.criteria_hash()
     title = decisions(con, study, "title", crit)
