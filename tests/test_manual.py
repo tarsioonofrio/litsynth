@@ -7,6 +7,11 @@ from litsynth.study import commands, edit, flow, guide, manual, prisma, protocol
 from test_guide import CFG
 from test_methods import make, setup
 
+
+@pytest.fixture(autouse=True)
+def _nothing_in_the_open_databases(monkeypatch):
+    monkeypatch.setattr(search, "_publisher_elsewhere", lambda *a, **k: ([], 0, None))
+
 BIB = r"""@inproceedings{10.1145/1.2,
 author = {Doe, Jane and M\"{u}ller, Jos\'{e}},
 title = {A {Softmax} Unit on {FPGA} \& more},
@@ -110,10 +115,10 @@ def test_command_line_import_and_adding_the_database_later(tmp_path):
     f = tmp_path / "x.csv"
     f.write_text(CSV)
     with pytest.raises(SystemExit, match="nothing imported"):
-        commands.import_export(con, "main", p, ["ieee", str(f)], 0, False)
+        commands.import_export(con, "main", p, ["ieee", str(f)], 0, False, tmp_path)
     with pytest.raises(SystemExit, match="no acm query"):
-        commands.import_export(con, "main", p, ["acm", str(f)], 1, False)
-    assert "1 records imported, 1 new" in commands.import_export(con, "main", p, ["ieee", str(f)], 1, False)
+        commands.import_export(con, "main", p, ["acm", str(f)], 1, False, tmp_path)
+    assert "1 records imported, 1 new" in commands.import_export(con, "main", p, ["ieee", str(f)], 1, False, tmp_path)
     said = []
     search.run_queries(con, tmp_path / "cache", "main", protocol.require(con, "main").model_copy(update={"queries": p.queries[1:]}), said.append)
     assert not said  # already imported: nothing to wait for
@@ -127,7 +132,7 @@ def test_google_scholar_bibtex_import_is_recorded(tmp_path):
     export = tmp_path / "scholar.bib"
     export.write_text(BIB)
 
-    result = commands.import_export(con, "main", p, ["google_scholar", str(export)], 2, False)
+    result = commands.import_export(con, "main", p, ["google_scholar", str(export)], 2, False, tmp_path)
 
     assert "2 records imported" in result
     run, = search.runs(con, "main", p)
@@ -173,7 +178,7 @@ def test_auto_stops_for_the_person_and_goes_on(tmp_path, monkeypatch):
 
     guide.run(con, tmp_path, CFG, ask=ask, say=said.append)
     text = "\n".join(said)
-    assert "itself is not searched" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
+    assert "its own database is not searched" in text and "1 records imported" in text and "=== Database" in text, text[-2000:]
 
 
 def test_proceedings_volumes_count_for_the_total_and_are_left_out(tmp_path):
@@ -183,7 +188,7 @@ def test_proceedings_volumes_count_for_the_total_and_are_left_out(tmp_path):
     p = protocol.require(con, "main")
     f = tmp_path / "acm.bib"
     f.write_text(BIB + "@proceedings{v, title = {CF: Proceedings of X}, year = {2024}, abstract = {All the papers.}}\n")
-    said = commands.import_export(con, "main", p, ["acm", str(f)], 3, False)
+    said = commands.import_export(con, "main", p, ["acm", str(f)], 3, False, tmp_path)
     assert "2 records imported (1 proceedings volumes left out)" in said
     run, = search.runs(con, "main", p)
     assert (run["total"], run["retrieved"]) == (3, 2) and manual.was_manual(run)

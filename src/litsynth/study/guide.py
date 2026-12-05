@@ -3,6 +3,7 @@
 User decisions: approve the protocol and the facets, check samples (one item at a time, in the terminal) and solve problems.
 Everything is saved at each answer: interrupting and calling again continues from the same point.
 """
+import csv
 import hashlib
 import json
 import os
@@ -18,6 +19,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
+from ..tools import proxy
+from ..tools.fetch import publisher_of
 from . import (advice, answers, edit, estimate, flow, intent, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
@@ -418,16 +421,16 @@ class Guide:
     def count(self, p) -> tuple[int, list[tuple]]:
         """(total results, [(query, total or error text)])."""
         total, rows = 0, []
-        for q in (q for q in p.queries if manual.by_hand(q.source)):
+        for q in (q for q in p.queries if manual.by_hand(q.source, p.publisher_auto)):
             rows.append((q, "by hand on the website"))
-        for q in (q for q in p.queries if not manual.by_hand(q.source) and (q.source not in protocol.DATABASES
+        for q in (q for q in p.queries if not manual.by_hand(q.source, p.publisher_auto) and (q.source not in protocol.DATABASES
                                                                               or q.source in protocol.available())):
             try:
                 if q.source in ranked.SOURCES:
                     n = search.count(q, ranked.top_of(q.source, p))
                     rows.append((q, f"up to {n} most relevant works examined, then filtered"))
                 else:
-                    n = search.count(q)
+                    n = search.count(q, **({'auto': p.publisher_auto} if q.source in ('ieee', 'acm') else {}))
                     rows.append((q, f"{n}{' ABOVE THE LIMIT' if n > p.max_per_query else ''}"))
                 total += n
             except Exception as e:  # noqa: BLE001  (the count is only informative)
@@ -492,6 +495,8 @@ class Guide:
         self.say(f"Where it searches: {sources}" + (f" — about {records} results, with duplicates{years}" if records else "")
                  + (" (some query is too large: I adjust it at search time)" if over else "")
                  + (" (some database did not answer the count)" if errors else ""))
+        if manual.ieee.has_key() and any(q.source == "ieee" for q in p.queries) and "ieee" not in protocol.asked_for(said):
+            self.say("IEEE Xplore is in the plan because there is an IEEE API key; to leave it out, write \"without IEEE\".")
         if p.human_check:
             estimate = workload.estimate(p, records)
             if hours := next((line for line in estimate if "your time" in line), ""):
@@ -1094,11 +1099,14 @@ class Guide:
             if name == "base" and not screen.eligible(self.con, study, "title", p):
                 records, count_rows = self.count(p)
                 if any(q.source in ("ieee", "acm") for q in p.queries):
-                    for source in sorted({q.source for q in p.queries if q.source in manual.SOURCES and manual.via(q.source) == "other_db"}):
-                        self.say(f"({manual.NAMES[source]} itself is not searched: I look for its works in "
-                                 f"{' and '.join(manual.DATABASE_NAMES[d] for d in manual.substitutes())}, by DOI prefix. To search the "
-                                 f"database, export from its website and use study import {source}.)")
-                if manual.method_note("ieee") == manual.SCRAPE_NOTE:
+                    for source in sorted({q.source for q in p.queries if q.source in ("ieee", "acm")}):
+                        used = " and ".join(manual.DATABASE_NAMES[d] for d in manual.substitutes())
+                        then = {"api": "then its Metadata API", "html_scrape": "then its website, automatically, as you asked",
+                                "manual": "then you search its website and export (or ask there for the automatic way)",
+                                "other_db": f"its own database is not searched (to search it, export from its website and use "
+                                            f"study import {source})"}[manual.via(source, p.publisher_auto)]
+                        self.say(f"({manual.NAMES[source]}: first its works in {used}, by DOI prefix; {then}.)")
+                if manual.via("ieee", p.publisher_auto) == "html_scrape":
                     ieee_exports = [q for q, count in count_rows
                                     if q.source == "ieee" and (match := re.match(r"\s*(\d+)", str(count)))
                                     and int(match[1]) >= IEEE_HTML_EXPORT_MIN_RESULTS]
@@ -1266,8 +1274,10 @@ class Guide:
                 say(f"  {res['missing']} PDFs did not come; going on without them (they are listed in the report). To include them later, put them in "
                     f"{root / 'inbox'} and call /auto. List with title, DOI and link: {res.get('list')}")
             elif res["missing"]:
-                self.choose(f"{res['missing']} PDFs did not come. You can download them by hand and put them in {root / 'inbox'} (name <id>.pdf); the list with title, DOI and link is in {res.get('list')}.",
-                            {"c": "continue without them", "p": "pause to download"})
+                while res["missing"] and self.missing_pdfs(study, p, res):  # something new was authorized: download again
+                    p = protocol.require(con, study)
+                    res = fetch_included(con, root, self.cfg, study, p, say)
+                    say(f"  {res}")
         elif code == "sample":
             if arg in screen.PHASES:
                 self.sample_screen(study, p, arg)
@@ -1347,12 +1357,46 @@ class Guide:
                 break  # the plan changed
         return None
 
+    def missing_pdfs(self, study: str, p, res: dict) -> bool:
+        """PDFs that did not come: by hand by default; from IEEE or ACM automatically only if the person asks here (or in
+        the protocol). True if the person authorized it here: the download is to run again."""
+        sites = res.get("publisher_missing") or {}
+        opened = 0
+        while True:
+            text = (f"{res['missing']} PDFs did not come. You can download them by hand and put them in {self.root / 'inbox'} "
+                    f"(name <id>.pdf); the list with title, DOI and link is in {res.get('list')}.")
+            options = {"c": "continue without them", "p": "pause to download"}
+            if sites:
+                text += " Not opened: " + ", ".join(f"{n} from {manual.NAMES[s]}" for s, n in sites.items()) + "."
+                options["o"] = "open the next 5 of their pages in your browser"
+                if proxy.configured():
+                    options["a"] = "download them from those websites automatically (through your proxy)"
+            got = self.choose(text, options)
+            if got == "o":
+                with open(res["list"], newline="", encoding="utf-8") as fh:
+                    links = [r for r in csv.DictReader(fh) if publisher_of({"doi": r["doi"]}) in sites]
+                for r in links[opened:opened + 5]:
+                    shown = "" if viewer.open_url(r["link"]) else " (no browser on this session: open it on your machine)"
+                    self.say(f"  {r['file in inbox/']}: {r['link']}{shown}")
+                opened = opened + 5 if opened + 5 < len(links) else 0
+                continue
+            if got == "a":
+                self.say("Note: the terms of these websites prohibit or restrict robots; access may be blocked.")
+                for source in sites:
+                    self.say(apply_edit(self.con, self.root, study, "publisher_auto.+", f"{source}-pdf",
+                                        f"the person asked to download {manual.NAMES[source]} PDFs automatically"))
+            return got == "a"
+
     def manual_search(self, study: str, p, q) -> bool:
         """A search made on the website: the person searches and exports, the program reads and records. False if removed."""
         name, where = manual.NAMES[q.source], manual.folder(self.root, study, q.source, q.query)
         where.mkdir(parents=True, exist_ok=True)
         url = manual.search_url(q.source, q.query, p.year_from, p.year_to)
+        publisher_site = q.source in ("ieee", "acm")
+        can_read = publisher_site and manual.via(q.source, p.publisher_auto) == "manual"  # a proxy, and not yet asked
         self.say(f"\n--- {name}: you run this search (the program does not access the site) ---")
+        if publisher_site:
+            self.say("Its works in the open databases are added to what you export.")
         self.say(f"1. Open this link:\n   {url}")
         self.say(f"   If the page does not show the search, paste the string in its search box:\n   {q.query}")
         for n, line in enumerate(manual.HOW[q.source], 2):
@@ -1361,10 +1405,25 @@ class Guide:
         if viewer.open_url(url):
             self.say("   (I opened the link in your browser.)")
         while True:
+            extra = ""
+            if publisher_site:
+                extra = "  [o] only what the open databases have, without exporting"
+                if can_read:
+                    extra += "\n  [a] read the results from the website automatically (needs your proxy)"
+                extra += "\n"
             got = self.ask("Press Enter when the files are there (or type the path of a file or folder)\n"
-                           "  [r] go on without this database  [p] pause\n> ").strip()
+                           f"{extra}  [r] go on without this database  [p] pause\n> ").strip()
             if got.lower() == "p":
                 raise Pause
+            if publisher_site and got.lower() == "o":
+                if search.open_only(self.con, self.root / "cache", study, p, q, self.say):
+                    return True
+                continue
+            if can_read and got.lower() == "a":
+                self.say(f"Note: the terms of {name} prohibit or restrict robots; access may be blocked.")
+                self.say(apply_edit(self.con, self.root, study, "publisher_auto.+", f"{q.source}-metadata",
+                                    f"the person asked to read {name} results automatically"))
+                return False
             if got.lower() == "r":
                 rest = [x for x in p.queries if x.source != q.source]
                 if not rest and "snowballing" not in p.methods:
@@ -1396,14 +1455,14 @@ class Guide:
                 if self.ask("Type 'accept' to go on like this (the report declares the difference), or Enter to add files\n> "
                             ).strip().lower() not in ("accept", "aceitar"):
                     continue
-            new = manual.save(self.con, study, p, q, items, files, int(total))
+            new = search.import_manual(self.con, self.root / 'cache', study, p, q, items, files, int(total))
             self.say(f"  {name}: {len(kept)} records imported, {new} new.")
             return True
 
     def fix_search(self, study: str, p, failure: dict, pending: int) -> None:
         """Shows the problem of a query and applies the chosen fix (the others come back in the next round)."""
         source, query, kind = failure["source"], failure["query"], failure["kind"]
-        html_scrape = source in manual.SOURCES and manual.via(source) != "api"
+        html_scrape = source in manual.SOURCES and manual.via(source, p.publisher_auto) != "api"
         if source in manual.SOURCES and (kind in ("auth", "quota") or (html_scrape and kind == "other")):
             self.say(f"\n{failure['message'][:300]}")
             if self.choose(f"The automated search of {manual.NAMES[source]} did not complete.",

@@ -85,6 +85,8 @@ class Protocol(BaseModel):
     mapping_scope: Literal["selected", "all"] = "selected"
     mapping_reading: Literal["fulltext", "excerpts", "abstract"] = "abstract"  # only title and abstract (default; user decision,
     # 04/12/2026); the full text when there is one (otherwise the abstract); or the excerpts chosen by embeddings (plus title and abstract)
+    # automatic access to IEEE/ACM websites, only when the person asks (user decision, 05/12/2026)
+    publisher_auto: list[Literal["ieee-metadata", "ieee-pdf", "acm-metadata", "acm-pdf"]] = Field(default_factory=list)
     max_per_paper: int = 2000  # snowballing: references or citations of one article
     quality: list[str] = Field(default_factory=list)  # review: quality questions (yes/partial/no)
     extraction: list[str] = Field(default_factory=list)  # review: fields of the extraction form
@@ -283,7 +285,9 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     """`methods` None: the Advisor infers them from the text. `previous`: the plan being adjusted (its items remain valid)."""
     """Advisor draft in outputs/<study>/protocol.json (approves nothing)."""
     before_bases = tuple(q.source for q in previous.queries if q.source in (*manual.SOURCES, *ranked.SOURCES)) if previous else ()
-    bases = tuple(dict.fromkeys((*available(), *before_bases, *asked_for(user_text(request)))))
+    # with an IEEE key it enters a new plan by itself; a plan being adjusted keeps what the person left in it
+    keyed = ("ieee",) if previous is None and manual.ieee.has_key() else ()
+    bases = tuple(dict.fromkeys((*available(), *keyed, *before_bases, *asked_for(user_text(request)))))
     chosen = f"Methods chosen by the user: {methods}" if methods else "Methods: infer them from the user's text"
     p = chat_model(model, SYSTEM, f"{chosen}\nDatabases available (write queries ONLY for these): "
                    f"{', '.join(bases)}\n\nUser request and conversation:\n{request}", Protocol, log=log)
@@ -306,6 +310,7 @@ def propose(root: Path, study: str, methods: list[str] | None, request: str, mod
     defaults = Protocol(methods=p.methods, question="x")
     for f in ("human_check", "pilot", "checkpoint", "deep_limit", "mapping_scope", "mapping_reading", *SELECTION, "max_per_paper", "max_per_query", "crossref_top", "sample_fraction", "sample_min", "max_error", "seed"):
         setattr(p, f, getattr(defaults, f))
+    p.publisher_auto = list(previous.publisher_auto) if previous else []  # only the person turns it on
     old = previous.user_queries if previous else []
     mine = [q for q in dict.fromkeys(p.user_queries) if q in old or querystring.written(q, said)]
     if old and not mine and [(q.source, q.query) for q in p.queries] == [(q.source, q.query) for q in previous.queries]:
@@ -408,7 +413,8 @@ def amendments(con, study: str) -> list[str]:
             changes.append("search queries changed")
         for label, name in (("known papers", "known_papers"), ("inclusion or exclusion criteria", "criteria"),
                             ("priority selection rule", "selection"), ("publication years", "years"), ("methods", "methods"), ("results kept per query", "limits"),
-                            ("mapping scope or reading mode", "mapping")):
+                            ("mapping scope or reading mode", "mapping"),
+                            ("automatic access to publisher websites", "publisher_auto")):
             fields = {"criteria": ("question", "research_questions", "inclusion", "exclusion"), "years": ("year_from", "year_to"),
                       "selection": SELECTION,
                       "limits": ("pilot", "max_per_query", "max_per_paper", "crossref_top"),

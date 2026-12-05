@@ -11,6 +11,11 @@ from litsynth.tools.search import common, ieee
 from test_guide import CFG
 from test_methods import make, setup
 
+
+@pytest.fixture(autouse=True)
+def _nothing_in_the_open_databases(monkeypatch):
+    monkeypatch.setattr(search, "_publisher_elsewhere", lambda *a, **k: ([], 0, None))
+
 KEY = "k3y-that-must-not-appear"
 
 
@@ -94,7 +99,8 @@ def test_inactive_key_offers_the_search_by_hand(tmp_path, monkeypatch):
 def test_auto_offers_ieee_export_after_two_html_pages(tmp_path, monkeypatch):
     monkeypatch.delenv("IEEE_API_KEY", raising=False)
     con, p = _study(tmp_path)
-    monkeypatch.setattr(guide.manual, "method_note", lambda source: manual.SCRAPE_NOTE)
+    monkeypatch.setattr(guide.manual, "via", lambda source, auto=(): "html_scrape")  # the person asked for the automatic way
+    monkeypatch.setattr(search, "PAGES", {})
     monkeypatch.setattr(guide.estimate, "stage", lambda *args, **kwargs: [])
     monkeypatch.setattr(guide.viewer, "open_url", lambda url: False)
     export = tmp_path / "ieee.csv"

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from .. import pace, proxy
 from .arxiv import fetch_arxiv, find_by_title, parse_arxiv_id
 from .browser import BrowserAgent
+from .openaccess import fetch_open
 from .validate import validate_pdf
 
 _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.I)
@@ -52,34 +53,57 @@ def _from_publisher(ref: dict, house: str | None, out_dir: Path, agent) -> dict:
     return res
 
 
+def _preprint(title: str, out_dir: Path) -> tuple[dict | None, str]:
+    """An arXiv preprint with the same title; otherwise why there is none."""
+    found = find_by_title(title)
+    if not found:
+        return None, "arXiv: no preprint with the same title"
+    alt = fetch_arxiv(found, out_dir)
+    if alt["status"] == "ok":
+        return alt | {"source": "arxiv-title"}, ""  # preprint: pagination may differ from the published version
+    return None, f"arXiv {found}: {alt.get('error')}"
+
+
 def fetch(ref: dict, out_dir: Path, agent: BrowserAgent | None = None, publishers: tuple[str, ...] = ()) -> dict:
     """ref: {arxiv_id?, doi?, url?, title?}. Returns {status, path, source, error}.
-    `publishers`: those ("ieee", "acm") the person asked for as a source; the websites of the others are not opened."""
+    `publishers`: those ("ieee", "acm") the person asked to download from; the websites of the others are not opened.
+    Works of IEEE and ACM are looked for in open copies first (arXiv and other open access), with or without a key or proxy."""
     out_dir.mkdir(parents=True, exist_ok=True)
     aid = arxiv_id_of(ref)
-    res = None
+    tried = []
     if aid:
         res = fetch_arxiv(aid, out_dir)
         if res["status"] == "ok":
             return res
+        tried.append(res.get("error") or "")
     house = publisher_of(ref)
-    if house and (house not in publishers or not proxy.configured()):
-        res = {"status": "pending", "source": "none",
-               "error": f"{NOT_ASKED}: {PUBLISHERS[house][0]} was not opened (it takes {house} as a source and a configured proxy); "
-                        "download it by hand"}
-    elif ref.get("url") or (ref.get("doi") and not _ARXIV_DOI.search(ref["doi"])):
+    title = ref.get("title") if not aid else None
+    if house:
+        if title:
+            alt, why = _preprint(title, out_dir)
+            if alt:
+                return alt
+            tried.append(why)
+        if ref.get("doi") and not _ARXIV_DOI.search(ref["doi"]):
+            res = fetch_open(ref["doi"].strip(), out_dir)
+            if res["status"] == "ok":
+                return res
+            tried.append(res["error"])
+        if house not in publishers or not proxy.configured():
+            first = (f"{NOT_ASKED}: {PUBLISHERS[house][0]} was not opened (automatic download from it takes your request, "
+                     f"publisher_auto {house}-pdf, and a configured proxy); download it by hand")
+            return {"status": "pending", "source": "none", "error": " | ".join([first, *filter(None, tried)])}
+    if ref.get("url") or (ref.get("doi") and not _ARXIV_DOI.search(ref["doi"])):
         res = _from_publisher(ref, house, out_dir, agent) if agent else {"status": "pending", "source": "none",
                                                                           "error": "no browser agent"}
         if res["status"] == "ok":
             return res
-    res = res or {"status": "pending", "source": "none", "error": "no DOI/arXiv"}
-    if not aid and ref.get("title"):
-        found = find_by_title(ref["title"])
-        if found:
-            alt = fetch_arxiv(found, out_dir)
-            if alt["status"] == "ok":
-                return alt | {"source": "arxiv-title"}  # preprint: pagination may differ from the published version
-            res["error"] = f"{res.get('error', '')} | arXiv {found}: {alt.get('error')}"
-        else:
-            res["error"] = f"{res.get('error', '')} | arXiv: no preprint with the same title"
+    else:
+        res = {"status": "pending", "source": "none", "error": "no DOI/arXiv"}
+    if title and not house:
+        alt, why = _preprint(title, out_dir)
+        if alt:
+            return alt
+        tried.append(why)
+    res["error"] = " | ".join(filter(None, [res.get("error"), *tried]))
     return res

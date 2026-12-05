@@ -62,17 +62,21 @@ def test_denial_is_not_retried_or_bypassed(monkeypatch):
 
 def test_acm_search_runs_through_study_and_is_declared(tmp_path, monkeypatch):
     _proxy(monkeypatch)
-    p = make(methods=["mapping"], human_check=False, queries=[{"source": "acm", "query": "systems"}])
+    p = make(methods=["mapping"], human_check=False, queries=[{"source": "acm", "query": "systems"}],
+             publisher_auto=["acm-metadata"])
     con = setup(tmp_path, p)
-    monkeypatch.setattr(search, "PAGES", {"acm": lambda query, pos: ([{"title": "A paper about systems", "doi": "10.1234/a",
+    monkeypatch.setattr(search, "_publisher_elsewhere", lambda *a, **k: ([{"title": "Open work", "doi": "10.1145/o", "year": 2024,
+                                                                           "source": "openalex", "abstract": "x"}], 1, None))
+    monkeypatch.setattr(publisher, "page", lambda source, query, pos: ([{"title": "A paper about systems", "doi": "10.1234/a",
                                                                          "year": 2024, "authors": "Ada Lovelace", "source": "acm",
-                                                                         "abstract": "An abstract."}], 1, None)})
+                                                                         "abstract": "An abstract."}], 1, None))
     result = search.run_queries(con, tmp_path / "cache", "main", protocol.require(con, "main"), lambda _: None)
     assert result["complete_queries"] == 1
     run, = search.runs(con, "main", protocol.require(con, "main"))
     assert manual.method(run) == "html_scrape" and not manual.was_manual(run)
     limitations = manual.limitations(con, "main", protocol.require(con, "main").queries)
-    assert "HTML search pages" in limitations[0]
+    assert "Before its own search" in limitations[0] and "HTML search pages" in limitations[1] and "; 1 records)" in limitations[1]
+    assert (run["total"], run["retrieved"]) == (2, 2)
     text = prisma.build(con, tmp_path, "main", protocol.require(con, "main"), flow.numbers(con, "main", protocol.require(con, "main"))).read_text()
     assert "ACM Digital Library, search results collected automatically" in text
 
@@ -82,17 +86,17 @@ def _proxy(monkeypatch):
         monkeypatch.setenv(name, "proxy.example:3128" if name == "PROXY_HOST" else "x")
 
 
-@pytest.mark.parametrize("source,key,proxied,how", [
-    ("ieee", True, True, "api"), ("ieee", True, False, "api"), ("ieee", False, True, "html_scrape"), ("ieee", False, False, "other_db"),
-    ("acm", True, True, "html_scrape"), ("acm", True, False, "other_db"), ("acm", False, False, "other_db")])
-def test_website_only_with_proxy_and_without_ieee_key(monkeypatch, source, key, proxied, how):
-    for name in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS", "IEEE_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
+@pytest.mark.parametrize("source,key,proxied,auto,how", [
+    ("ieee", True, True, (), "api"), ("ieee", True, False, (), "api"), ("ieee", False, True, (), "manual"),
+    ("ieee", False, True, ("ieee-metadata",), "html_scrape"), ("ieee", False, True, ("ieee-pdf", "acm-metadata"), "manual"),
+    ("ieee", False, False, ("ieee-metadata",), "other_db"), ("acm", True, True, (), "manual"),
+    ("acm", False, True, ("acm-metadata",), "html_scrape"), ("acm", True, False, (), "other_db")])
+def test_how_a_publisher_is_searched(monkeypatch, source, key, proxied, auto, how):
     if key:
         monkeypatch.setenv("IEEE_API_KEY", "k")
     if proxied:
         _proxy(monkeypatch)
-    assert manual.via(source) == how
+    assert manual.via(source, auto) == how
 
 
 def test_without_proxy_the_publisher_is_looked_for_in_other_databases(tmp_path, monkeypatch):

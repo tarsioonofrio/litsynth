@@ -19,7 +19,7 @@ def world(tmp_path, monkeypatch):
         con.execute("INSERT INTO candidates(id,title,year,doi,source) VALUES(?,?,?,?,?)", (i, f"Paper {i}", 2025, doi, "x"))
         rows.append({"id": i, "title": f"Paper {i}", "doi": doi, "arxiv_id": None})
     con.commit()
-    p = types.SimpleNamespace(criteria_hash=lambda: "c", queries=[])
+    p = types.SimpleNamespace(criteria_hash=lambda: "c", queries=[], publisher_auto=[])
     final = {r["id"]: {"final": {"decision": "include"}} for r in rows}
     monkeypatch.setattr(screen, "decisions", lambda *a, **k: final)
     monkeypatch.setattr(screen, "eligible", lambda *a, **k: rows)
@@ -62,7 +62,7 @@ def _proxy(monkeypatch):
         monkeypatch.setenv(name, "proxy.example:3128" if name == "PROXY_HOST" else "x")
 
 
-def test_publisher_websites_only_when_asked_for_as_a_source(tmp_path, monkeypatch):
+def test_publisher_websites_only_when_the_person_asks(tmp_path, monkeypatch):
     monkeypatch.delenv("PROXY_HOST", raising=False)
     assert fetch_mod.fetch({"doi": "10.1109/a"}, tmp_path, None, ("ieee",))["error"].startswith(fetch_mod.NOT_ASKED)
     _proxy(monkeypatch)
@@ -85,7 +85,7 @@ def test_publisher_websites_only_when_asked_for_as_a_source(tmp_path, monkeypatc
     assert opened == ["10.1109/a", "10.1016/e"]
 
 
-def test_left_out_publisher_is_tried_once_it_becomes_a_source(world, monkeypatch):
+def test_left_out_publisher_is_tried_once_the_person_asks(world, monkeypatch):
     _proxy(monkeypatch)
     root, con, p, calls = world
     cfg = {"browser": {"max_steps": 1, "min_interval_s": 0}}
@@ -101,5 +101,5 @@ def test_left_out_publisher_is_tried_once_it_becomes_a_source(world, monkeypatch
     commands.fetch_included(con, root, cfg, "main", p, lambda s: None)
     assert len(calls) == 8  # being left out does not count as a failure of the publisher
     calls.clear()
-    p.queries = [types.SimpleNamespace(source="ieee")]
+    p.publisher_auto = ["ieee-pdf"]
     assert commands.fetch_included(con, root, cfg, "main", p, lambda s: None)["downloaded_now"] == 1 and calls == ["10.1109/y.8"]

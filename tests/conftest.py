@@ -22,6 +22,11 @@ def _isolado(monkeypatch, tmp_path):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
 
+    for name in ("IEEE_API_KEY", "PROXY_HOST", "PROXY_USER", "PROXY_PASS"):  # each test says what is configured
+        monkeypatch.delenv(name, raising=False)
+    from litsynth.tools.fetch import openaccess
+    monkeypatch.setattr(openaccess, "locations", lambda doi: [])  # no open copies unless the test provides them
+
     def blocked(name):
         raise AssertionError(f"teste tentou carregar o modelo embutido {name}")
 

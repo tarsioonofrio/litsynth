@@ -107,6 +107,7 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     hand = {r["source"] for r in done if manual.was_manual(r)}
     api = {r["source"] for r in done if manual.method(r) == "api"}
     elsewhere = {r["source"]: json.loads(r["note"])["databases"] for r in done if manual.method(r) == "other_db"}
+    also = {r["source"]: o["databases"] for r in done if (o := json.loads(r["note"] or "{}").get("open")) and not o.get("failed")}
     snow = served(con, study) if "snowballing" in p.methods else []
     snow_sources = sorted({s for r in snow for s in r["sources"]})
     last = [f"{r['source']}: {r['ts'][:10]} (UTC), {r['retrieved']} of {r['total']} records" for r in done]
@@ -126,7 +127,9 @@ def _search_items(con, study: str, p: Protocol, n: dict) -> dict[str, str]:
     return {
         "1": _join(f"{manual.NAMES[d]} not searched: works with its DOI prefixes looked for in "
                    + " and ".join(manual.DATABASE_NAMES[x] for x in elsewhere[d]) if d in elsewhere
-                   else PLATFORM.get(f"{d}-api" if d in api else f"{d}-hand" if d in hand else d, d) for d in dbs) if dbs else "No database query in the protocol.",
+                   else PLATFORM.get(f"{d}-api" if d in api else f"{d}-hand" if d in hand else d, d)
+                   + (f" (its DOI prefixes also looked for in {' and '.join(manual.DATABASE_NAMES[x] for x in also[d])})"
+                      if d in also else "") for d in dbs) if dbs else "No database query in the protocol.",
         "2": "Each database was queried separately through its own interface; no multi-database platform was used by the tool.",
         "3": f"The tool searches no study registry. {AUTHORS}",
         "4": f"The tool does no browsing or hand searching. {AUTHORS}",

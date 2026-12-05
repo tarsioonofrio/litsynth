@@ -6,9 +6,8 @@ You say what you want to research; litsynth proposes a plan (questions, criteria
 then searches the databases, screens, downloads, classifies and writes the reports. Every step is recorded, so that each number
 can be traced to its articles and the study can be checked again later.
 
-The databases are Scopus, OpenAlex, arXiv and Semantic Scholar. On request it also searches DBLP through its publication API, Crossref and MDPI,
-searches IEEE Xplore with an API key, and looks for IEEE and ACM works in OpenAlex and Scopus. Results that you export from
-IEEE Xplore, the ACM Digital Library or Google Scholar can be imported too.
+The databases are Scopus, OpenAlex, arXiv and Semantic Scholar. On request it also searches DBLP through its publication API, Crossref and MDPI.
+Results that you export from Google Scholar can be imported too.
 
 **Light on resources:** one subscription is enough (the project then has two agents), a mapping reads only titles and abstracts by
 default and downloads no PDF, and the model that does the bulk of the reading can come from [an API with a free
@@ -77,8 +76,8 @@ the Linux terminal and follow the Linux steps there. This was not tested.
 | A few GB of free disk | yes | program, browser (~300 MB) and embedding model (~570 MB) |
 | Model subscriptions: Claude, ChatGPT, OpenCode Go | at least one | one gives two agents; more give an independent reviewer (step 3) |
 | Elsevier (Scopus) API key | recommended | Scopus search and snowballing |
-| Institutional access (institution network or proxy) | recommended | Scopus abstracts and publisher PDFs (IEEE, ACM) |
-| OpenAlex, Semantic Scholar and IEEE keys | OpenAlex in practice; others optional | larger searches, fewer rate-limit refusals ([step 4](#4-get-the-database-keys)) |
+| Institutional access (institution network or proxy) | recommended | Scopus abstracts and publisher PDFs |
+| OpenAlex and Semantic Scholar keys | OpenAlex in practice; others optional | larger searches, fewer rate-limit refusals ([step 4](#4-get-the-database-keys)) |
 | GPU, model server | no | embeddings run inside the program, on the CPU |
 
 Each person uses **their own accounts and keys**. Do not copy a colleague's credentials file.
@@ -262,11 +261,6 @@ The endpoints litsynth uses are `/paper/{id}`, `/paper/search`, `/paper/search/m
 > citations (snowballing). Use is non-commercial, with a low volume of requests that respects the rate limits.
 
 #### IEEE Xplore
-
-Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) **before** registering: use is limited to non-commercial
-research and to IEEE customers (other cases need a license), and there are restrictions on storing and distributing the content
-and on using it with AI systems. litsynth sends titles and abstracts to AI models for screening; check with your library or with
-IEEE whether your use is allowed.
 
 1. Create an account at [developer.ieee.org](https://developer.ieee.org) (**Register**) and confirm it through the link sent by e-mail.
 2. Register an application: name, description of the use, how you heard about the API, type and name of your organization, and
@@ -552,8 +546,8 @@ checks and do not declare the installation done with required lines in `FAIL`.
 
 **Manual flow (`/plan`, `/run`):**
 
-Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv, Semantic Scholar; on request Crossref, MDPI and IEEE Xplore with a key)
-→ screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
+Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv, Semantic Scholar; on request Crossref and MDPI)
+→ screen → fetch (PDFs) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
 
 ## Principles
@@ -656,8 +650,7 @@ them waits and repeats, or stops the stage.
 - **One exact model.** Routers that pick the model (`.../auto`, `.../free`) are refused: the study would stop being traceable.
 - **Text.** With `fulltext = false` the provider only does title-and-abstract screening, priority scores, facet keywords and the
   mapping by abstract: enough for a mapping by title and abstract. A step that sends article text stops with a message; allow it
-  with `fulltext = true` after reading the provider's data policy (free models may record or reuse what you send; content from
-  the IEEE API also has restrictions on AI use).
+  with `fulltext = true` after reading the provider's data policy (free models may record or reuse what you send).
 - **Limits.** The limits are those you declare; check the provider's current ones. At the daily limit or a long refusal the stage
   stops, and `/auto` continues from there later. The count is per machine.
 - **Try it first.** On a project that already has a title screening: `litsynth study bench "openrouter:<model id>"` repeats a
@@ -716,7 +709,7 @@ litsynth run                             # search -> screen -> fetch -> index ->
 ```
 
 Standalone steps: `search <scopus|openalex|arxiv> "query"`, `screen`, `fetch <doi|arxiv|url>` / `fetch --all`, `index`,
-`extract`, `review`, `verify`, `status`, `inbox`, `export`. Browser for IEEE/ACM: `litsynth browser start --proxy host:port`
+`extract`, `review`, `verify`, `status`, `inbox`, `export`. Browser for publisher sites: `litsynth browser start --proxy host:port`
 (proxy credentials in `PROXY_USER`/`PROXY_PASS`).
 If the publisher's site fails, `fetch` looks on arXiv for a preprint with the same title (it is marked in the references).
 Scopus: `ELSEVIER_API_KEY` in the project's `.env`.
@@ -785,22 +778,6 @@ and [Google Terms](https://www.google.com/intl/en/mobile/xhtml/terms_of_service.
 
 ### IEEE Xplore and ACM Digital Library
 
-**IEEE Xplore through its API (optional).** With `IEEE_API_KEY` ([how to get it](#ieee-xplore)), IEEE queries use the Metadata API.
-If the API refuses the search (inactive key, quota), `/auto` offers the manual route below.
-
-**Read the [API terms](https://developer.ieee.org/API_Terms_of_Use2) before setting the key.** Among other things they limit use
-to non-commercial research, restrict storing and distributing the content, and forbid using it to train or contribute to AI
-systems. litsynth sends titles and abstracts to the AI models you configured to screen them, and keeps the responses in your
-project; whether that is allowed is your responsibility to confirm. `study package` leaves the raw API responses out (so a
-replay from a package cannot check that search), but the database and the model calls in it still contain titles and abstracts.
-
-Checked against the live API on 04/12/2026 with one boolean query (28 results, all with abstract, DOI, authors and venue); paging
-beyond the first page of results has not been checked live.
-
-**Without an IEEE key, and for ACM**, litsynth looks for the publisher's works in OpenAlex (and Scopus, with its key), by DOI
-prefix (IEEE: 10.1109 and 10.23919; ACM: 10.1145). Every report declares that the database itself was **not searched**: coverage
-and search fields differ, and it may find much less (in one test query, the IEEE API returned 28 records and OpenAlex 2).
-
 **Importing results you exported.** You search on the website, export, and litsynth reads the files:
 
 - **Add the database to the plan:** ask in the research description ("search Scopus and ACM"), or type
@@ -813,16 +790,12 @@ and search fields differ, and it may find much less (in one test query, the IEEE
 - **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
   those files.
 
-**Pace, to avoid blocks.** Intervals are shared by every litsynth process on the machine. There are 30 seconds between two
-PDF downloads from IEEE, and the same for ACM (5 seconds for other publishers); search pages are 30 seconds apart on ACM and
-120 on IEEE; arXiv gets one request every 3 seconds, counting API, PDF and HTML pages together. When a site refuses (IEEE or
-ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops sending requests to it for 6 hours (arXiv: 1 hour) and
-says until when; what was left is tried again after that. This lowers the risk of a block, but cannot rule it out.
+### Pace, to avoid blocks
 
-**PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan,
-which happens only when you ask for it, and an institutional proxy is configured. Otherwise their articles are not
-downloaded from the publisher (an arXiv preprint with the same title is still tried) and go to `missing_pdfs.csv`, to
-download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.
+Intervals are shared by every litsynth process on the machine: 5 seconds between two PDF downloads from the same publisher, and
+one request to arXiv every 3 seconds, counting API, PDF and HTML pages together. When a site refuses with a 429 or a captcha,
+litsynth stops sending requests to it for 6 hours (arXiv: 1 hour) and says until when; what was left is tried again after
+that. This lowers the risk of a block, but cannot rule it out.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
@@ -1035,7 +1008,7 @@ project.**
   calls), error events, latest events and the failure artifacts. On any unexpected failure the package is generated by itself and
   the path is printed. In the chat: `/debug`.
 - `litsynth doctor [--deep]` (`/doctor`) checks versions, environment variables (only presence/length), database, model broker
-  (and whether the configured models exist), embeddings, Chrome/CDP and proxy (tunnel to IEEE, ACM and Elsevier); `--deep` makes a
+  (and whether the configured models exist), embeddings, Chrome/CDP and proxy; `--deep` makes a
   real query to Scopus and Semantic Scholar. `-v` prints the events to stderr.
 - `logs/events.jsonl`: one event per command, step, LLM call (model, time, sizes), HTTP request (source, URL, parameters, status,
   limit headers, error body) and download attempt; errors with traceback and context.
@@ -1153,11 +1126,10 @@ step 4 of the installation.
 
 ## Status (2026-12-04)
 Tested end to end with local models (Qwen3.8-27B, Gemma 4, bge-m3) on 5 articles: plan, OpenAlex/arXiv, screening, download
-(arXiv + IEEE via browser), index, extraction with verified literal quote, review and cited synthesis. Scopus tested (25 results
+(arXiv and a publisher via browser), index, extraction with verified literal quote, review and cited synthesis. Scopus tested (25 results
 via proxy, cache). On 2026-11-27: extraction, review and synthesis in three roles with the hosted models (1 article). On
-2026-12-04: one live query on the IEEE API and on the Semantic Scholar bulk search. **Not tested live:** models from an API
-provider (only with simulated answers), a project with a single program end to end, large download batch, the IEEE and ACM
-website search through a proxy, ACM in the full flow.
+2026-12-04: one live query on the Semantic Scholar bulk search. **Not tested live:** models from an API
+provider (only with simulated answers), a project with a single program end to end, large download batch.
 
 ## License
 

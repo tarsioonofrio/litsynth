@@ -949,7 +949,8 @@ def number_citations(text: str) -> tuple[str, list[str]]:
 
 def _reference(i: int, p: dict, ref: str) -> str:
     ident = f"doi:{p['doi']}" if p["doi"] else (f"arXiv:{p['arxiv_id']}" if p["arxiv_id"] else "no identifier")
-    extra = " Full text read from a preprint matched by title." if p["pdf_source"] == "arxiv-title" else ""
+    extra = {"arxiv-title": " Full text read from a preprint matched by title.",
+             "open-access-copy": " Full text read from an open copy that may differ from the published version."}.get(p["pdf_source"], "")
     return (f"[{i}] {p['authors'] or 'authors not recorded'}. “{p['title']}”. {p['venue'] or ''} ({p['year']}). {ident}. "
             f"Reference check: {ref}.{extra}")
 

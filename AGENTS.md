@@ -143,30 +143,15 @@
   30/min; k up to 100; records the searched text; https://api.sciencemadereadable.com/llms.txt; would be the first to test); Asta
   from Ai2 (MCP; passages of ~500 words; limits not stated; https://allenai.org/asta/resources/mcp).
 
-- IEEE Xplore and ACM (user decision, 04/12/2026, latest revision; `manual.via`): IEEE uses its Metadata API when `IEEE_API_KEY` is set.
-  The website search pages (`tools/search/publisher.py`) are read only if the person asked for that database AND an institutional
-  proxy is configured (`tools/proxy.configured`) and, for IEEE, there is no key. Otherwise `search._publisher_elsewhere` looks for
-  the publisher's works in OpenAlex (and Scopus with its key) by DOI prefix, and every report says the database was not searched.
-  The collector connects directly: do not route it through the authenticated proxy. Do not bypass authentication, CAPTCHA, rate
-  limits or access denials. Their terms prohibit or restrict robots; the user asked for it despite the discussed risk. Tested on
-  04/12/2026 from the university network, without proxy: IEEE search page without results in the HTML, ACM PDF 403.
-  PDF download from these websites takes the database as a source and a configured proxy. IEEE and ACM enter the plan only when
-  asked (`protocol.asked_for`) or by `set queries.+ ieee|acm`. The RSS feed remains unsupported.
-- IEEE/ACM websites for download (`tools/fetch.fetch(publishers=...)`): opened only with a configured proxy and for the databases
-  the person asked for as sources (study: queries of the approved protocol; `litsynth fetch --publishers`). Closed by default,
-  including the old `/run` flow.
 - Semantic Scholar as a database (user request, 04/12/2026; `semanticscholar.search_page`, `querystring._semantic_scholar`): a default
   database (`protocol.DATABASES`; user decision, 04/12/2026), key optional. Bulk search; stored queries are in its syntax; `total` is
   approximate (completeness = no continuation token).
-- Avoid blocks (user request, 04/12/2026; `tools/pace.py`): every interval goes through `pace` (files, shared by processes); IEEE and
-  ACM PDF downloads keep 30 s between them; no browsing agent on those two; a refusal pauses the service (`pace.pause`) and must
-  never be retried in a loop. A new service or download path must use `pace` and respect `paused`.
+- Avoid blocks (user request, 04/12/2026; `tools/pace.py`): every interval goes through `pace` (files, shared by processes); a refusal
+  pauses the service (`pace.pause`) and must never be retried in a loop. A new service or download path must use `pace` and respect `paused`.
 - Proxy address from instructions (user request, 04/12/2026; `tools/proxy_find.py`): code only, from address, `.pac`, page, file
   or pasted text; only proposes, and the person confirms because the password goes there. Never fill `PROXY_HOST` without that.
-- IEEE API (`tools/search/ieee.py`; key added by the user, integrated at their request on 04/12/2026 after being told the API terms
-  may conflict with AI screening, storing and redistributing content): used when `IEEE_API_KEY` is set; without it see `manual.via` above.
-  Keep raw publisher responses out of study packages and the key out of URLs in messages. The API response container (`articles`)
-  and `total_records` were confirmed live on 04/12/2026 (one page; paging not checked live).
+- IEEE API key (`IEEE_API_KEY`, `tools/search/ieee.py`): it goes only into the request, never into messages, URLs shown, logs or
+  records.
 - Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
   ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
   code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all
@@ -193,6 +178,9 @@
   (hash of question, research questions, inclusion, exclusion). Every door that saves the protocol (`/study set`, plan approval,
   plain-words adjustment) must warn first; `Guide.approve` requires "redo" and offers `r`/`study revert`. Year through the field
   `anos`, never through the inclusion text.
+
+- Future demand (user request, 05/12/2026), do not implement without a request: find out how to get data through the CAPES
+  Periodicals Portal with CAFe remote access (https://biblioteca.pucrs.br/recursos-tecnologicos/acesso-remoto/cafe/).
 
 ## Git and machines
 - Work on branch `dev` by default (user decisions, 05/12/2026). `main` receives it through a pull request, or by a direct merge
