@@ -515,6 +515,9 @@ With Claude and Codex, without OpenCode: Advisor `claude:sonnet`, Candidate `cod
 `codex:gpt-6.1-terra@high`, Candidate `codex:gpt-6-luna@high`). When the project is created, litsynth asks whether you want a
 third one, a Reviewer on the same program.
 
+With a single program, `/auto` also proposes, at the stops where the number can be changed, limiting the study to 100 articles
+when there are more (a rule of thumb). It is only a proposal: Enter keeps them all.
+
 **No reviewer** (`reviewer = "none"`): the default with only one program, or written in `litsynth.toml`. Screening and quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full
 reading); the Advisor checks the quotes of the extraction and of the text; the reports state that there was no second assessor.
 It spends much less quota, but occasional errors stop showing up as disagreements. The change in the middle of a study is

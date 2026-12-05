@@ -382,6 +382,28 @@ def _screening(records: float, size: dict) -> dict:
             "fulltext": {"A": read * size["fulltext"], "B": read * size["fulltext"], "C": read * TIEBREAK * size["fulltext"]}}
 
 
+ECONOMY_LIMIT = 100  # articles suggested to whoever has a single model program: a rule of thumb, not a measurement
+
+
+def single_program(models: dict) -> bool:
+    """Every role runs on the same subscription program, so all the work comes out of one quota."""
+    used = {backends.parse(m)[0] for role, m in models.items() if role in ("A", "B", "C") and m and m != backends.NO_REVIEWER}
+    return len(used) == 1 and used <= set(NAMES)
+
+
+def economy_hint(con, root, study: str, p: Protocol, models: dict, name: str, records: int | None = None) -> list[str]:
+    """With a single program and no limit yet, proposes one. Only a proposal: nothing is cut unless the person types it."""
+    if p.selection_limit or name == "snowball" or not single_program(models):
+        return []
+    size, _ = sizes(root)
+    available = _stage_need(con, study, p, name, size, 0, records)[2]
+    if available <= ECONOMY_LIMIT:
+        return []
+    return [f"You have a single model program, so everything comes out of one quota: I suggest limiting to {ECONOMY_LIMIT} articles "
+            f"(type {ECONOMY_LIMIT}). The most relevant are chosen by a declared rule and the report says the review is not "
+            "exhaustive. Enter keeps them all."]
+
+
 def _no_full_text(con, study: str, p: Protocol) -> bool:
     from . import mapping
     return mapping.abstract_only(con, study, p)

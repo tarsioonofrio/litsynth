@@ -1112,6 +1112,9 @@ class Guide:
                 self.say("\n".join(estimate.stage(self.con, self.root, study, p, self.models, name, records, wanted)))
                 if base := self.base_sizes(study, p, name, wanted):
                     self.say(base)
+                if adjustable and not wanted:
+                    for line in estimate.economy_hint(self.con, self.root, study, p, self.models, name, records):
+                        self.say(line)
             except Exception as e:  # noqa: BLE001  (without an estimate the person still decides)
                 obs.error("study.estimate.stage", e, study=study, stage=name)
                 self.say(f"Could not estimate the consumption ({type(e).__name__}: {str(e)[:150]}); diagnostics: /debug.")
