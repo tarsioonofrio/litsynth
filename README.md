@@ -203,6 +203,7 @@ message**. You type it only in `litsynth setup`, which hides what you type.
 | [OpenAlex](#openalex) | `OPENALEX_API_KEY` | **get it first** | free account; copy it in the settings | queries with more than 200 results fail |
 | [Scopus (Elsevier)](#scopus-elsevier) | `ELSEVIER_API_KEY` | recommended, if your institution subscribes | developer portal | no Scopus search or snowballing |
 | [Semantic Scholar](#semantic-scholar) | `SEMANTIC_SCHOLAR_API_KEY` | recommended | request form; arrives by e-mail | its search is often refused for rate limit; abstracts and citations may be missing |
+| [IEEE Xplore](#ieee-xplore) | `IEEE_API_KEY` | optional | registration; issued by IEEE staff, takes days | no API search; you can [import an export](#ieee-xplore-and-acm-digital-library) |
 
 arXiv, Crossref and MDPI (searched through Crossref) need no key.
 
@@ -259,6 +260,20 @@ The endpoints litsynth uses are `/paper/{id}`, `/paper/search`, `/paper/search/m
 > articles by DOI, arXiv identifier or title to verify references, to fill in missing abstracts, and to follow references and
 > citations (snowballing). Use is non-commercial, with a low volume of requests that respects the rate limits.
 
+#### IEEE Xplore
+
+1. Create an account at [developer.ieee.org](https://developer.ieee.org) (**Register**) and confirm it through the link sent by e-mail.
+2. Register an application: name, description of the use, how you heard about the API, type and name of your organization, and
+   the **Metadata Search** API.
+3. Read and accept the terms, and send the form.
+4. Wait for IEEE to issue and activate the key. They do it on business days, 8 a.m. to 5 p.m. US Eastern time, and sometimes it
+   takes longer.
+
+**Limits shown in the form (04/12/2026):** 10 calls per second and 200 per day.
+
+If litsynth reports `403 ... Account Inactive`, the key exists but is **not active yet**: wait for IEEE's e-mail or look at your
+account on the portal. In the meantime, `/auto` lets you search on the website and import the results.
+
 #### Where to put the keys
 
 The easiest way: run **`litsynth setup`** in your terminal (the first run, step 5, already asks). It saves them in
@@ -270,6 +285,7 @@ To do it by hand, edit that file, one key per line, only the ones you have:
 OPENALEX_API_KEY=paste-here
 ELSEVIER_API_KEY=paste-here
 SEMANTIC_SCHOLAR_API_KEY=paste-here
+IEEE_API_KEY=paste-here
 ```
 
 ```bash
@@ -759,6 +775,20 @@ scrape result pages. Export citations with **Cite → BibTeX**, then import them
 The exported records, file hashes, query and result count are recorded for replay.
 Google Scholar does not provide a sanctioned bulk-search API for this workflow; see its [help](https://scholar.google.com/intl/us/scholar/help.html)
 and [Google Terms](https://www.google.com/intl/en/mobile/xhtml/terms_of_service.html).
+
+### IEEE Xplore and ACM Digital Library
+
+**Importing results you exported.** You search on the website, export, and litsynth reads the files:
+
+- **Add the database to the plan:** ask in the research description ("search Scopus and ACM"), or type
+  `/study set queries.+ acm` (or `ieee`; the same boolean search, or `queries.+ acm: STRING`).
+- **Import before the search stage runs:** `study import ieee|acm FILES-or-FOLDER --total N`, where `N` is the number of results
+  the site showed. A query already imported is not searched again; `/auto` screens only the new records.
+- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and declared);
+  it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
+  the ACM link searches all fields, and the site does not show more than the first 2000 results.
+- **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
+  those files.
 
 ### Pace, to avoid blocks
 

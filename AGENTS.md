@@ -150,6 +150,8 @@
   pauses the service (`pace.pause`) and must never be retried in a loop. A new service or download path must use `pace` and respect `paused`.
 - Proxy address from instructions (user request, 04/12/2026; `tools/proxy_find.py`): code only, from address, `.pac`, page, file
   or pasted text; only proposes, and the person confirms because the password goes there. Never fill `PROXY_HOST` without that.
+- IEEE API key (`IEEE_API_KEY`, `tools/search/ieee.py`): it goes only into the request, never into messages, URLs shown, logs or
+  records.
 - Crossref and MDPI (user request, 04/12/2026; "top N + filter" chosen by the user; `study/ranked.py`): only on request. Crossref
   ignores boolean operators: one search per combination of terms, examine the most relevant, fill abstracts by DOI, filter in the
   code, declare it as not exhaustive. Never present the Crossref total as the result of the query. One combined search with all
