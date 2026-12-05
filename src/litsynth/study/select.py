@@ -13,7 +13,7 @@ from collections import Counter
 
 from pydantic import BaseModel
 
-from .. import obs, report_html
+from .. import backends, obs, report_html
 from ..llm import chat_model
 from ..tools.search import semanticscholar
 from . import answers
@@ -151,7 +151,8 @@ def score(con, study: str, p: Protocol, models: dict, rows: list, say=print, wor
 
         def work(batch):
             user = f"{header}\n\nPAPERS\n" + "\n\n".join(map(_record, batch))
-            return chat_model(model, SYSTEM, user, Scores).papers
+            with backends.metadata_only():
+                return chat_model(model, SYSTEM, user, Scores).papers
 
         def store(batch, papers):
             left = {r["id"] for r in batch}

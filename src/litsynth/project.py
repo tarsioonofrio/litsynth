@@ -40,6 +40,16 @@ cdp_url = "http://localhost:9222"
 max_steps = 10
 min_interval_s = 3.0
 
+# A model from an OpenAI-compatible API (free tiers included), mainly for the Candidate. Pin one exact model, put the key in
+# the variable of key_env, and use it as candidate = "openrouter:<model id>". With fulltext = false only titles, abstracts and
+# the protocol are sent. Try it first on a finished study: study bench MODEL.
+# [providers.openrouter]
+# base_url = "https://openrouter.ai/api/v1"
+# key_env = "OPENROUTER_API_KEY"
+# rpm = 20            # requests per minute (0 = no spacing)
+# rpd = 50            # requests per day (0 = no count)
+# fulltext = false
+
 [quota]
 five_hour = 80   # Claude and Codex: pauses at this % of the 5 h window and continues by itself at renewal (100 = only when exhausted)
 """
@@ -121,8 +131,9 @@ def load(root: Path) -> dict:
     os.environ.setdefault("EMBED_MODEL", model)
     if key:
         os.environ.setdefault("EMBED_API_KEY_ENV", key)
-    from .backends import QUOTA_DEFAULT, parse, set_quota
+    from .backends import QUOTA_DEFAULT, parse, set_providers, set_quota
     set_quota(cfg.get("quota", {}).get("five_hour", QUOTA_DEFAULT))
+    set_providers(cfg.get("providers"))
     provider, browser, _ = parse(m.get("browser") or m["candidate"])
     os.environ.setdefault("BROWSER_MODEL", browser if provider == "local" else "qwen3.8-27b")
     os.environ.setdefault("BROWSER_VISION", "1" if m.get("browser_vision") else "0")

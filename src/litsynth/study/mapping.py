@@ -2,6 +2,7 @@
 
 The model only chooses categories from a closed list; counts, crossings, charts and tables are the code's.
 """
+import contextlib
 import csv
 import hashlib
 import json
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import obs, record, report_html
+from .. import backends, obs, record, report_html
 from ..export import _bib, bibkey
 from ..llm import chat_model
 from . import answers, charts, citations, evidence, excerpts
@@ -175,7 +176,8 @@ def propose(con, root: Path, study: str, p: Protocol, models: dict, say=print, c
             found, jobs = {r["id"]: old[r["id"]] for r in papers}, []
 
     def work(batch):
-        return chat_model(models["A"], KEYWORD_SYS, "PAPERS\n" + "\n\n".join(map(_record, batch)), KeywordBatch).papers
+        with backends.metadata_only():
+            return chat_model(models["A"], KEYWORD_SYS, "PAPERS\n" + "\n\n".join(map(_record, batch)), KeywordBatch).papers
 
     def store(batch, result):
         wanted = {r["id"] for r in batch}
@@ -240,7 +242,8 @@ def classify(con, study: str, p: Protocol, models: dict, say=print, workers: int
     texts = {r["id"]: answers.source(con, r, 60_000, abstract, pick) for r in todo}  # database read only in the main process
 
     def work(r):
-        return chat_model(models["A"], CLASSIFY_SYS, f"FACETS\n{facets}\n\n{texts[r['id']][0]}", Classification)
+        with backends.metadata_only() if abstract else contextlib.nullcontext():
+            return chat_model(models["A"], CLASSIFY_SYS, f"FACETS\n{facets}\n\n{texts[r['id']][0]}", Classification)
 
     def store(r, result):
         _, pages, html = texts[r["id"]]

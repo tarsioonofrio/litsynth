@@ -163,6 +163,8 @@ def credentials(ask, ask_secret, say) -> None:
                 new[name] = value.strip()
 
     collect(KEYS)
+    collect([(name, (), "Key of an API provider declared in this project's litsynth.toml", True)
+             for name in sorted(backends.api_keys())])
     if any(have.get(n) for item in PROXY for n in (item[0], *item[1])) or \
             _yes(ask, "\n  Do you need your institution's proxy (you are outside its network)?", False):
         collect(PROXY)

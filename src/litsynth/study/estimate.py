@@ -388,7 +388,7 @@ ECONOMY_LIMIT = 100  # articles suggested to whoever has a single model program:
 def single_program(models: dict) -> bool:
     """Every role runs on the same subscription program, so all the work comes out of one quota."""
     used = {backends.parse(m)[0] for role, m in models.items() if role in ("A", "B", "C") and m and m != backends.NO_REVIEWER}
-    return len(used) == 1 and used <= set(NAMES)
+    return len(used) == 1 and used <= {*NAMES, *backends.api_providers()}
 
 
 def economy_hint(con, root, study: str, p: Protocol, models: dict, name: str, records: int | None = None) -> list[str]:

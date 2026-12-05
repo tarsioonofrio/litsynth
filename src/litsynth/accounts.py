@@ -35,7 +35,9 @@ def _run(args: list[str]) -> tuple[int, str]:
 
 
 def status(provider: str) -> str:
-    """"ok", "no-cli", "no-login" or "unknown" (the CLI did not answer the question)."""
+    """"ok", "no-cli", "no-login" or "unknown" (the CLI did not answer the question). An API provider is ok with its key."""
+    if cfg := backends.api_providers().get(provider):
+        return "ok" if not cfg["key_env"] or os.environ.get(cfg["key_env"]) else "no-login"
     exe = backends.find_cli(provider)
     if not exe:
         return "no-cli"

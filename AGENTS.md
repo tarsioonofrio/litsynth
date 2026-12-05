@@ -78,6 +78,10 @@
   offered at the stop before the stage with the consumption of the three modes. Measured on 30 articles: with ~20 thousand characters, it finds again 78% of the
   full-text categories (89% on the repeated full text); in extraction it lost numbers (67% against 80%), so extraction
   and review stay with the full text. Every report declares the mode.
+- API providers (user approved, 04/12/2026; `[providers.NAME]`, `backends.set_providers`/`_run_api`): one pinned model, routers
+  refused, no tools. With `fulltext = false` (default) only calls inside `backends.metadata_only()` are sent: mark a new call so
+  ONLY if it sends just titles, abstracts and the protocol. `study bench MODEL` compares without writing decisions. Not done:
+  estimate in requests/days and a fixed fallback model. Never add an aggregator that switches models.
 - Single model program (user request, 04/12/2026; `estimate.economy_hint`): `/auto` proposes `ECONOMY_LIMIT` articles at the
   adjustable stops; never applied without the person typing it.
 - Mapping by abstract downloads nothing (user request, 04/12/2026; `mapping.by_abstract`/`abstract_only`): PDF download and

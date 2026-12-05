@@ -80,6 +80,19 @@ def run(root: Path | None, cfg: dict | None, deep: bool = False) -> list[dict]:
             continue
         if provider == "local":
             continue
+        if api := backends.api_providers().get(provider):
+            ready = accounts.status(provider) == "ok"
+            limits = f"{api['rpm']:g}/min, {api['rpd']}/day (0 = not set); full text {'allowed' if api['fulltext'] else 'NOT sent'}"
+            add(f"model {role}", "ok" if ready else "fail", f"{spec} -> {api['base_url']}; {limits}",
+                "" if ready else f"set {api['key_env']} (litsynth setup, or the .env of the project)")
+            if ready and deep:  # uses one request of the provider
+                try:
+                    with backends.no_pause(), backends.metadata_only():
+                        r = backends.run(spec, [{"role": "user", "content": "Answer only: ok"}])
+                    add(f"model {role} (real call)", "ok", repr(r[:40]))
+                except Exception as e:  # noqa: BLE001
+                    add(f"model {role} (real call)", "fail", f"{type(e).__name__}: {str(e)[:300]}", "check the key and the model id")
+            continue
         if provider not in states:
             states[provider] = accounts.status(provider)
         state, exe = states[provider], backends.find_cli(provider)

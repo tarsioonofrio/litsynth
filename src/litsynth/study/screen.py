@@ -1,4 +1,5 @@
 """Two-phase screening (title/abstract and full text): two independent models, the Advisor breaks ties; human sample."""
+import contextlib
 import csv
 import json
 import math
@@ -163,7 +164,8 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
 
             def work(batch, model=model):
                 user = f"PROTOCOL\n{plan}\n\nPAPERS\n" + "\n\n".join(map(_record, batch))
-                return chat_model(model, TITLE_SYS, user, Votes).votes
+                with backends.metadata_only():
+                    return chat_model(model, TITLE_SYS, user, Votes).votes
 
             def store(batch, votes, role=role, model=model):
                 wanted = {r["id"] for r in batch}
@@ -212,8 +214,9 @@ def screen(con, study: str, p: Protocol, phase: str, models: dict, say=print, wo
             r, a, b = job
             body = _record(r) if phase == "title" else f"PAPER: {r['title']}\n{_paper(r)[0]}"
             votes = "\n".join(f"Reviewer {n}: {d['decision']} {d['criterion']}: {d['reason']}" for n, d in (("1", a), ("2", b)))
-            return chat_model(model, RULE_SYS + (TITLE_RULE if phase == "title" else ""),
-                              f"PROTOCOL\n{plan}\n\n{votes}\n\n{body}", Ruling)
+            with backends.metadata_only() if phase == "title" else contextlib.nullcontext():
+                return chat_model(model, RULE_SYS + (TITLE_RULE if phase == "title" else ""),
+                                  f"PROTOCOL\n{plan}\n\n{votes}\n\n{body}", Ruling)
 
         def store(job, v):
             _save(con, study, phase, crit, job[0]["id"], "final", model, v)

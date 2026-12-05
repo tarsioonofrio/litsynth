@@ -3,11 +3,11 @@ import argparse
 from pathlib import Path
 
 from .. import backends, obs, record, report_html
-from . import (answers, citations, edit, estimate, flow, landscape, manual, mapping, overview, package, preprints, protocol, ranked, replay, screen, search, slr,
+from . import (answers, bench, citations, edit, estimate, flow, landscape, manual, mapping, overview, package, preprints, protocol, ranked, replay, screen, search, slr,
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "import", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "next")
+           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "bench", "next")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -42,6 +42,8 @@ study replay [package.zip]         redoes the study only from what is recorded (
 study stability PHASE [--runs 2] [--sample 20]
                                    repeats a sample with the models (it has a cost) and measures how much changes: stability.html
                                    PHASE: title, fulltext, classification, quality, extraction
+study bench MODEL [--sample 200]   tries another model on the title screening already done and measures what it would lose;
+                                   changes nothing in the study (it spends that model's quota): bench-MODEL.md
 study next                         says what the next step is
 Snowballing:
 study snowball [--from-title]      one iteration (references and citations of the included ones); then screen and repeat
@@ -81,7 +83,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--pdfs", action="store_true")
     ap.add_argument("--workers", type=int, default=screen.WORKERS)
     ap.add_argument("--runs", type=int, default=2)
-    ap.add_argument("--sample", type=int, default=20)
+    ap.add_argument("--sample", type=int, default=None)  # stability: 20; bench: 200
     return ap
 
 
@@ -287,8 +289,13 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         say("\n".join(estimate.report(con, root, a.study, p, models, [int(x) for x in a.args])))
         return
     if a.action == "stability":
-        path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample, say, a.workers)
+        path = stability.run(con, root, a.study, p, models, _phase(a, stability.PHASES), a.runs, a.sample or 20, say, a.workers)
         say(f"Stability saved in {path}")
+        return
+    if a.action == "bench":
+        if not a.args:
+            raise SystemExit("litsynth: which model? e.g. study bench openrouter:<model id>")
+        say(f"Comparison saved in {bench.run(con, root, a.study, p, a.args[0], a.sample or bench.SIZE, say)}")
         return
     stage = {"search": "base", "snowball": "snowball", "facets": "mapping", "quality": "review"}.get(a.action)
     if stage and not (a.action == "facets" and a.args):  # the command is already the decision to run: here the estimate only informs

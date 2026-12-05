@@ -544,6 +544,35 @@ created keep the old models until you edit the file.
 - Hosted embeddings (example): the provider's `base_url`, `model`, `api_key_env = "VARIABLE_NAME"` and the key in `.env`.
   Changing the model requires `litsynth run index --force`.
 
+### A model from an API (free tiers included)
+
+For whoever lacks quota or a subscription for the Candidate: any provider with an OpenAI-compatible API can be declared in
+`litsynth.toml`.
+
+```toml
+[providers.openrouter]
+base_url = "https://openrouter.ai/api/v1"
+key_env = "OPENROUTER_API_KEY"     # the key goes in this variable: run litsynth setup inside the project, or use its .env
+rpm = 20                           # requests per minute (0 = no spacing)
+rpd = 50                           # requests per day (0 = no count)
+fulltext = false                   # only titles, abstracts and the protocol are sent
+
+[models]
+candidate = "openrouter:<exact model id>"
+```
+
+- **One exact model.** Routers that pick the model (`.../auto`, `.../free`) are refused: the study would stop being traceable.
+- **Text.** With `fulltext = false` the provider only does title-and-abstract screening, priority scores, facet keywords and the
+  mapping by abstract: enough for a mapping by title and abstract. A step that sends article text stops with a message; allow it
+  with `fulltext = true` after reading the provider's data policy (free models may record or reuse what you send; content from
+  the IEEE API also has restrictions on AI use).
+- **Limits.** The limits are those you declare; check the provider's current ones. At the daily limit or a long refusal the stage
+  stops, and `/auto` continues from there later. The count is per machine.
+- **Try it first.** On a project that already has a title screening: `litsynth study bench "openrouter:<model id>"` repeats a
+  sample of 200 records with that model, changes nothing and shows agreement, kappa and which included records it would lose
+  (`bench-<model>.md`). The reference is what your study decided, not a human judgement; full-text steps are not tested.
+- The Advisor still needs one of the programs above (or a local model).
+
 ### Subscription quota
 
 In a long study, the program waits for the quota to come back and **continues by itself**. Leave `litsynth` open (in `tmux`, if

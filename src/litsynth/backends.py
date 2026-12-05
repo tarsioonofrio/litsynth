@@ -22,7 +22,10 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 
+import httpx
+
 from . import names, obs, record
+from .tools import pace
 
 PROVIDERS = ("claude", "codex", "opencode")
 FALLBACK_DIRS = ("~/.local/bin", "~/.opencode/bin")
@@ -43,6 +46,11 @@ class BackendError(RuntimeError):
 
 class QuotaExhausted(BackendError):
     """The weekly quota is over: no use waiting nor trying the next calls."""
+
+
+class TextNotAllowed(QuotaExhausted):
+    """A provider with fulltext = false was asked to read more than metadata. Stops the stage, like an exhausted quota:
+    repeating it for each article would only fail again."""
 
 
 class _LimitReached(BackendError):
@@ -274,7 +282,7 @@ def _refusal(provider: str, message: str) -> BackendError | None:
 def parse(spec: str) -> tuple[str, str, str | None]:
     """"codex:gpt-6-luna@high" -> ("codex", "gpt-6-luna", "high"); "gemma4:26b" -> ("local", "gemma4:26b", None)."""
     head, sep, rest = spec.partition(":")
-    if sep and head in PROVIDERS:
+    if sep and (head in PROVIDERS or head in _api):
         model, _, effort = rest.partition("@")
         return head, model, effort or None
     return "local", spec.removeprefix("local:"), None
@@ -394,6 +402,11 @@ def _stagger(provider: str) -> None:
 def run(spec: str, messages: list[dict], on_token=None, on_wait=None) -> str:
     if spec == NO_REVIEWER:  # the caller has to skip the second assessor; never become a local model
         raise BackendError("this project has no reviewer ([models] reviewer = \"none\"); this stage asked for one")
+    if parse(spec)[0] in _api:
+        out = _run_api(spec, messages, on_wait)
+        if on_token:
+            on_token(out)
+        return out
     waits = iter(RETRY_WAITS)
     while True:
         if (provider := parse(spec)[0]) != "local":
@@ -417,7 +430,7 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     if not exe:
         raise BackendError(f"CLI '{provider}' not found (install it, log in or set LITSYNTH_{provider.upper()}_BIN)")
     system, prompt = split_messages(messages)
-    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and not k.startswith("CLAUDECODE")}
+    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and k not in api_keys() and not k.startswith("CLAUDECODE")}
     env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")  # the Advisor may read the whole document
     t0 = time.time()
     raw: list[str] = []
@@ -519,3 +532,128 @@ def _run_once(spec: str, messages: list[dict], on_token=None, on_wait=None) -> s
     obs.event("llm_backend", provider=provider, model=model, effort=effort, secs=secs, prompt_chars=len(system) + len(prompt),
               resp_chars=len(out), **usage)  # quota usage feeds the estimate (study/estimate.py)
     return out
+
+
+# ---------------------------------------------------------------- OpenAI-compatible APIs (free tiers and others)
+# Text in, text out over HTTP: no tools. One pinned model per role: a router that picks the model would let different models
+# judge the articles of the same study.
+
+API_TRIES = 3
+API_SHORT_WAIT = 120  # a refusal asking to wait longer than this stops the stage instead of holding it
+_api: dict[str, dict] = {}
+_ROUTERS = re.compile(r"(?i)(^|/)(auto|free|router)(:free)?$")
+
+
+def set_providers(providers: dict | None) -> None:
+    """[providers.NAME] of litsynth.toml: base_url, key_env, rpm, rpd, fulltext."""
+    found = {}
+    for name, cfg in (providers or {}).items():
+        url = str(cfg.get("base_url", "")).rstrip("/")
+        if name in (*PROVIDERS, "local", NO_REVIEWER) or not re.fullmatch(r"[A-Za-z][\w-]*", name):
+            raise SystemExit(f"litsynth: [providers.{name}] in litsynth.toml: choose another name")
+        if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", url):
+            raise SystemExit(f"litsynth: [providers.{name}] base_url must start with https:// (http only for localhost)")
+        found[name] = {"base_url": url, "key_env": str(cfg.get("key_env", "")), "rpm": float(cfg.get("rpm", 0) or 0),
+                       "rpd": int(cfg.get("rpd", 0) or 0), "fulltext": cfg.get("fulltext", False) is True}
+    _api.clear()
+    _api.update(found)
+
+
+def api_providers() -> dict[str, dict]:
+    return dict(_api)
+
+
+def api_keys() -> set[str]:
+    return {c["key_env"] for c in _api.values() if c["key_env"]}
+
+
+@contextlib.contextmanager
+def metadata_only():
+    """Marks a call that sends only titles, abstracts and the protocol: the only kind a provider with fulltext = false gets.
+    Everything not marked is refused, so a new step is closed to it until someone says what it sends."""
+    previous = getattr(_local, "metadata_only", False)
+    _local.metadata_only = True
+    try:
+        yield
+    finally:
+        _local.metadata_only = previous
+
+
+def _today_count(name: str, add: int = 0) -> int:
+    path = pace.folder() / f"api-{name}.day"
+    with pace.locked(f"api-{name}-day"):
+        try:
+            day, n = path.read_text().split()
+        except (OSError, ValueError):
+            day, n = "", "0"
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        n = (int(n) if day == today else 0) + add
+        if add:
+            path.write_text(f"{today} {n}")
+    return n
+
+
+def _run_api(spec: str, messages: list[dict], on_wait=None) -> str:
+    name, model, effort = parse(spec)
+    cfg = _api[name]
+    if _ROUTERS.search(model):
+        raise TextNotAllowed(f"{spec}: choose one exact model; a router would let different models judge the same study")
+    if not cfg["fulltext"] and not getattr(_local, "metadata_only", False):
+        raise TextNotAllowed(f"{name} has fulltext = false, and this step may send the text of the articles or of the report. Allow "
+                             f"it with fulltext = true in [providers.{name}] of litsynth.toml, or use another model for this role.")
+    key = os.environ.get(cfg["key_env"], "") if cfg["key_env"] else ""
+    if cfg["key_env"] and not key:
+        raise TextNotAllowed(f"{name}: the key {cfg['key_env']} is not set (litsynth setup, or the .env of the project)")
+    obs.register_secrets({cfg["key_env"] or name: key})
+    body = {"model": model, "messages": messages, "temperature": 0} | ({"reasoning_effort": effort} if effort else {})
+    for attempt in range(1, API_TRIES + 1):
+        poll()
+        if why := pace.paused(f"api-{name}"):
+            raise QuotaExhausted(f"{why}. Run /auto again after that: what was already done is saved.")
+        if cfg["rpd"] and _today_count(name) >= cfg["rpd"]:
+            raise QuotaExhausted(f"{name}: the {cfg['rpd']} requests of today were used. Run /auto again tomorrow (UTC): what was "
+                                 "already done is saved.")
+        if cfg["rpm"]:
+            pace.wait(f"api-{name}", 60 / cfg["rpm"])
+        _today_count(name, 1)
+        t = time.time()
+        try:
+            r = httpx.post(f"{cfg['base_url']}/chat/completions", json=body, timeout=TIMEOUT,
+                           headers={"Authorization": f"Bearer {key}"} if key else {})
+        except httpx.HTTPError as e:
+            obs.error("llm.api", e, provider=name, model=model, secs=round(time.time() - t, 2))
+            raise BackendError(f"{name}:{model}: {type(e).__name__}: {str(e)[:200]}") from e
+        if r.status_code == 429:
+            after = r.headers.get("retry-after", "")
+            wait_s = float(after) if after.replace(".", "", 1).isdigit() else 30.0 * attempt
+            obs.event("llm_api_refused", provider=name, model=model, status=429, wait=wait_s, body=r.text[:800])
+            if attempt == API_TRIES or wait_s > API_SHORT_WAIT or getattr(_local, "no_pause", False):
+                pace.pause(f"api-{name}", max(wait_s, 900), "the provider refused for rate limit")
+                raise QuotaExhausted(f"{name} refused for rate limit. Run /auto again later: what was already done is saved.")
+            end = time.time() + wait_s
+            while time.time() < end:
+                if _stop.is_set():
+                    raise BackendError("quota pause interrupted")
+                poll()
+                if on_wait:
+                    on_wait(f"waiting for the limit of {name}", time.time() - t)
+                time.sleep(min(1.0, max(0.0, end - time.time())))
+            continue
+        try:
+            r.raise_for_status()
+            data = r.json()
+            out = data["choices"][0]["message"]["content"] or ""
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as e:
+            art = obs.capture(f"api-{name}", {"response.txt": r.text[:100_000]})
+            obs.error("llm.api", e, provider=name, model=model, status=r.status_code, artifact=str(art))
+            kind = TextNotAllowed if r.status_code in (401, 402, 403, 404) else BackendError  # key, credit or model: stop
+            raise kind(f"{name}:{model}: HTTP {r.status_code}, unusable answer [artifacts: {art}]") from e
+        if data.get("model"):
+            record.note(model_reported=[data["model"]])
+        out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+        if not out:
+            raise BackendError(f"{name}:{model}: empty answer")
+        obs.event("llm_backend", provider=name, model=model, effort=effort, secs=round(time.time() - t, 2),
+                  prompt_chars=sum(len(m["content"]) for m in messages), resp_chars=len(out))
+        return out
+    raise BackendError(f"{name}:{model}: no answer")
