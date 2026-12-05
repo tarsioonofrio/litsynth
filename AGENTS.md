@@ -195,8 +195,10 @@
   `anos`, never through the inclusion text.
 
 ## Git and machines
-- After any change, with the tests passing, commit and push without asking (user decision, 29/11/2026).
-  Tag and new version only when asked.
+- Work on branch `dev`; `main` only receives merges through a pull request from `dev` (user decision, 05/12/2026). No direct
+  commits or pushes to `main`.
+- After any change, with the tests passing, commit and push to `dev` without asking (user decision, 29/11/2026), and keep a
+  pull request to `main` open. Merge it only when the user asks. Tag and new version only when asked, on `main` after the merge.
 - Public repository `tarsioonofrio/litsynth` (editable installation with `uv tool`). Never version articles, PDFs, credentials,
   research projects or personal data.
 - Sync **only through git**. Before updating a clone, check `git status`, `git log` and processes in use. Never `rsync`
