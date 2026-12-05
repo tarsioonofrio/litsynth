@@ -10,6 +10,10 @@ The databases are Scopus, OpenAlex, arXiv and Semantic Scholar. On request it al
 searches IEEE Xplore with an API key, and looks for IEEE and ACM works in OpenAlex and Scopus. Results that you export from
 IEEE Xplore, the ACM Digital Library or Google Scholar can be imported too.
 
+**Light on resources:** one subscription is enough (the project then has two agents), a mapping reads only titles and abstracts by
+default and downloads no PDF, and the model that does the bulk of the reading can come from [an API with a free
+tier](#a-model-from-an-api-free-tiers-included).
+
 ![Terminal: a research question typed in /auto turns into a plan to approve](docs/images/terminal.gif)
 
 ![HTML report: tables, interactive charts and the citation graph of the included studies](docs/images/report.gif)
@@ -28,11 +32,12 @@ cd litsynth && uv tool install --editable .
 litsynth
 ```
 
-**You do not need to read the rest before starting:** the first time, `litsynth` guides you step by step (AI model programs and
-logins, database keys, browser, search model), creates your project folder and opens the chat, which asks what you want to
-review. You need at least one subscription among Claude, ChatGPT and OpenCode Go; with all three, an independent model reviews the
-work. On a Mac, if `git` is missing, macOS offers to install it the first time you type the command. It does not run natively
-on Windows; WSL should work but was not tested (see [Installation](#installation)).
+**You do not need to read the rest before starting:** the first time, `litsynth` guides you step by step (AI model programs
+and logins, database keys, browser, search model), creates your project folder and opens the chat, which asks what you want
+to review. You need at least one subscription among Claude, ChatGPT and OpenCode Go; with only one, the project has two
+agents and you are asked whether you want a third; with more, an independent model reviews the work. On a Mac, if `git` is
+missing, macOS offers to install it the first time you type the command. It does not run natively on Windows; WSL should
+work but was not tested (see [Installation](#installation)).
 
 ## Traceable and replicable
 
@@ -68,7 +73,7 @@ the Linux terminal and follow the Linux steps there. This was not tested.
 |---|---|---|
 | Linux, `git`, `curl` | yes | install and run |
 | A few GB of free disk | yes | program, browser (~300 MB) and embedding model (~570 MB) |
-| Model subscriptions: Claude, ChatGPT and OpenCode Go | yes, by default | the three roles (one or two also work, see step 3) |
+| Model subscriptions: Claude, ChatGPT, OpenCode Go | at least one | one gives two agents; more give an independent reviewer (step 3) |
 | Elsevier (Scopus) API key | recommended | Scopus search and snowballing |
 | Institutional access (institution network or proxy) | recommended | Scopus abstracts and publisher PDFs (IEEE, ACM) |
 | OpenAlex, Semantic Scholar and IEEE keys | OpenAlex in practice; others optional | larger searches, fewer rate-limit refusals ([step 4](#4-get-the-database-keys)) |
@@ -115,8 +120,8 @@ update with `git pull`. Clone again (commands above) and, in the new folder, run
 
 ### 3. Install and authenticate the models
 
-Each role uses an official program, with your subscription. Install the ones you subscribe to and log in to each. With all three
-you get the default setup; one or two also work.
+Each role uses an official program, with your subscription. Install the ones you subscribe to and log in to each. One is enough;
+with all three you get the default setup.
 
 #### Claude Code (Advisor role)
 
@@ -156,21 +161,28 @@ Check that `opencode --version` shows `2.x`.
 #### I do not have all three subscriptions
 
 You do not need to do anything: the first run (step 5) checks which programs are installed and logged in and distributes the
-roles among them (with Claude and Codex: Sonnet advises, Luna writes and Haiku reviews). At least one is needed. To
-change it later, edit `litsynth.toml`. The format is `provider:model[@effort]`, with providers `claude`, `codex` and `opencode`.
-With only Claude, for example, it looks like this:
+roles among them.
+
+| What you have | Roles |
+|---|---|
+| Claude, Codex and OpenCode Go | Sonnet advises, DeepSeek writes, Luna reviews |
+| Claude and Codex | Sonnet advises, Luna writes, Haiku reviews |
+| **Only one program** | **two agents** (Advisor and Candidate); creating the project asks whether you want a third |
+
+With only Claude, for example:
 
 ```toml
 [models]
 advisor = "claude:sonnet"
 candidate = "claude:haiku"
-reviewer = "claude:haiku"
+reviewer = "none"          # or "claude:haiku" for a third agent
 ```
 
-With only Claude, Candidate and Reviewer are the same model (Haiku, to spend less quota): the review stops being independent,
-and the program warns about it. The Reviewer is worth more when it is a different model from the Candidate. **Local** models (no
-prefix) require a server compatible with the OpenAI API at `base_url` and a machine with a GPU; that is outside this guide. Using
-a single provider was not tested end to end.
+Without a reviewer each article is assessed by a single model, and the reports say so. A third agent on the same program spends
+much more quota, and when it is the same model that writes, its review is less independent. To change roles later, edit
+`litsynth.toml`; the format is `provider:model[@effort]`, with providers `claude`, `codex`, `opencode` or one you declare for [an
+API](#a-model-from-an-api-free-tiers-included). **Local** models (no prefix) require a server compatible with the OpenAI API at
+`base_url` and a machine with a GPU; that is outside this guide. Using a single provider was not tested end to end.
 
 The agent that resolves hard publisher pages only works with a local model (`browser` in `litsynth.toml`). Without it, direct
 download keeps working, and you download by hand what does not arrive.
@@ -356,7 +368,7 @@ obtain the articles (databases, snowballing or both), how to analyze them (mappi
 exclusions, seeds and search string (yours is used as written; only the syntax is converted for each database). It shows the
 plan and, after your `a`, does the rest by itself until the report. `Ctrl+C` pauses; `/auto` resumes.
 
-For the first test, choose **mapping only** and, on the plan screen, ask for narrow queries by writing what you want, something
+For the first test, choose **mapping only** (it reads titles and abstracts, with no PDF download) and, on the plan screen, ask for narrow queries by writing what you want, something
 like 50 to 100 results in total. Reports go to `outputs/main/` and open with `/open`. Use `tmux` if the machine is remote. More
 details in [Studies with a method](#studies-with-a-method-review-mapping-snowballing). If you prefer to drive it step by step,
 there is the manual flow (`/plan`, `/approve`, `/run`), described in [Usage](#usage).
@@ -405,6 +417,8 @@ Projects (`~/reviews`) and credentials (`~/.config/litsynth`) remain. The embedd
 | Scopus search refused (401/403) | check the key; abstracts require institutional access |
 | PDFs that do not download | download in your browser, save as `<number>.pdf` in the project's `inbox/` and run `/auto` |
 | `Chromium/Chrome not found` | run `litsynth setup` again (or see [Details](#details-browser-and-credentials-by-hand)) |
+| `paused after a refusal` | a site refused requests; litsynth waits until the time shown and tries the rest later. Do not insist by hand in a loop |
+| `fulltext = false, and this step may send the text` | the API provider may only receive titles and abstracts: use another model for that role, or allow it ([API models](#a-model-from-an-api-free-tiers-included)) |
 | embeddings fail to download | check network and space; the folder can be changed with `LITSYNTH_MODELS` |
 
 **Asking for help:** in the project folder, run `litsynth debug` and send the file generated in `debug/`. It gathers the
@@ -475,6 +489,18 @@ checks and do not declare the installation done with required lines in `FAIL`.
 **When done**, say what was installed, what is pending (logins, keys) and the first-use command (step 7).
 
 ## Flow
+
+**Guided study (`/auto`):** plan → search → title-and-abstract screening → then, according to the plan:
+
+| Plan | After the screening |
+|---|---|
+| mapping | classification by title and abstract; **no PDF** (unless you choose to read excerpts or full text) |
+| mapping + review | mapping by abstract first, then PDF download, full-text screening, quality, extraction and writing |
+| review | PDF download, full-text screening, quality, extraction and writing |
+| with snowballing | iterations on the included ones; in a mapping alone, from the abstract-accepted ones; with a review, the full texts are read first |
+
+**Manual flow (`/plan`, `/run`):**
+
 Advisor (question → `Task` JSON, approved by the user) → search (Scopus, OpenAlex, arXiv, Semantic Scholar; on request Crossref, MDPI and IEEE Xplore with a key)
 → screen → fetch (PDFs; IEEE/ACM via Chrome CDP) → index → extract (verified literal quote)
 → review (gate) → verify → synthesize (review in English: Candidate writes → Advisor reads and guides → Candidate fixes → Reviewer reviews).
@@ -518,10 +544,10 @@ third one, a Reviewer on the same program.
 With a single program, `/auto` also proposes, at the stops where the number can be changed, limiting the study to 100 articles
 when there are more (a rule of thumb). It is only a proposal: Enter keeps them all.
 
-**No reviewer** (`reviewer = "none"`): the default with only one program, or written in `litsynth.toml`. Screening and quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full
-reading); the Advisor checks the quotes of the extraction and of the text; the reports state that there was no second assessor.
-It spends much less quota, but occasional errors stop showing up as disagreements. The change in the middle of a study is
-recorded.
+**No reviewer** (`reviewer = "none"`): the default with only one program, or written in `litsynth.toml`. Screening and
+quality get a single assessment, with no tie-break (a doubt at the abstract goes on to the full reading); the Advisor checks
+the quotes of the extraction and of the text; the reports state that there was no second assessor. It spends much less
+quota, but occasional errors stop showing up as disagreements. The change in the middle of a study is recorded.
 
 Change it in `[models]` of `litsynth.toml`: `provider:model[@effort]`; with no prefix, it is local (`base_url`). Projects already
 created keep the old models until you edit the file.
@@ -560,6 +586,21 @@ fulltext = false                   # only titles, abstracts and the protocol are
 [models]
 candidate = "openrouter:<exact model id>"
 ```
+
+Some providers and their addresses. None was tested with litsynth, and free tiers change: check the provider's pages for models,
+limits and data policy.
+
+| Provider | `base_url` |
+|---|---|
+| [OpenRouter](https://openrouter.ai/docs/faq) | `https://openrouter.ai/api/v1` |
+| [Groq](https://console.groq.com/docs/openai) | `https://api.groq.com/openai/v1` |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Mistral | `https://api.mistral.ai/v1` |
+| [Cerebras](https://inference-docs.cerebras.ai/support/rate-limits) | `https://api.cerebras.ai/v1` |
+| a local server (Ollama and the like) | `http://localhost:11434/v1`, without `key_env` |
+
+Use the name you like in `[providers.NAME]`; several can be declared. Limits in tokens per minute are not controlled: a refusal for
+them waits and repeats, or stops the stage.
 
 - **One exact model.** Routers that pick the model (`.../auto`, `.../free`) are refused: the study would stop being traceable.
 - **Text.** With `fulltext = false` the provider only does title-and-abstract screening, priority scores, facet keywords and the
@@ -715,23 +756,22 @@ and search fields differ, and it may find much less (in one test query, the IEEE
   `/study set queries.+ acm` (or `ieee`; the same boolean search, or `queries.+ acm: STRING`).
 - **Import before the search stage runs:** `study import ieee|acm FILES-or-FOLDER --total N`, where `N` is the number of results
   the site showed. A query already imported is not searched again; `/auto` screens only the new records.
-- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and
-declared);
+- **Exporting:** IEEE Xplore: CSV of the results, or citations with abstract in BibTeX or RIS. ACM: Export Citations in BibTeX (a `.bib` file, not the RSS feed; entries for whole proceedings volumes are left out and declared);
   it exports one page at a time, so set 50 per page and export all pages (the files are read together). Narrow large searches:
   the ACM link searches all fields, and the site does not show more than the first 2000 results.
 - **What is recorded:** the query, method, date, result counts, the exported files and their SHA-256; `study replay` can replay
   those files.
 
-**Pace, to avoid blocks.** Intervals are shared by every litsynth process on the machine. There are 30 seconds between two PDF
-downloads from IEEE, and the same for ACM (5 seconds for other publishers); search pages are 30 seconds apart on ACM and 120
-on IEEE; arXiv gets one request every 3 seconds, counting API,
-PDF and HTML pages together. When a site refuses (IEEE or ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops
-sending requests to it for 6 hours (arXiv: 1 hour) and says until when; what was left is tried again after that. This lowers the
-risk of a block, but cannot rule it out.
+**Pace, to avoid blocks.** Intervals are shared by every litsynth process on the machine. There are 30 seconds between two
+PDF downloads from IEEE, and the same for ACM (5 seconds for other publishers); search pages are 30 seconds apart on ACM and
+120 on IEEE; arXiv gets one request every 3 seconds, counting API, PDF and HTML pages together. When a site refuses (IEEE or
+ACM: 403, 429 or captcha; others: 429 or captcha), litsynth stops sending requests to it for 6 hours (arXiv: 1 hour) and
+says until when; what was left is tried again after that. This lowers the risk of a block, but cannot rule it out.
 
-**PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan, which
-happens only when you ask for it, and an institutional proxy is configured. Otherwise their articles are not downloaded from the publisher (an arXiv preprint with the same
-title is still tried) and go to `missing_pdfs.csv`, to download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.
+**PDF download.** The websites of IEEE Xplore and ACM are opened only if that database is a source of the approved plan,
+which happens only when you ask for it, and an institutional proxy is configured. Otherwise their articles are not
+downloaded from the publisher (an arXiv preprint with the same title is still tried) and go to `missing_pdfs.csv`, to
+download by hand. In `litsynth fetch`, ask with `--publishers ieee,acm`.
 
 Before approving the protocol, the program shows the estimated size of the work and offers **pilot mode** (`t`).
 
@@ -822,7 +862,8 @@ To redo or control a specific step there is `litsynth study` (or `/study`), desc
 2. `study search` downloads **all** results, with the queries as approved; above `max_per_query` the query is refused, not
    truncated. `study abstracts` completes abstracts by DOI. OpenAlex has a daily quota without `OPENALEX_API_KEY`.
 3. `study screen title`: Candidate and Reviewer decide separately, the Advisor breaks ties. `study sample title` generates a CSV
-   without the decisions; fill it in and `study check title`. Then `study fetch`, `study screen fulltext` and a new sample.
+   without the decisions; fill it in and `study check title`. Then `study fetch`, `study screen fulltext` and a new sample (not
+   needed for a mapping alone that reads title and abstract: go on to `study facets`).
 4. `study flow`: flow numbers, agreement (kappa), samples, snowballing iterations and limitations.
 
 **Snowballing** (Wohlin): the initial set is the protocol's `known_papers` (also screened) and/or the ones included from the
@@ -1017,22 +1058,24 @@ ones that remain preprints. With `--merge`, it merges those that are the same ar
 same DOI): the record with more recorded work stays, which receives the other's identifiers and searches; the other leaves the
 studies, but is not deleted.
 
-**Scope of the mapping:** by default it covers the same articles as the analysis. With `/study set scope all`, it covers all
-the eligible ones, without the priority-selection cut, plus those accepted by title and abstract that have no full-text decision
-(no PDF or not read); the report says how many there are. **By default it classifies only by title and abstract** (much
-cheaper). With `/study set reading excerpts`, it sends the model the title, the abstract and only the passages of the text
-most similar to each facet (embeddings, ~20 thousand characters; indexing takes about 9 s per article the first time; in a
-test it found again 78% of the full-text categories, against 89% for the repeated full text); `reading fulltext` uses the
-full text when there is one. Studies approved before keep the reading they had. Before starting the mapping, `/auto` asks
-which reading to use and shows the consumption of each.
-**Reading title and abstract, the mapping downloads nothing:** the records accepted by title and abstract are classified
-directly, with no PDF and no full-text screening (in a snowballing, the abstract-accepted ones are the ones expanded), and
-the report says so. PDFs are downloaded only for a review, which comes after the mapping (with snowballing in the plan, the
-full texts are read first, for the snowballing). Choosing `excerpts` or `fulltext` downloads and screens the full texts first. The readings are stored separately, and switching modes erases none.
-`study mapcheck [N]` classifies by abstract articles already classified by the text and measures, per facet, how much they
-agree (`mapping-reading.html`, `/open comparison`); it needs articles already classified by the text, and shows what reading
-by abstract loses. In a mapping that covers more than the selection, the citation graph uses the batch lists (Semantic
-Scholar and OpenAlex), without spending Scopus quota.
+**What the mapping reads:** **by default, only title and abstract** (much cheaper). It then covers the records accepted by title
+and abstract and **downloads nothing**: no PDF and no full-text screening, and the report says so. PDFs are downloaded only for a
+review, which comes after the mapping (with snowballing in the plan, the full texts are read first, for the snowballing). Before
+starting the mapping, `/auto` shows the consumption of each reading, and you can choose:
+
+- `/study set reading excerpts`: title, abstract and only the passages of the text most similar to each facet (embeddings, ~20
+  thousand characters; indexing takes about 9 s per article the first time; in a test it found again 78% of the full-text
+  categories, against 89% for the repeated full text);
+- `/study set reading fulltext`: the full text when there is one.
+
+Both download and screen the full texts first. The readings are stored separately, and switching modes erases none. Studies
+approved before keep the reading they had. `study mapcheck [N]` classifies by abstract articles already classified by the text and
+measures, per facet, how much they agree (`mapping-reading.html`, `/open comparison`).
+
+**Scope of the mapping:** by default it covers the selected articles. With `/study set scope all`, it covers all the eligible ones,
+without the priority-selection cut and, when reading the text, plus those accepted by title and abstract that have no full-text
+decision (no PDF or not read); the report says how many there are. In a mapping that covers more than the selection, the citation
+graph uses the batch lists (Semantic Scholar and OpenAlex), without spending Scopus quota.
 
 **Questions about the articles:** `/ask <question>` (or `litsynth ask "..."`) answers with the text of the articles included in
 the study. The Advisor receives only the question and the protocol summary and proposes the search terms; the code finds the
@@ -1057,11 +1100,13 @@ copying secrets): `ELSEVIER_API_KEY` (alias `SCOPUS`), `SEMANTIC_SCHOLAR_API_KEY
 and the tool waits that interval between processes and retries with a wait when it refuses with 403/429/503). How to get the keys:
 step 4 of the installation.
 
-## Status (2026-11-22)
+## Status (2026-12-04)
 Tested end to end with local models (Qwen3.8-27B, Gemma 4, bge-m3) on 5 articles: plan, OpenAlex/arXiv, screening, download
 (arXiv + IEEE via browser), index, extraction with verified literal quote, review and cited synthesis. Scopus tested (25 results
-via proxy, cache). On 2026-11-27: extraction, review and synthesis in three roles with the hosted models (1 article). **Not
-tested:** large download batch, ACM in the full flow.
+via proxy, cache). On 2026-11-27: extraction, review and synthesis in three roles with the hosted models (1 article). On
+2026-12-04: one live query on the IEEE API and on the Semantic Scholar bulk search. **Not tested live:** models from an API
+provider (only with simulated answers), a project with a single program end to end, large download batch, the IEEE and ACM
+website search through a proxy, ACM in the full flow.
 
 ## License
 
