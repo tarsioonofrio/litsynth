@@ -1,7 +1,6 @@
 name: container check
 on:
-  push:
-    branches: [container]
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest

@@ -25,6 +25,8 @@ EMBED_HELP = 'check base_url/model/key in [embedding], or use model = "builtin:b
 
 
 def git_rev() -> str:
+    if names.getenv("CONTAINER") and (build := names.getenv("BUILD")):  # the image has no git clone
+        return build
     try:
         d = Path(__file__).resolve().parent
         out = subprocess.run(["git", "-C", str(d), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)

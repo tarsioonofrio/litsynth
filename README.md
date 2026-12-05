@@ -401,6 +401,8 @@ mkdir -p ~/reviews/pilot && cd ~/reviews/pilot
   `http://host.docker.internal:PORT/v1` with Docker, and note that [API providers](#a-model-from-an-api-free-tiers-included)
   accept plain `http` only for `localhost`.
 - **Updating:** `git pull` in the code folder and `litsynth.sh build` again (add `--no-cache` to also update the model programs).
+- **Diagnosing:** `litsynth.sh shell` opens a shell inside, with the same folders. The build and these checks run on GitHub with
+  Podman and Docker on Linux (`.github/workflows/container-check.yml`, started by hand); model logins inside it were not tested.
 - **Browser:** inside the container Chromium runs without its own sandbox; the container is what isolates it. The model programs
   are installed by their official installers, in their current versions.
 - A shortcut: `ln -s ~/repos/litsynth/container/litsynth.sh ~/.local/bin/litsynth-box`.
