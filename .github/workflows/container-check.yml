@@ -1,0 +1,35 @@
+name: container check
+on:
+  push:
+    branches: [container]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    env:
+      LITSYNTH_ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: container/litsynth.sh build
+      - name: program, model programs and browser inside the image
+        run: |
+          mkdir -p "$RUNNER_TEMP/review" && cd "$RUNNER_TEMP/review"
+          box() { "$GITHUB_WORKSPACE/container/litsynth.sh" "$@"; }
+          box --version
+          box init
+          test -f litsynth.toml && test "$(stat -c %u litsynth.toml)" = "$(id -u)"
+          box status
+          box doctor --deep > doctor.txt 2>&1 || true
+          cat doctor.txt
+          "$LITSYNTH_ENGINE" run --rm --entrypoint sh -v litsynth-home:/home/litsynth litsynth -c '
+            set -e
+            claude --version; codex --version; opencode --version
+            python -c "from litsynth import accounts; print(accounts.detect())"
+            python -c "from litsynth.tools import chrome; assert chrome.ensure(wait_s=60); print(\"browser answered\")"
+            test ! -e /opt/litsynth/.env'
+          grep -E "OK .*browser installed" doctor.txt
+          grep -E "OK .*embeddings" doctor.txt

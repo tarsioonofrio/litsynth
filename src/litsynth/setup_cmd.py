@@ -114,7 +114,9 @@ def guide_provider(provider: str, state: str, ask, say, run=subprocess.run) -> s
             say(f"  {hint}")
         exe = backends.find_cli(provider)
         if exe and _yes(ask, "  Open the login here now?", True):
-            _interactive([exe, *LOGIN_ARGS[provider]], say, run)
+            # in a container the browser that would receive Codex's answer cannot reach it: use the code shown on screen
+            device = ["--device-auth"] if provider == "codex" and names.getenv("CONTAINER") else []
+            _interactive([exe, *LOGIN_ARGS[provider], *device], say, run)
         else:
             ask("  Log in in another terminal if you want, then press Enter to continue. ")
         state = accounts.status(provider)

@@ -27,6 +27,11 @@
 - To install for a user, follow the whole "Installation" section of `README.md`, including "Instructions for the agent". Keep it up to date when changing
   dependencies, environment variables, default models or first use.
 
+## Container
+- `Dockerfile` + `container/litsynth.sh` (user request, 05/12/2026): logins, keys and models only in the home volume, never in the
+  image; `.dockerignore` is an allow list; only the project folder is mounted, at the same path (the database stores paths).
+  A new run-time file of the program must be copied by the Dockerfile.
+
 ## Debugging (for agents maintaining this code)
 - When receiving a failure report, ask for/read the `litsynth debug` package (or `debug/bundle-*.md`); do NOT ask to rerun the command or
   for access to the user's project. The root cause is usually in the `where` of the first error event and in the artifacts.

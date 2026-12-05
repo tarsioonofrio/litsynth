@@ -49,6 +49,8 @@ def start(port: int = 9222, profile: Path | None = None, proxy: str | None = Non
     profile.mkdir(parents=True, exist_ok=True)
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
             "--no-first-run", "--no-default-browser-check"]
+    if names.getenv("NO_SANDBOX"):  # set by the container image, where Chromium cannot create its sandbox
+        args.append("--no-sandbox")
     user, pw = os.environ.get("PROXY_USER"), os.environ.get("PROXY_PASS")
     if proxy and user and pw:
         port_local = AuthProxy(proxy, user, pw).start()

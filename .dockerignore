@@ -1,0 +1,10 @@
+# only what the image needs: projects, articles and credentials that may sit in the folder never reach it
+*
+!pyproject.toml
+!uv.lock
+!LICENSE
+!src
+**/__pycache__
+**/.env
+**/*.db
+**/*.pdf

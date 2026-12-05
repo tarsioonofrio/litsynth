@@ -29,7 +29,8 @@ def version() -> str:
     """Version and commit, to know who is running what."""
     root = repo()
     if not root:
-        return __version__
+        build = names.getenv("BUILD")
+        return f"{__version__} (container, {build})" if names.getenv("CONTAINER") and build else __version__
     try:
         r = subprocess.run(["git", "-C", str(root), "describe", "--tags", "--always", "--dirty"], capture_output=True, text=True,
                            timeout=10)
@@ -61,6 +62,9 @@ def reinstall(root: Path, say=print, run=subprocess.run) -> bool:
 
 def update(check_only: bool = False, say=print, run=subprocess.run) -> int:
     root = repo()
+    if names.getenv("CONTAINER"):
+        say("This is the container image. Update on your machine, in the folder of the code: git pull && container/litsynth.sh build")
+        return 1
     if not root:
         say("This installation did not come from a git clone; update it the same way you installed it.")
         return 1
