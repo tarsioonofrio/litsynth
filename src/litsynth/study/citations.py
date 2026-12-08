@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .. import obs, record, report_html
 from ..export import bibkey
+from ..tools import clock
 from ..tools.search.common import norm_doi, norm_title
 from . import charts, snowball
 from .protocol import Protocol, folder
@@ -88,7 +89,7 @@ def collect(con, study: str, p: Protocol, papers: list[dict], say=print) -> None
                 if name not in answered:
                     _ask(con, study, c, name, fn, p.max_per_paper, say)
         if n % 10 == 0 or n == len(todo):
-            say(f"  citation graph: {n}/{len(todo)}")
+            say(f"  citation graph: {n}/{len(todo)}{clock.note(n, len(todo))}")
 
 
 # ---------------------------------------------------------------- graph

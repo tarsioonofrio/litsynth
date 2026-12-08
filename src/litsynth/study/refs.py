@@ -9,6 +9,7 @@ import json
 import httpx
 
 from .. import obs
+from ..tools import clock
 from ..tools.search import openalex, semanticscholar
 from ..tools.search.common import norm_doi, throttle
 from .citations import _keys, _Works
@@ -103,7 +104,7 @@ def collect(con, rows: list[dict], say=print) -> list[str]:
                             [(r["id"], source, json.dumps(got.get(r["id"]))) for r in part])
             con.commit()
             if (i // size + 1) % 5 == 0:
-                say(f"  {NAMES[source]}: {min(i + size, len(todo))}/{len(todo)}")
+                say(f"  {NAMES[source]}: {min(i + size, len(todo))}/{len(todo)}{clock.note(min(i + size, len(todo)), len(todo))}")
     return problems
 
 
