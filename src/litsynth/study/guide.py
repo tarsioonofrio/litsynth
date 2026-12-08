@@ -585,6 +585,10 @@ class Guide:
             lost = edit.lost_decisions(self.con, study, old[1], p) if old and old[1] != p else 0
             if old and old[1] != p:
                 self.say(f"\nThe plan changed with respect to the approved version (v{old[0]}): {', '.join(edit.changed_fields(old[1], p))}.")
+                if added := edit.exclusion_not_in_search(old[1], p):
+                    self.say("Note: the search queries did not change, so the databases will still return articles about "
+                             + "; ".join(f"\"{t}\"" for t in added) + ". The screening removes them (they cost a little reading). "
+                             "To keep them out of the search too, ask for the unwanted words to be excluded in the queries.")
                 if lost:
                     self.say(f"WARNING: {', '.join(edit.criteria_changes(old[1], p))} changed. Approving like this throws away the {lost} screening "
                              "decisions already made and REDOES the screening (and what depends on it). To avoid that, undo with r.")

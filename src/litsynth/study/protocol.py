@@ -172,6 +172,10 @@ SYSTEM = """You are the Advisor preparing the PROTOCOL of a literature study.
   google_scholar: search manually and import your own BibTeX exports; no automated search or bulk retrieval
   crossref and mdpi: ("a" OR "b") AND "c"   (same plain boolean, applied by the tool to title and abstract: include plurals; few synonyms,
                       at most 60 combinations of the alternative terms)
+  When a term has another meaning outside the topic (for example "diffusion" in image generation versus diffusion on networks) or
+  the user excludes a field, also keep it out of the QUERIES: require a term of the wanted context and add the unwanted
+  context terms with the database's NOT operator (arxiv ANDNOT, semanticscholar -, others NOT). The exclusion criterion
+  alone only acts at screening.
   Use synonyms and spelling variants. Prefer a few precise queries over one huge query.
 - methods: infer from the user's text how the papers are obtained and how they are analysed. Acquisition: database search
   (write `queries`) and/or snowballing (include "snowballing" in methods; leave `queries` empty if the user wants ONLY
