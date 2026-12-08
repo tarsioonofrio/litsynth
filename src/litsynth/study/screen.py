@@ -14,6 +14,7 @@ from ..agents.extract import locate_quote
 from ..agents.survey import body_text
 from ..index import pdf_pages
 from ..llm import chat_model
+from ..tools import clock
 from .protocol import Protocol, folder
 from .search import records, runs
 
@@ -135,7 +136,7 @@ def _parallel(jobs: list, work, store, say, label: str, workers: int) -> int:
                 say(f"  {label}: ERROR {type(e).__name__}: {str(e)[:160]}")
             step = max(1, len(jobs) // 10)  # about ten notices, whatever the size
             if n % step == 0 or n == len(jobs):
-                say(f"  {label}: {n} of {len(jobs)} ({n * 100 // len(jobs)}%)")
+                say(f"  {label}: {n} of {len(jobs)} ({n * 100 // len(jobs)}%){clock.note(n, len(jobs))}")
     return errors
 
 

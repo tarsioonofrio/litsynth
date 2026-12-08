@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS preprints(candidate_id INTEGER PRIMARY KEY, state TEX
 CREATE TABLE IF NOT EXISTS text_vecs(sha TEXT, model TEXT, embedding BLOB, PRIMARY KEY(sha, model));
 CREATE TABLE IF NOT EXISTS asks(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, study TEXT, question TEXT, guidance TEXT,
   reply TEXT, sources TEXT);
+-- how long each step took (clock.py): the estimate of the next runs comes from here
+CREATE TABLE IF NOT EXISTS step_times(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, study TEXT, step TEXT, arg TEXT,
+  seconds REAL, items INTEGER);
 -- repetitions made to measure how much the answers change (study stability); they do not alter the study
 CREATE TABLE IF NOT EXISTS stability(id INTEGER PRIMARY KEY, study TEXT, experiment TEXT, phase TEXT, version TEXT, rep INTEGER,
   candidate_id INTEGER, item TEXT, role TEXT, value TEXT, verified INTEGER, model TEXT, calls TEXT, ts TEXT DEFAULT CURRENT_TIMESTAMP);

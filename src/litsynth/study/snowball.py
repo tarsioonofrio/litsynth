@@ -12,6 +12,7 @@ from difflib import SequenceMatcher
 import httpx
 
 from .. import obs, record
+from ..tools import clock
 from ..tools.search import openalex, scopus, semanticscholar
 from ..tools.search.common import add_candidates, norm_doi, norm_title
 from .protocol import Protocol, arxiv_ref, available
@@ -460,7 +461,7 @@ def iterate(con, study: str, p: Protocol, from_title: bool = False, say=print, a
                               (study, c["id"], direction)).fetchone()
             if not got:
                 unavailable.append((c["id"], direction))
-        say(f"  iteration {iteration}: {n}/{len(todo)} articles expanded")
+        say(f"  iteration {iteration}: {n}/{len(todo)} articles expanded{clock.note(n, len(todo))}")
     new = len({r["id"] for r in records(con, study, p)} - before)
     out = {"iteration": iteration, "expanded": len(todo), "new_articles": new, "no_list_in_any_source": unavailable}
     if failed and not accept_failures:

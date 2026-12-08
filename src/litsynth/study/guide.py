@@ -19,7 +19,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .. import backends, names, obs, project, report_html, viewer
-from ..tools import proxy
+from ..tools import clock, proxy
 from ..tools.fetch import publisher_of
 from . import (advice, answers, edit, estimate, flow, intent, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
@@ -1563,6 +1563,23 @@ class Guide:
             protocol.record_models(self.con, self.cfg["models"], f"switched after a failure in step '{step}': {problem[:200]}")
             self.say(f"{role} is now {model}.")
 
+    def usual_time(self, code: str, arg: str | None) -> str:
+        """Line before an automatic step: what earlier runs of it took (code only), or empty when there is no history."""
+        got = clock.usual(self.con, code, arg)
+        return f"  earlier runs of this step took about {clock.fmt(got[0])} (median of {got[1]})." if got else ""
+
+    def stop_clock(self, study: str, code: str, arg: str | None, finished: bool) -> None:
+        """Says how long the step took; only a step that finished feeds the estimate of the next ones."""
+        c = clock.stop()
+        if not c:
+            return
+        seconds = c.elapsed()
+        if finished:
+            clock.record(self.con, study, code, arg, seconds, c.total)
+        if seconds >= 5:
+            self.say(f"  {'step took' if finished else 'stopped after'} {clock.fmt(seconds)}"
+                     + (f"; {clock.fmt(clock.total(self.con, study))} in this study so far" if finished else "") + ".")
+
     def progress(self, study: str, code: str, arg: str | None) -> str:
         """"Stage 3 of 6 — Abstract screening (...)": where we are in the whole path."""
         cur = protocol.latest(self.con, study)
@@ -1635,22 +1652,32 @@ class Guide:
                 self.recent.clear()
                 cur = protocol.latest(self.con, study)
                 self.attended = bool(cur and cur[1].human_check)
+                if code not in WAITS_FOR_PERSON:
+                    if usual := self.usual_time(code, arg):
+                        self.say(usual)
+                    clock.start(clock.prior_rate(self.con, code, arg))
                 try:
                     self.step(study, code, arg)
                 except SystemExit as e:
+                    self.stop_clock(study, code, arg, False)
                     self.troubleshoot(code, str(e))
                     continue
                 except Pause:
+                    self.stop_clock(study, code, arg, False)
                     raise
                 except Replan:
+                    self.stop_clock(study, code, arg, False)
                     continue
                 except backends.QuotaExhausted as e:  # no use retrying: stops and says when to come back
+                    self.stop_clock(study, code, arg, False)
                     obs.error("study.guide.quota", e, study=study, step=code)
                     raise SystemExit(f"litsynth: {e}") from e
                 except Exception as e:  # noqa: BLE001
+                    self.stop_clock(study, code, arg, False)
                     obs.error("study.guide.step", e, study=study, step=code)
                     self.troubleshoot(code, f"{type(e).__name__}: {e}")
                     continue
+                self.stop_clock(study, code, arg, True)
                 # automatic step that did not advance (model or network errors): repeats once by itself, then asks
                 if code not in ("new", "approve", "checkpoint", "size", "select", "facets_approve", "sample", "search", "start_set") \
                         and state(self.con, self.root, study) == (code, arg):
@@ -1667,6 +1694,8 @@ class Guide:
             self.say(f"Stopped: {e}\n{RESUME}")
 
 
+# steps where the program waits for the person: their time is not the program's
+WAITS_FOR_PERSON = ("new", "approve", "checkpoint", "size", "select", "facets_approve", "sample")
 STAGE_OF = {"search": "base", "start_set": "snowball", "fetch": "fulltext", "snowball": "snowball", "facets": "mapping", "facets_approve": "mapping",
             "classify": "mapping", "quality": "review", "extract": "review", "review": "review"}
 LABELS = {"checkpoint": "article volume", "select": "selection of the most important", "prioritize": "priority scores", "size": "size of the writing", "new": "new protocol", "approve": "protocol approval", "search": "search", "start_set": "start set",
