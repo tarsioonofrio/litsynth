@@ -195,3 +195,36 @@ def convert(query: str, source: str) -> str | None:
         else:
             out.append(f"(ti:{t} OR abs:{t})")
     return _join(out)
+
+
+_EXCL_TOKEN = re.compile(r'"[^"]*"|[()]|[|+]|(?<![\w"])-(?=[("\w])|[^\s()"|+]+')
+_EXCL_OPS = {"AND", "OR", "NOT", "ANDNOT", "|", "+"}
+
+
+def _term(token: str) -> str:
+    return token.strip('"').split(":", 1)[-1].strip('"') if not token.startswith('"') else token.strip('"')
+
+
+def excluded(query: str) -> list[str]:
+    """Words and phrases a query keeps out (after NOT, ANDNOT or the `-` of Semantic Scholar), in any of the databases' syntaxes.
+    Code only: the person sees what the search will never return."""
+    tokens = _EXCL_TOKEN.findall(query or "")
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] in ("NOT", "ANDNOT", "-") and i + 1 < len(tokens):
+            i += 1
+            if tokens[i] == "(":
+                depth = 1
+                while depth and i + 1 < len(tokens):
+                    i += 1
+                    if tokens[i] == "(":
+                        depth += 1
+                    elif tokens[i] == ")":
+                        depth -= 1
+                    elif tokens[i] not in _EXCL_OPS:
+                        out.append(_term(tokens[i]))
+            elif tokens[i] not in _EXCL_OPS:
+                out.append(_term(tokens[i]))
+        i += 1
+    return [t for t in dict.fromkeys(out) if t]

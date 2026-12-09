@@ -446,6 +446,15 @@ class Guide:
         except OSError:
             return ""
 
+    @staticmethod
+    def kept_out(p) -> list[str]:
+        """Words the queries leave out, from all databases, without repeating (case aside)."""
+        seen: dict[str, str] = {}
+        for q in p.queries:
+            for term in querystring.excluded(q.query):
+                seen.setdefault(term.lower(), term)
+        return list(seen.values())
+
     def show_summary(self, p, records: int, rows: list) -> None:
         """What the person needs to decide; the rest is in "see details"."""
         said = self.said(p)
@@ -488,6 +497,10 @@ class Guide:
                 self.say("WARNING: there seems to be a search string in your text that I did not recognize; paste only the string here.")
             if p.queries:
                 self.say("Search string: you did not give one; the queries are my proposal (see [d])")
+        if kept := self.kept_out(p):
+            self.say(f"Words kept out of the search ({len(kept)}): " + ", ".join(kept[:15]) + (f" and {len(kept) - 15} more" if len(kept) > 15 else "")
+                     + ".\n  Articles with them in the title or abstract are never retrieved, and the screening cannot recover them: "
+                       "check that your wanted articles do not use these words.")
         sources = ", ".join(dict.fromkeys(q.source for q, _ in rows)) or "only through the citations of the known articles"
         over = any("ABOVE" in n for _, n in rows)
         errors = any(n.startswith("error") for _, n in rows)
