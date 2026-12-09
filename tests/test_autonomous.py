@@ -76,7 +76,7 @@ def test_only_safe_automatic_fixes():
 def test_little_information_at_the_start(tmp_path, monkeypatch):
     seen = {}
 
-    def propose(root, study, methods, request, model, log=None, previous=None):
+    def propose(root, study, methods, request, model, log=None, previous=None, **kw):
         seen.update(methods=methods, request=request)
 
     monkeypatch.setattr(protocol, "propose", propose)

@@ -7,7 +7,7 @@ from . import (answers, bench, citations, edit, estimate, flow, landscape, manua
                snowball, stability)
 
 ACTIONS = ("new", "show", "approve", "count", "search", "import", "abstracts", "screen", "select", "set", "quota", "sample", "check", "fetch", "snowball", "facets",
-           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "bench", "next")
+           "classify", "mapcheck", "map", "quality", "extract", "review", "flow", "explore", "resolve", "revert", "html", "graph", "package", "replay", "stability", "bench", "next", "find", "sources", "themes")
 KINDS = ("classification", "quality", "extraction")
 PHASES = screen.PHASES + KINDS
 
@@ -45,6 +45,9 @@ study stability PHASE [--runs 2] [--sample 20]
 study bench MODEL [--sample 200]   tries another model on the title screening already done and measures what it would lose;
                                    changes nothing in the study (it spends that model's quota): bench-MODEL.md
 study next                         says what the next step is
+study find TITLE|DOI|ARXIV         is it in the collection? where it came from and what became of it (no models)
+study sources                      how many records each source returned and how many came from more than one
+study themes                       the topics of the overview (names and sizes)
 Snowballing:
 study snowball [--from-title]      one iteration (references and citations of the included ones); then screen and repeat
                                    (--force: goes on even if a source fails, recording the gap)
@@ -242,6 +245,15 @@ def _run(con, root: Path, cfg: dict, argv: list[str], request: str, say) -> None
         return
     if a.action == "show":
         say(protocol.render(con, a.study))
+        return
+    if a.action in ("find", "sources", "themes"):
+        from . import lookup
+        if a.action == "find":
+            say("\n".join(lookup.find(con, a.study, " ".join(a.args))))
+        elif a.action == "sources":
+            say("\n".join(lookup.sources(con, a.study, protocol.require(con, a.study))))
+        else:
+            say("\n".join(lookup.themes(root, a.study)))
         return
     cache = root / "cache"
     if a.action == "count":  # pilot: also valid before approving, reading the draft

@@ -834,7 +834,11 @@ and writes to `outputs/<study>/`; PDFs and database are the project's.
 The program validates before saving; with the protocol (or the facets) already approved, each change becomes a version, with the
 reason in the history (`--reason "..."` adds yours). It warns when the change redoes screening, assessment or reports. You can
 ask the Advisor in words ("add the mapping"): it proposes the command, the program shows the before and after and only executes
-if you answer `y` (yes). `litsynth.toml` and `.env` are not changed by this path.
+if you answer `y` (yes). The same goes for steps you ask for ("redo the search", "screen by title and abstract"): the Advisor
+proposes `/study search`, `/study screen title`, `/auto`..., says when it uses model quota, and nothing runs without your `y`.
+The Advisor also sees, computed by the program, whether an article is in the collection (`/study find TITLE|DOI|ARXIV`), where the
+records came from (`/study sources`) and the topics of the overview (`/study themes`). `litsynth.toml` and `.env` are not changed
+by this path.
 
 **Changing a criterion discards the screening.** The question, research questions, inclusion and exclusion criteria define the
 screening. Changing any of them throws away the title and full-text decisions already made. Every way of saving the protocol

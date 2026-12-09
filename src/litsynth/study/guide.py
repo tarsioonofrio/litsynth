@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from .. import backends, names, obs, project, report_html, viewer
 from ..tools import clock, proxy
 from ..tools.fetch import publisher_of
-from . import (advice, answers, edit, estimate, flow, intent, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, intent, landscape, lookup, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
@@ -550,7 +550,8 @@ class Guide:
                 "(same words) unless the requested change is about them: rewording them discards every screening decision. Do not add "
                 "research questions or criteria for the sake of mapping or the report.")
         path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
-                                f"{change}{keep}", self.models["C"], previous=p)
+                                f"{change}{keep}", self.models["C"], previous=p,
+                                context="\n".join(lookup.themes(self.root, study)))
         new = protocol.stored(path.read_text()).model_copy(update=kept)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
