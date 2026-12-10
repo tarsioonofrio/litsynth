@@ -74,3 +74,18 @@ def test_llm_json_failure_captures_raw_responses(proj, monkeypatch):
     art = Path(str(ei.value).split("artifacts: ")[1].rstrip("]"))
     assert json.loads((art / "raw_responses.json").read_text()) == ["isto não é json", "isto não é json"]
     assert (art / "system.txt").exists() and (art / "user.txt").exists()
+
+
+def test_bundle_has_protocol_versions_queries_and_screening(proj):
+    from litsynth import names
+    from litsynth.db import connect
+    con = connect(names.database(proj))
+    p = {"inclusion": ["i"], "exclusion": ["not image generation"], "queries": [{"source": "scopus", "query": "TITLE(x) AND NOT TITLE(diffusion model)"}]}
+    con.execute("INSERT INTO protocols(study,version,json,reason) VALUES('main',2,?,'revision: exclude image generation')", (json.dumps(p),))
+    con.execute("INSERT INTO candidates(id,title,source) VALUES(1,'Cascade inference','x')")
+    con.execute("INSERT INTO decisions(study,phase,crit,candidate_id,role,model,decision,criterion,reason) "
+                "VALUES('main','title','h',1,'final','m','include','inclusion 1','about networks')")
+    con.commit()
+    text = debugbundle.build(proj, {}).read_text()
+    assert "AND NOT TITLE(diffusion model)" in text and "not image generation" in text
+    assert "Cascade inference" in text and "about networks" in text
