@@ -4,6 +4,12 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- **Time of each step:** progress lines show the time elapsed and an estimate of the time left, recalculated at every notice; the program also says what the same step took in earlier runs (issue #4).
+- **Exclusions and the search** (issue #3): when a new exclusion leaves the search queries unchanged, the plan says so (the exclusion criterion only acts at screening); the Advisor is told to put an excluded sense of a term into the queries with the database's `NOT`; the plan summary lists the words the queries keep out of the search.
+- The Advisor sees the themes of the overview and uses them in plan revisions; it also gets today's date and can look things up in the collection with `/study find`, `/study sources` and `/study themes` (code only, no article text).
+- The Advisor can propose the listed steps you ask for (`/auto`, search, screen, fetch, find...); nothing runs until you confirm, and steps that use model quota say so.
+- `litsynth debug` now includes the protocol versions (criteria and queries), the searches run, the screening counts and the titles included at title and abstract.
+
 - Manual import: whole proceedings volumes (`@proceedings`) are left out and declared; an RSS feed is refused with an explanation.
 - **IEEE Xplore through its API** when `IEEE_API_KEY` is set (otherwise by hand on the website; also offered when the API refuses). Read IEEE's API terms. Study packages leave the raw IEEE responses out.
 - Fixed: the plan screen did not list the Crossref and MDPI queries.

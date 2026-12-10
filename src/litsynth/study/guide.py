@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from .. import backends, names, obs, project, report_html, viewer
 from ..tools import clock, proxy
 from ..tools.fetch import publisher_of
-from . import (advice, answers, edit, estimate, flow, intent, landscape, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
+from . import (advice, answers, edit, estimate, flow, intent, landscape, lookup, manual, mapping, overview, preprints, protocol, querystring, ranked, recovery, screen, search, select, slr,
                snowball, workload)
 from .edit import apply as apply_edit
 from .protocol import POST_HOC
@@ -446,6 +446,15 @@ class Guide:
         except OSError:
             return ""
 
+    @staticmethod
+    def kept_out(p) -> list[str]:
+        """Words the queries leave out, from all databases, without repeating (case aside)."""
+        seen: dict[str, str] = {}
+        for q in p.queries:
+            for term in querystring.excluded(q.query):
+                seen.setdefault(term.lower(), term)
+        return list(seen.values())
+
     def show_summary(self, p, records: int, rows: list) -> None:
         """What the person needs to decide; the rest is in "see details"."""
         said = self.said(p)
@@ -488,6 +497,10 @@ class Guide:
                 self.say("WARNING: there seems to be a search string in your text that I did not recognize; paste only the string here.")
             if p.queries:
                 self.say("Search string: you did not give one; the queries are my proposal (see [d])")
+        if kept := self.kept_out(p):
+            self.say(f"Words kept out of the search ({len(kept)}): " + ", ".join(kept[:15]) + (f" and {len(kept) - 15} more" if len(kept) > 15 else "")
+                     + ".\n  Articles with them in the title or abstract are never retrieved, and the screening cannot recover them: "
+                       "check that your wanted articles do not use these words.")
         sources = ", ".join(dict.fromkeys(q.source for q, _ in rows)) or "only through the citations of the known articles"
         over = any("ABOVE" in n for _, n in rows)
         errors = any(n.startswith("error") for _, n in rows)
@@ -550,7 +563,8 @@ class Guide:
                 "(same words) unless the requested change is about them: rewording them discards every screening decision. Do not add "
                 "research questions or criteria for the sake of mapping or the report.")
         path = protocol.propose(self.root, study, None, f"Current protocol:\n{p.model_dump_json()}\n\nUSER: Requested change: "
-                                f"{change}{keep}", self.models["C"], previous=p)
+                                f"{change}{keep}", self.models["C"], previous=p,
+                                context="\n".join(lookup.themes(self.root, study)))
         new = protocol.stored(path.read_text()).model_copy(update=kept)
         path.write_text(new.model_dump_json(indent=2))
         self.changes.append(change)
@@ -585,6 +599,10 @@ class Guide:
             lost = edit.lost_decisions(self.con, study, old[1], p) if old and old[1] != p else 0
             if old and old[1] != p:
                 self.say(f"\nThe plan changed with respect to the approved version (v{old[0]}): {', '.join(edit.changed_fields(old[1], p))}.")
+                if added := edit.exclusion_not_in_search(old[1], p):
+                    self.say("Note: the search queries did not change, so the databases will still return articles about "
+                             + "; ".join(f"\"{t}\"" for t in added) + ". The screening removes them (they cost a little reading). "
+                             "To keep them out of the search too, ask for the unwanted words to be excluded in the queries.")
                 if lost:
                     self.say(f"WARNING: {', '.join(edit.criteria_changes(old[1], p))} changed. Approving like this throws away the {lost} screening "
                              "decisions already made and REDOES the screening (and what depends on it). To avoid that, undo with r.")

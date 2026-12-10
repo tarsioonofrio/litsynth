@@ -24,6 +24,29 @@ def _db_section(root: Path) -> list[str]:
                                         "tasks": [dict(r) | {"json": r["json"][:1500]} for r in q("SELECT id,approved,json FROM tasks ORDER BY id DESC LIMIT 2")],
                                         "candidates_by_status": {r[0]: r[1] for r in q("SELECT status,count(*) FROM candidates GROUP BY status")}},
                                        ensure_ascii=False, indent=1) + "\n```")
+    out.append("### Protocol versions (criteria and queries as saved, oldest first)")
+    versions = []
+    for r in q("SELECT study, version, ts, reason, json FROM protocols ORDER BY id"):
+        try:
+            d = json.loads(r["json"])
+        except ValueError:
+            d = {}
+        versions.append({"study": r["study"], "version": r["version"], "ts": r["ts"], "reason": (r["reason"] or "")[:300],
+                         "inclusion": d.get("inclusion"), "exclusion": d.get("exclusion"),
+                         "queries": [{"source": x.get("source"), "query": x.get("query")} for x in d.get("queries", [])],
+                         "years": [d.get("year_from"), d.get("year_to")]})
+    out.append("```json\n" + json.dumps(versions, ensure_ascii=False, indent=1) + "\n```")
+    out.append("### Searches run (query, total, retrieved)")
+    out.append("```json\n" + json.dumps([dict(r) for r in q(
+        "SELECT id, study, source, substr(query,1,600) AS query, total, retrieved, complete, ts FROM query_runs ORDER BY id DESC LIMIT 60")],
+        ensure_ascii=False, indent=1) + "\n```")
+    out.append("### Screening decisions (counts by phase, criteria hash and decision)")
+    out.append("```json\n" + json.dumps([dict(r) for r in q(
+        "SELECT study, phase, crit, decision, count(*) AS n FROM decisions GROUP BY 1,2,3,4 ORDER BY 1,2,3,4")], ensure_ascii=False, indent=1) + "\n```")
+    out.append("### Included at title and abstract (last 80: title, criterion, reason)")
+    out.append("```json\n" + json.dumps([dict(r) for r in q(
+        "SELECT d.study, d.crit, c.title, d.criterion, substr(d.reason,1,200) AS reason FROM decisions d JOIN candidates c ON c.id=d.candidate_id "
+        "WHERE d.phase='title' AND d.role='final' AND d.decision='include' ORDER BY d.ts DESC LIMIT 80")], ensure_ascii=False, indent=1) + "\n```")
     out.append("### PDFs that failed (last 20)")
     out.append("```json\n" + json.dumps([dict(r) for r in q(
         "SELECT p.candidate_id, c.title, c.doi, c.arxiv_id, p.source, p.status, p.error FROM pdfs p JOIN candidates c ON c.id=p.candidate_id "

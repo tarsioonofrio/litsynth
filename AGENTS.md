@@ -67,8 +67,10 @@
   New free-text prompts must go through `understand`.
 - Chat: the Advisor does not execute anything or access files. It only proposes `/study set FIELD VALUE` (any field of
   `protocol.json`/`facets.json`; user request, 30/11/2026) or `/study select`; the code validates (`study/edit.py`), shows the
-  before and after and executes after the person confirms. Do not give direct access to files, do not include `litsynth.toml` or
-  `.env`, and do not widen without a request.
+  before and after and executes after the person confirms. Since 09/12/2026 it may also propose the listed steps the person asked
+  for (`chat.TOP_STEPS`, `chat.STUDY_STEPS`: `/auto`, search, screen, fetch, find...), with the same confirmation; never `--force`,
+  `--merge`, `/study approve|revert`, `/ask`, `/read`, `/quit` or several commands (`chat.step_problem`). Do not give direct access to
+  files, do not include `litsynth.toml` or `.env`, and do not widen without a request.
 - Result of each study (user request, 01/12/2026): `/auto` stops after the search, the screenings, the snowballing and the
   mapping (`Guide.milestone`), shows the result and the person decides where to go, also in autonomous mode. Overview in
   `study/landscape.py`: everything each part returned, computed by the code, with the declared coverage; databases and snowballing
@@ -165,6 +167,9 @@
 - Command output for the Advisor (user request, 02/12/2026; `chat.SHARED`, `chat.SHARED_STUDY`): only what the program computes
   (diagnostics, state, protocol, estimates) enters the history, with `obs.redact` and a cut at 8 thousand characters. Never `/ask`, `/read`,
   `/outline` or `/auto` (article text and answers do not go to the Advisor). New diagnostic command: add it to the set.
+  Collection data for the Advisor (user request, 09/12/2026; `study/lookup.py`, `study find|sources|themes`, "COLLECTION" section of its
+  state): code only; titles and topic names come from databases and abstracts, so they are cut, one line, and go as untrusted data
+  (in a plan revision through `propose(context=...)`, never counted as the person's words). The state also carries today's date.
 
 - Base size of each method (user request, 02/12/2026; `Guide.gate`, `Guide.base_sizes`): mapping and review start from different
   bases. The mapping stop asks `a` (all accepted) or `s` (selected for the review) with both numbers; the review one

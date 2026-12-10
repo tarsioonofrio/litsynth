@@ -101,7 +101,7 @@ def test_new_study_and_stage_that_does_not_advance(tmp_path, monkeypatch):
     (tmp_path / "outputs" / "main" / "protocol.json").unlink()
     seen = {}
 
-    def propose(root, study, methods, request, model, log=None, previous=None):
+    def propose(root, study, methods, request, model, log=None, previous=None, **kw):
         seen.update(methods=methods, request=request)
         path = protocol.folder(root, study) / "protocol.json"
         path.write_text(p.model_dump_json())
@@ -188,7 +188,7 @@ def test_accepted_volume_not_asked_again_and_new_criterion_returns_to_approval(t
     con.execute("DELETE FROM meta WHERE key LIKE 'checkpoint:%'")
     assert guide.state(con, tmp_path, "main")[0] == "checkpoint"
 
-    def propose(root, study, methods, request, model, log=None, previous=None):
+    def propose(root, study, methods, request, model, log=None, previous=None, **kw):
         path = protocol.folder(root, study) / "protocol.json"
         path.write_text(previous.model_copy(update={"exclusion": ["Training only.", "Not about large language models."],
                                                     "checkpoint": 200}).model_dump_json())

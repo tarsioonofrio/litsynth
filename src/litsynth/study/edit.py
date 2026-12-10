@@ -199,6 +199,14 @@ def criteria_changes(base, new) -> list[str]:
     return [f for f in ("question", "research_questions", "inclusion", "exclusion") if getattr(base, f) != getattr(new, f)]
 
 
+def exclusion_not_in_search(base, new) -> list[str]:
+    """New exclusion criteria while the queries stayed the same (issue #3): the databases keep returning what the person
+    excluded, and only the screening removes it. The person should know, instead of finding it in the results."""
+    if base.queries != new.queries:
+        return []
+    return [t for t in new.exclusion if t not in base.exclusion]
+
+
 def _has(con, sql: str, *args) -> int:
     return con.execute(sql, args).fetchone()[0]
 
