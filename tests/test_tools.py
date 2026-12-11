@@ -93,6 +93,41 @@ def test_update(tmp_path, monkeypatch):
     assert "v9.9.9" in update.version()
 
 
+def test_update_notice_and_chat_command(tmp_path, monkeypatch, capsys):
+    from litsynth import chat
+
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "a.txt").write_text("1")
+    git(origin, "add", ".")
+    git(origin, "commit", "-qm", "um")
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+    monkeypatch.setattr(update, "repo", lambda: clone)
+    watcher = update.Watcher()
+    watcher.look()
+    assert watcher.take() is None
+    (origin / "a.txt").write_text("2")
+    git(origin, "commit", "-qam", "new thing")
+    watcher.look()
+    notice = watcher.take()
+    assert "1 change," in notice and "new thing" in notice and "/update" in notice
+    watcher.look()
+    assert watcher.take() is None  # said once
+    c = chat.Chat(project.init(tmp_path / "p"), {"name": "p", "models": {"advisor": "a", "candidate": "b", "reviewer": "c"}})
+    assert chat._handle(c, "/update --check") and not c.restart and (clone / "a.txt").read_text() == "1"
+    assert not chat._handle(c, "/update") and c.restart and (clone / "a.txt").read_text() == "2"
+    assert "Reopening the chat" in capsys.readouterr().out
+    c.restart = False
+    assert chat._handle(c, "/update") and not c.restart  # nothing new: the chat stays open
+
+
+def test_update_check_is_quiet_when_it_fails(tmp_path, monkeypatch):
+    (tmp_path / "not-a-clone").mkdir()
+    monkeypatch.setattr(update, "repo", lambda: tmp_path / "not-a-clone")
+    assert update.pending() is None
+
+
 def test_same_version_in_package_and_changelog():
     root = Path(__file__).resolve().parents[1]
     assert tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"] == __version__

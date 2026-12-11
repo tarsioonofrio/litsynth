@@ -53,10 +53,20 @@ def _chat(root: Path, cfg: dict, message: str | None, plain: bool) -> None:
             print(f"litsynth: full screen unavailable ({e}); using the simple mode. Run: litsynth update", file=sys.stderr)
             screen = False
     if screen:
-        tui(root, cfg, message)
+        again = tui(root, cfg, message)
     else:
         from .chat import repl
-        repl(root, cfg, message)
+        again = repl(root, cfg, message)
+    if again:
+        reopen(root, plain)
+
+
+def reopen(root: Path, plain: bool) -> None:
+    """Starts the chat again in a new process, with the updated code. -P: never import from the project folder."""
+    sys.stdout.flush()
+    os.chdir(root)
+    os.execv(sys.executable, [sys.executable, "-P", "-c", "from litsynth.cli import main; main()", "chat",
+                              *(["--plain"] if plain else [])])
 
 
 def _main() -> None:
