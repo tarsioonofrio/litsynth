@@ -439,7 +439,9 @@ litsynth --version
 ```
 
 It only advances the code without conflicts, does nothing if there are local changes, and reinstalls when dependencies change.
-Close and reopen any open `litsynth chat`. The first time, coming from a version without this command:
+The chat looks for a new version when it opens and every hour, and says when there is one; `/update` there installs it and
+reopens the chat (`LITSYNTH_NO_UPDATE_CHECK=1` turns the notice off). After updating from the terminal, close and reopen any
+open `litsynth chat`. The first time, coming from a version without this command:
 `cd ~/repos/litsynth && git pull --ff-only && uv tool install --editable --reinstall .`. The changes in each version are in the
 [CHANGELOG](CHANGELOG.md).
 

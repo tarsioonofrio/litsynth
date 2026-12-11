@@ -14,6 +14,7 @@ def unlinked(text: str) -> str:
 @pytest.fixture(autouse=True)
 def _isolado(monkeypatch, tmp_path):
     monkeypatch.setenv("LITSYNTH_ENV", str(tmp_path / "sem-env-global"))
+    monkeypatch.setenv("LITSYNTH_NO_UPDATE_CHECK", "1")  # the chat must not fetch from the real repository
     monkeypatch.setenv("LITSYNTH_MODELS", str(tmp_path / "modelos"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))  # request pacing and pauses stay inside each test
     for name in ("EMBED_MODEL", "EMBED_BASE_URL", "EMBED_API_KEY_ENV", "ADVISOR_MODEL", "CANDIDATE_MODEL", "REVIEWER_MODEL",

@@ -4,6 +4,7 @@ To see what is installed: `lit-review --version`. To update: `lit-review update`
 
 ## Unreleased
 
+- The chat says when a new version is available; **`/update`** installs it and reopens the chat.
 - **Time of each step:** progress lines show the time elapsed and an estimate of the time left, recalculated at every notice; the program also says what the same step took in earlier runs (issue #4).
 - **Exclusions and the search** (issue #3): when a new exclusion leaves the search queries unchanged, the plan says so (the exclusion criterion only acts at screening); the Advisor is told to put an excluded sense of a term into the queries with the database's `NOT`; the plan summary lists the words the queries keep out of the search.
 - The Advisor sees the themes of the overview and uses them in plan revisions; it also gets today's date and can look things up in the collection with `/study find`, `/study sources` and `/study themes` (code only, no article text).

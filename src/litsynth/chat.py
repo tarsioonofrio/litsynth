@@ -6,6 +6,7 @@ import contextlib
 import os
 import re
 import shlex
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -125,6 +126,7 @@ class Chat:
         os.environ.setdefault("REVIEWER_MODEL", backends.checker(cfg["models"]))
         self.ask = input  # the full screen (tui.py) replaces it with its own question
         self.can_edit = True  # whether a command may open the editor in the terminal
+        self.restart = False  # set by /update: the chat closes and opens again with the new code
 
     # ---- history ----
     def history(self) -> list[dict]:
@@ -235,7 +237,7 @@ def command(name: str, help_: str):
     return deco
 
 
-ESSENTIAL = ("auto", "ask", "open", "read", "status", "help", "doctor", "debug", "quit")  # what shows up without asking for the full help
+ESSENTIAL = ("auto", "ask", "open", "read", "status", "help", "doctor", "debug", "update", "quit")  # what shows up without asking for the full help
 
 
 @command("help", "shows the main commands; /help all also shows the manual flow")
@@ -504,6 +506,31 @@ def _debug(c: Chat, args: list[str]) -> None:
     print(debugbundle.build(c.root, c.cfg))
 
 
+@command("update", "installs the new version of litsynth and reopens the chat (--check only shows what is new)")
+def _update(c: Chat, args: list[str]) -> None:
+    from . import update
+
+    def quiet(command, **kw):  # the reinstall must not write over the full screen
+        r = subprocess.run(command, capture_output=True, text=True, **kw)
+        if r.returncode:
+            obs.event("update_reinstall_failed", code=r.returncode, stderr=r.stderr[-1500:])
+            print(r.stderr.strip()[-600:])
+        return r
+
+    try:
+        before = update.head()
+        code = update.update("--check" in args, run=quiet, after="Reopening the chat...")
+        changed = update.head() != before
+    except SystemExit as e:  # a git command failed
+        c.failed = True
+        print(f"Stopped: {e}")
+        return
+    c.failed = code != 0
+    if changed and code == 0:
+        c.restart = True
+        raise EOFError
+
+
 @command("clear", "erases the conversation history (keeps the plan)")
 def _clear(c: Chat, args: list[str]) -> None:
     if _confirm(c, "Erase the conversation history?"):
@@ -580,18 +607,23 @@ def _reader():
     return PromptSession(key_bindings=kb, completer=SlashCompleter(), complete_while_typing=True).prompt
 
 
-def repl(root: Path, cfg: dict, first: str | None = None) -> None:
+def repl(root: Path, cfg: dict, first: str | None = None) -> bool:
+    """True when the chat must be opened again (after /update)."""
+    from .update import Watcher
     read = _reader()
     c = Chat(root, cfg)
+    watcher = Watcher().start()
     n = len(c.history())
     print(f"litsynth chat — {cfg['name']}  (Advisor model: {c.model})")
     print(f"{'Resuming conversation (%d messages). ' % n if n else ''}Type /help for the commands; talk freely with the Advisor.")
     print("Pasting text with paragraphs works (Enter sends; Ctrl+J breaks the line; Ctrl+C twice quits; Tab completes the commands).\n")
-    if first:
-        _handle(c, first)
+    if first and not _handle(c, first):
+        return c.restart
     interrupted = False  # one Ctrl+C interrupts; the second in a row quits
     while True:
         try:
+            if notice := watcher.take():
+                print(notice)
             line = read("you> ").strip()
             if line:
                 interrupted = False
@@ -604,7 +636,10 @@ def repl(root: Path, cfg: dict, first: str | None = None) -> None:
                 break
             interrupted = True
             print("\nInterrupted. Ctrl+C again to quit.")
-    print("\nbye.")
+    watcher.stopped.set()
+    if not c.restart:
+        print("\nbye.")
+    return c.restart
 
 
 def _batch(c: Chat, lines: list[str]) -> bool:

@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -10,6 +11,7 @@ from dotenv import dotenv_values
 from . import __version__, names, obs
 
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
+CHECK_EVERY = 3600  # seconds between looks for a new version while the chat is open
 
 
 def repo() -> Path | None:
@@ -40,6 +42,74 @@ def version() -> str:
         return __version__
 
 
+def pending() -> tuple[str, str] | None:
+    """(newest commit, notice) when the branch has changes that are not installed. Quiet: never asks for a password, and a
+    failure (offline, no access) only goes to the log."""
+    root = repo()
+    if not root or names.getenv("CONTAINER"):
+        return None
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10")
+
+    def git(*args: str) -> str:
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60, env=env,
+                           stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise RuntimeError(f"git {args[0]}: {r.stderr.strip()[-300:]}")
+        return r.stdout.strip()
+
+    try:
+        upstream = f"origin/{git('rev-parse', '--abbrev-ref', 'HEAD')}"
+        git("fetch", "--tags", "--quiet")
+        news = git("log", "--format=%H%x09%cs%x09%s", f"HEAD..{upstream}").splitlines()
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        obs.event("update_check_failed", error=str(e)[-300:])
+        return None
+    if not news:
+        return None
+    commit, day, subject = news[0].split("\t", 2)
+    count = f"{len(news)} change{'s' if len(news) > 1 else ''}"
+    return commit, f"A litsynth update is available ({count}, newest on {day}: {subject[:100]}).\nType /update to install it."
+
+
+class Watcher:
+    """Looks for a new version in the background; `take()` gives each notice once. LITSYNTH_NO_UPDATE_CHECK=1 turns it off."""
+
+    def __init__(self, interval: float = CHECK_EVERY, check=pending):
+        self.interval, self.check = interval, check
+        self.notice: str | None = None
+        self.seen: str | None = None
+        self.stopped = threading.Event()
+
+    def start(self) -> "Watcher":
+        if not names.getenv("NO_UPDATE_CHECK"):
+            threading.Thread(target=self._loop, daemon=True, name="update-check").start()
+        return self
+
+    def look(self) -> None:
+        try:
+            found = self.check()
+        except Exception as e:  # noqa: BLE001  (a notice is never worth breaking the chat)
+            obs.error("update.watch", e)
+            return
+        if found and found[0] != self.seen:
+            self.seen, self.notice = found
+
+    def _loop(self) -> None:
+        while not self.stopped.is_set():
+            self.look()
+            self.stopped.wait(self.interval)
+
+    def take(self) -> str | None:
+        notice, self.notice = self.notice, None
+        return notice
+
+
+def head() -> str | None:
+    root = repo()
+    return _git(root, "rev-parse", "HEAD") if root else None
+
+
 def reinstall(root: Path, say=print, run=subprocess.run) -> bool:
     env = dict(os.environ)
     glob = names.global_env(env)
@@ -60,7 +130,8 @@ def reinstall(root: Path, say=print, run=subprocess.run) -> bool:
     return ok
 
 
-def update(check_only: bool = False, say=print, run=subprocess.run) -> int:
+def update(check_only: bool = False, say=print, run=subprocess.run,
+           after: str = "Close and reopen any running `litsynth chat` or `litsynth auto`.") -> int:
     root = repo()
     if names.getenv("CONTAINER"):
         say("This is the container image. Update on your machine, in the folder of the code: git pull && container/litsynth.sh build")
@@ -89,5 +160,5 @@ def update(check_only: bool = False, say=print, run=subprocess.run) -> int:
         say("Dependencies changed; reinstalling...")
         if not reinstall(root, say, run):
             return 1
-    say(f"Updated to {version()}. Close and reopen any running `litsynth chat` or `litsynth auto`.")
+    say(f"Updated to {version()}. {after}")
     return 0

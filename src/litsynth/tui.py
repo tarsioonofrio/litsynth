@@ -26,6 +26,7 @@ from textual.widgets import Input, Markdown, Static, TextArea
 from . import backends, chat, names, obs
 from .db import connect
 from .llm import chat_stream
+from .update import Watcher
 
 RECENT = 100  # messages loaded on opening; Ctrl+O brings all
 REFRESH = 0.12  # interval (s) between updates of the ongoing answer
@@ -233,6 +234,8 @@ class ChatApp(App):
         self.worker: threading.Thread | None = None
         self.ui_thread: int | None = None
         self.closing = False
+        self.restart = False
+        self.watcher = Watcher()
 
     # ---- layout ----
     def compose(self) -> ComposeResult:
@@ -250,8 +253,14 @@ class ChatApp(App):
         self.worker = threading.Thread(target=self.work, daemon=True, name="chat-worker")
         self.worker.start()
         backends.cancel_check = self.check_cancel
+        self.watcher.start()
+        self.set_interval(2, self.show_update)
         if self.first:
             self.start(self.first)
+
+    async def show_update(self) -> None:
+        if not self.busy and (notice := self.watcher.take()):
+            await self.add_entry("system", notice)
 
     async def load_history(self, limit: int | None) -> None:
         log = self.query_one("#log", VerticalScroll)
@@ -376,6 +385,7 @@ class ChatApp(App):
                     self.out.drain()
                 completed = True
                 if not keep:
+                    self.restart = engine.restart
                     self.call_from_thread(self.exit)
                     return
             except KeyboardInterrupt:
@@ -536,7 +546,8 @@ class ChatApp(App):
         self.jobs.put(None)
 
 
-def run(root: Path, cfg: dict, first: str | None = None) -> None:
+def run(root: Path, cfg: dict, first: str | None = None) -> bool:
+    """True when the chat must be opened again (after /update)."""
     app = ChatApp(root, cfg, first)
     try:
         app.run()
@@ -545,4 +556,7 @@ def run(root: Path, cfg: dict, first: str | None = None) -> None:
         app.jobs.put(None)
         if app.worker:  # gives time to close what the command opened
             app.worker.join(timeout=5)
-    print("bye.")
+    app.watcher.stopped.set()
+    if not app.restart:
+        print("bye.")
+    return app.restart
